@@ -7,7 +7,7 @@ import { makeSyntheticLora } from "./harness.mjs";
 const $ = (id) => document.getElementById(id);
 const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
 async function until(pred, ms) { const t0 = performance.now(); while (!pred()) { if (performance.now() - t0 > ms) return false; await tick(); } return true; }
-const count = (re) => ($("log").innerText.match(re) || []).length;
+const count = (re) => ($("log").textContent.match(re) || []).length;
 
 export function run() {
   const st = { status: "running", obs: {} };
@@ -34,7 +34,7 @@ export function run() {
       st.obs.failed = count(/생성 실패|건너뜀/g) - fail0;
       st.obs.busyRejected = count(/생성 중에는 모델 로드/g) - busy0;
       st.obs.afterLocks = { load: $("btnLoad").disabled, loraApply: $("btnLoraApply").disabled };
-      st.obs.logTail = $("log").innerText.split("\n").filter(Boolean).slice(-8);
+      st.obs.logTail = $("log").textContent.split("\n").filter(Boolean).slice(-8);
       st.status = "done";
     } catch (e) { st.status = "error"; st.error = String(e.stack || e); }
   })();

@@ -52,11 +52,9 @@ function onModelChange() {
   if (ditSessions[key]) {
     sess.dit = ditSessions[key];
     $("btnGen").disabled = false;
-    $("btnGenTop").disabled = false;
     $("loadStat").textContent = `${MODELS[key].label} 준비됨`;
   } else {
     $("btnGen").disabled = true;
-    $("btnGenTop").disabled = true;
     $("loadStat").textContent =
       `${MODELS[key].label} 가중치 필요 — 모델 로드 버튼 클릭`;
   }

@@ -1,0 +1,417 @@
+// 화면 틀의 동작: 모델 고르기(계열 + 베이스/Turbo), 접힌 묶음의 요약, 시드 버튼, 로그·진행·남은 시간 표시,
+// 받은 모델 자동 로드, 기기 정보, 자동완성 목록 자리, LoRA 끌어다 놓기, 단축키.
+// 생성·로드·LoRA·갤러리 자체는 다른 모듈이 하고, 여기서는 화면 요소의 값·이벤트만 읽고 쓴다
+// (loader.js·queue.js와는 anima:load-progress / anima:gen-step 이벤트로 이어진다).
+// main.js가 다른 초기화를 모두 끝낸 뒤 initPageUI()를 부른다 — 모델 목록·기본값이 채워진 뒤여야 한다.
+import { $, log } from "./dom.js";
+import { MODELS } from "./config.js";
+import { ditSessions, isDitCached } from "./loader.js";
+import { settings } from "./settings.js";
+
+const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
+
+// ── 1. 모델 고르기: 계열 드롭다운 + 베이스/Turbo 전환 ──
+// 원래 드롭다운(#modelSel)은 값 저장소로 남고, 여기서 고르면 그 값을 바꾼 뒤 change를 보낸다(onModelChange가 받는다).
+function initModelPicker() {
+  const sel = $("modelSel"),
+    fam = $("nxFamily"),
+    seg = $("nxVariant");
+  const families = new Map(); // 계열 이름 → [{ key, turbo, steps }]
+  const familyOf = new Map(); // 모델 key → 계열 이름
+  for (const [key, m] of Object.entries(MODELS)) {
+    if (key === "custom") continue;
+    const name = m.label.replace(/\s*\([^)]*\)\s*$/, ""); // "WAI-ANIMA+Turbo (8스텝 · CFG 1)" → "WAI-ANIMA+Turbo"
+    const turbo = /_turbo$/i.test(key) || /\+\s*Turbo/i.test(name);
+    const family = name.replace(/\s*\+\s*Turbo.*$/i, "");
+    if (!families.has(family)) families.set(family, []);
+    families.get(family).push({ key, turbo, steps: m.steps });
+    familyOf.set(key, family);
+  }
+  if (!families.size) return; // 모델 목록이 없는 배포: 원래 드롭다운을 그대로 둔다
+
+  for (const name of families.keys()) fam.appendChild(new Option(name, name));
+  if (sel.querySelector('option[value="custom"]')) fam.appendChild(new Option("사용자 설정 (직접 지정)", "custom"));
+
+  let wantTurbo = false; // 계열을 바꿔도 베이스/Turbo 선택은 유지한다
+  const pick = (key) => {
+    if (sel.value === key) return;
+    sel.value = key;
+    fire(sel, "change");
+  };
+  const sync = () => {
+    const key = sel.value;
+    const family = familyOf.get(key) ?? "custom";
+    fam.value = family;
+    seg.textContent = "";
+    const variants = families.get(family) ?? [];
+    seg.hidden = !variants.length;
+    for (const v of variants) {
+      if (v.key === key && variants.length > 1) wantTurbo = v.turbo; // 하나뿐인 계열은 고른 것이 아니다
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(v.key === key));
+      b.append(variants.length > 1 ? (v.turbo ? "Turbo" : "베이스") : "");
+      const s = document.createElement("small");
+      s.textContent = `${v.steps}스텝`;
+      b.append(s);
+      b.title = v.turbo ? "빠른 생성 (스텝 수가 적다)" : "원래 모델 (느리지만 CFG·부정 프롬프트가 온전히 동작)";
+      b.onclick = () => pick(v.key);
+      seg.append(b);
+    }
+  };
+  fam.onchange = () => {
+    if (fam.value === "custom") return pick("custom");
+    const variants = families.get(fam.value);
+    pick((variants.find((v) => v.turbo === wantTurbo) ?? variants[0]).key);
+  };
+  sel.addEventListener("change", sync);
+  sync();
+  $("nxPicker").hidden = false;
+}
+
+// ── 2. 접힌 묶음의 제목 줄에 지금 값 보여 주기 + 시드 버튼 상태 ──
+let shownSeed = null; // 지금 보이는 그림의 시드 (genStat 문구에서 읽는다)
+function refresh() {
+  $("nxSamplingSum").textContent = `${$("steps").value}스텝 · CFG ${$("cfg").value} · ${$("sampler").value} · ${$("scheduler").value}`;
+
+  const files = [...$("loraList").querySelectorAll('input[type="file"]')].filter((f) => f.files.length).length;
+  const dirty = $("btnLoraApply").textContent.includes("●"); // lora-ui.js: 반영 안 된 변경이 있으면 "LoRA 반영 ●"
+  $("nxLoraSum").textContent = [files ? `${files}개` : dirty ? "" : "없음", dirty ? "반영 필요" : ""].filter(Boolean).join(" · ");
+  $("nxLora").classList.toggle("nx-warn", dirty);
+
+  $("nxSeedRandom").setAttribute("aria-pressed", String(+$("seed").value < 0));
+  const m = $("genStat").textContent.match(/seed (\d+)/);
+  shownSeed = m ? m[1] : null;
+  $("nxSeedReuse").disabled = shownSeed === null;
+}
+let queued = false;
+const refreshSoon = () => {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    refresh();
+  });
+};
+function initSummaries() {
+  // 값이 코드로 바뀌는 경우(모델 전환·사용자 설정 기본값)는 이벤트가 없으므로, 그때 함께 바뀌는 곳들도 지켜본다
+  document.addEventListener("input", refreshSoon, true);
+  document.addEventListener("change", refreshSoon, true);
+  const mo = new MutationObserver(refreshSoon);
+  for (const id of ["btnLoraApply", "loraList", "genStat", "loadStat"])
+    mo.observe($(id), { childList: true, characterData: true, subtree: true });
+  refresh();
+}
+
+// ── 3. 시드: 랜덤 / 지금 보이는 그림의 시드 ──
+function initSeed() {
+  const seed = $("seed");
+  $("nxSeedRandom").onclick = () => {
+    seed.value = -1;
+    fire(seed, "input");
+  };
+  $("nxSeedReuse").onclick = () => {
+    if (shownSeed === null) return;
+    seed.value = shownSeed;
+    fire(seed, "input");
+  };
+}
+
+// ── 4. 로그: 접혀 있어도 마지막 줄이 보이고, 오류가 나면 펼친다 ──
+function initLog() {
+  const box = $("log"),
+    fold = $("nxLog"),
+    sum = $("nxLogSum");
+  new MutationObserver((recs) => {
+    let err = false;
+    for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && n.classList.contains("err")) err = true;
+    const last = box.lastElementChild;
+    if (last) sum.textContent = last.textContent;
+    if (err) {
+      fold.classList.add("nx-alert");
+      fold.open = true;
+      fold.scrollIntoView({ block: "nearest" });
+    } else if (last && !last.classList.contains("err")) fold.classList.remove("nx-alert");
+    refreshSoon();
+  }).observe(box, { childList: true });
+}
+
+// ── 5. 생성 중 표시: 버튼 글자("큐에 추가"), 첫 안내 숨기기, 좁은 화면에서는 그림으로 이동 ──
+function initBusy() {
+  const cancel = $("btnCancel");
+  let was = false;
+  const sync = () => {
+    const busy = cancel.style.display !== "none"; // queue.js가 큐가 도는 동안만 보이게 한다
+    document.body.classList.toggle("nx-busy", busy);
+    if (busy !== was) $("nxGenText").textContent = busy ? "준비 중…" : ""; // 스텝이 돌기 시작하면 initEta가 덮어쓴다
+    if (busy && !was) {
+      document.body.classList.add("nx-used");
+      if (matchMedia("(max-width: 900px)").matches)
+        $("canvas").scrollIntoView({
+          block: "center",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        });
+    }
+    was = busy;
+  };
+  new MutationObserver(sync).observe(cancel, { attributes: true, attributeFilter: ["style"] });
+  sync();
+}
+
+// ── 6. 단축키: Ctrl+Enter(⌘+Enter) = 생성 ──
+function initShortcut() {
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+      if ($("advDialog").open || $("lightbox").classList.contains("open")) return;
+      e.preventDefault();
+      e.stopPropagation(); // 자동완성의 Enter(태그 고르기)로 가지 않게
+      if (!$("btnGen").disabled) $("btnGen").click();
+    },
+    true,
+  );
+}
+
+// ── 7. 지난 그림 띠: 세로 휠로 가로 이동 ──
+function initStrip() {
+  const g = $("gallery");
+  g.addEventListener(
+    "wheel",
+    (e) => {
+      if (g.scrollWidth <= g.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      g.scrollLeft += e.deltaY;
+      e.preventDefault();
+    },
+    { passive: false },
+  );
+}
+
+// ── 8. 접는 묶음의 펼침 상태 기억 ──
+function initFolds() {
+  const KEY = "anima.ui.folds";
+  const ids = ["nxSampling", "nxLora"]; // 로그는 기억하지 않는다 (오류 때 알아서 펼쳐진다)
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+  } catch {}
+  for (const id of ids) {
+    const d = $(id);
+    if (saved[id]) d.open = true;
+    d.addEventListener("toggle", () => {
+      saved[id] = d.open;
+      try {
+        localStorage.setItem(KEY, JSON.stringify(saved));
+      } catch {}
+    });
+  }
+}
+
+// ── 9. 로드 진행 문구: 무엇을, 몇 번째, 얼마나 받았는지 (loader.js의 anima:load-progress) ──
+const fmtBytes = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)}GB` : `${Math.round(n / 2 ** 20)}MB`);
+function initLoadText() {
+  const out = $("nxLoadText");
+  const NAMES = { te: "텍스트 인코더", adapter: "어댑터", vae: "이미지 변환기(VAE)" };
+  let samples = []; // [시각, 받은 바이트] — 최근 3초로 속도를 잰다
+  document.addEventListener("anima:load-progress", (e) => {
+    const d = e.detail,
+      now = performance.now();
+    const label = d.name.startsWith("dit:") ? "모델 본체" : (NAMES[d.name] ?? d.name);
+    samples.push([now, d.downloaded]);
+    while (samples.length > 2 && now - samples[0][0] > 3000) samples.shift();
+    let tail = " · 브라우저 캐시에서 읽는 중";
+    if (d.downloaded > 0) {
+      const [t0, b0] = samples[0];
+      const speed = now > t0 ? (d.downloaded - b0) / ((now - t0) / 1000) : 0;
+      tail = ` · ${fmtBytes(d.downloaded)} 받음` + (speed > 2 ** 20 ? ` · 초당 ${fmtBytes(speed)}` : "");
+    }
+    out.textContent = `${label} ${Math.floor(d.fraction * 100)}% (${d.index + 1}/${d.count})${tail}`;
+  });
+  // 로드가 끝나면(버튼이 다시 켜지면) 원래 문구("… 준비됨")에 자리를 돌려준다
+  new MutationObserver(() => {
+    if ($("btnLoad").disabled) return;
+    out.textContent = "";
+    samples = [];
+  }).observe($("btnLoad"), { attributes: true, attributeFilter: ["disabled"] });
+}
+
+// ── 10. 남은 시간: 스텝 사이 시간의 중앙값 × 남은 스텝 + 마무리(지난 그림에서 잰 값) (queue.js의 anima:gen-step) ──
+function initEta() {
+  const out = $("nxGenText");
+  const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  let prev = null,
+    gaps = [],
+    lastGap = null, // 지난 그림의 스텝 시간 — 새 그림의 첫 스텝에서 쓴다
+    tail = 1000, // 마지막 스텝 → 그림이 나올 때까지
+    lastStepAt = 0;
+  const waiting = () => {
+    const n = document.querySelectorAll("#queueList .qitem:not(.running)").length;
+    return n ? ` · 대기 ${n}장` : "";
+  };
+  document.addEventListener("anima:gen-step", (e) => {
+    const { step, steps, elapsed } = e.detail;
+    if (prev && step === prev.step + 1) gaps.push(elapsed - prev.elapsed);
+    else gaps = []; // 새 그림
+    prev = { step, elapsed };
+    if (gaps.length) lastGap = median(gaps.slice(-4));
+    if (step >= steps) {
+      lastStepAt = performance.now();
+      out.textContent = `${steps}/${steps} 스텝 · 그림으로 바꾸는 중${waiting()}`;
+      return;
+    }
+    const left = ((steps - step) * (lastGap ?? elapsed) + tail) / 1000;
+    out.textContent = `${step}/${steps} 스텝 · 약 ${Math.max(1, Math.round(left))}초 남음${waiting()}`;
+  });
+  // 그림이 나오면 genStat이 그림 정보("seed …")로 바뀐다 → 마무리에 걸린 시간을 기억하고, 대기가 있으면 다음 그림을 알린다
+  new MutationObserver(() => {
+    if (!lastStepAt || !/^seed /.test($("genStat").textContent)) return;
+    tail = performance.now() - lastStepAt;
+    lastStepAt = 0;
+    prev = null;
+    if (document.body.classList.contains("nx-busy")) out.textContent = `다음 그림 준비 중…${waiting()}`;
+  }).observe($("genStat"), { childList: true, characterData: true, subtree: true });
+}
+
+// ── 11. 모델을 바꾸면 바로 로드 — 이미 내려받은 모델만 (고급 옵션 › 모델 파일에서 끌 수 있다) ──
+// 조건: 이 페이지에서 이미 모델을 하나 올려 둔 상태(첫 로드는 사용자가 누른다), 사용자 설정·WebNN이 아님,
+// 그 모델의 가중치가 전부 브라우저 캐시에 있음(loader.js isDitCached). 로드·생성 중이면 끝난 뒤에 다시 본다.
+function initAutoLoad() {
+  const KEY = "anima.ui.autoload";
+  const chk = $("nxAutoLoad"),
+    btn = $("btnLoad"),
+    sel = $("modelSel");
+  try {
+    chk.checked = localStorage.getItem(KEY) !== "0";
+  } catch {
+    chk.checked = true;
+  }
+  chk.addEventListener("change", () => {
+    try {
+      localStorage.setItem(KEY, chk.checked ? "1" : "0");
+    } catch {}
+  });
+  let timer = 0,
+    seq = 0,
+    pending = false;
+  const tryLoad = async () => {
+    const key = sel.value,
+      my = ++seq;
+    pending = false;
+    if (!chk.checked || key === "custom" || settings.precision === "webnn") return;
+    if (ditSessions[key] || !Object.keys(ditSessions).length) return;
+    if (btn.disabled) return void (pending = true);
+    if (!(await isDitCached(key))) return;
+    if (my !== seq || sel.value !== key || ditSessions[key]) return; // 확인하는 사이에 다시 바꿨다
+    if (btn.disabled) return void (pending = true);
+    log(`${MODELS[key].label} — 이미 받은 모델이라 바로 로드`, "dim");
+    btn.click();
+  };
+  sel.addEventListener("change", () => {
+    clearTimeout(timer);
+    timer = setTimeout(tryLoad, 600); // 목록을 방향키로 훑을 때마다 로드하지 않게
+  });
+  new MutationObserver(() => {
+    if (!btn.disabled && pending) tryLoad();
+  }).observe(btn, { attributes: true, attributeFilter: ["disabled"] });
+}
+
+// ── 12. 기기 정보: 상태 줄을 누르면 GPU 정보가 뜬다 (첫 그림 뒤에는 안내와 함께 사라지므로) ──
+function initSys() {
+  const pop = $("nxSys"),
+    info = $("gpuInfo");
+  pop.addEventListener("beforetoggle", (e) => {
+    if (e.newState !== "open") return void $("nxGpuSlot").append(info); // 닫히면 첫 안내의 제자리로
+    const r = $("nxState").getBoundingClientRect();
+    pop.style.setProperty("--nx-sys-top", `${Math.round(r.bottom + 6)}px`);
+    pop.style.setProperty("--nx-sys-left", `${Math.round(Math.max(8, Math.min(r.left, innerWidth - 428)))}px`);
+    $("nxSysBody").append(info);
+  });
+}
+
+// ── 13. 자동완성 목록이 왼쪽 열의 스크롤 영역에 잘리지 않게 화면 기준으로 띄운다 ──
+function initAcPopup() {
+  const scroller = document.querySelector(".nx-scroll");
+  const pops = [...document.querySelectorAll(".ac-pop")];
+  const place = (pop) => {
+    const inner = getComputedStyle(scroller).display !== "contents"; // 좁은 화면은 페이지가 스크롤한다 — 원래 방식 그대로
+    if (!pop.childElementCount || !inner) {
+      pop.classList.remove("nx-fixed");
+      for (const k of ["left", "top", "bottom", "width"]) pop.style.removeProperty(k);
+      return;
+    }
+    const r = pop.parentElement.getBoundingClientRect();
+    const below = innerHeight - r.bottom - 8,
+      above = r.top - 8;
+    const up = below < 200 && above > below; // 아래가 좁으면 위로 편다
+    pop.classList.add("nx-fixed");
+    pop.style.left = `${r.left}px`;
+    pop.style.width = `${r.width}px`;
+    pop.style.top = up ? "auto" : `${r.bottom + 2}px`;
+    pop.style.bottom = up ? `${innerHeight - r.top + 2}px` : "auto";
+    // 목록은 최대 10행(app.css의 --nx-ac-room 기본값 28.75rem), 화면이 모자라면 남는 만큼만
+    const cap = 28.75 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    pop.style.setProperty("--nx-ac-room", `${Math.min(cap, Math.max(80, up ? above : below))}px`);
+  };
+  for (const pop of pops) new MutationObserver(() => place(pop)).observe(pop, { childList: true });
+  const all = () => pops.forEach(place);
+  scroller.addEventListener("scroll", all, { passive: true });
+  addEventListener("resize", all);
+}
+
+// ── 14. LoRA 파일을 왼쪽 열에 끌어다 놓기 (.safetensors 여러 개 가능) ──
+function initLoraDrop() {
+  const side = document.querySelector(".nx-side");
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file"; // 파일 칸에 직접 놓으면 브라우저가 넣는다
+  let depth = 0;
+  const leave = () => {
+    depth = 0;
+    document.body.classList.remove("nx-drop");
+  };
+  side.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    if (++depth === 1) {
+      document.body.classList.add("nx-drop");
+      $("nxLora").open = true;
+    }
+  });
+  side.addEventListener("dragleave", () => {
+    if (--depth <= 0) leave();
+  });
+  side.addEventListener("dragover", (e) => {
+    if (hasFiles(e) && !onInput(e)) e.preventDefault();
+  });
+  side.addEventListener("drop", (e) => {
+    leave();
+    if (!hasFiles(e) || onInput(e)) return;
+    e.preventDefault();
+    const files = [...e.dataTransfer.files].filter((f) => /\.safetensors$/i.test(f.name));
+    if (!files.length) return log("LoRA는 .safetensors 파일만 넣을 수 있습니다", "err");
+    for (const f of files) {
+      const inputs = () => [...$("loraList").querySelectorAll('input[type="file"]')];
+      let input = inputs().find((i) => !i.files.length);
+      if (!input) {
+        $("btnLoraAdd").click();
+        input = inputs().at(-1);
+      }
+      const dt = new DataTransfer();
+      dt.items.add(f);
+      input.files = dt.files;
+      fire(input, "change");
+    }
+  });
+}
+
+// 조각마다 따로 감싼다 — 하나가 실패해도 나머지는 돈다 (모델 고르기가 실패하면 원래 드롭다운이 그대로 보인다)
+export function initPageUI() {
+  for (const init of [
+    initModelPicker, initSummaries, initSeed, initLog, initBusy, initShortcut, initStrip, initFolds,
+    initLoadText, initEta, initAutoLoad, initSys, initAcPopup, initLoraDrop,
+  ]) {
+    try {
+      init();
+    } catch (e) {
+      console.error(`page-ui: ${init.name} 실패`, e);
+    }
+  }
+}

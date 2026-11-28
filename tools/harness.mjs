@@ -116,7 +116,8 @@ export async function makeSyntheticLora({ seed, rank, dtype, name }) {
 }
 
 // ── UI 구동 ──
-const doneCount = () => ($("log").innerText.match(/완료 —|생성 실패|생성 중단됨/g) || []).length;
+// 로그는 textContent로 읽는다 — 로그가 접힌 <details> 안에 있어서 innerText는 접혀 있는 동안 빈 문자열을 준다.
+const doneCount = () => ($("log").textContent.match(/완료 —|생성 실패|생성 중단됨/g) || []).length;
 function setVal(id, v) {
   const el = $(id);
   el.value = v;
@@ -236,7 +237,7 @@ export async function runCase(c0) {
   $("btnGen").click();
   await waitFor(() => doneCount() > before, 300000, `생성 ${c.name}`);
   const ms = performance.now() - t0;
-  const lastLine = $("log").innerText.split("\n").filter((l) => /완료 —|생성 실패|생성 중단됨/.test(l)).pop();
+  const lastLine = $("log").textContent.split("\n").filter((l) => /완료 —|생성 실패|생성 중단됨/.test(l)).pop();
   if (!/완료 —/.test(lastLine)) throw new Error(`${c.name}: ${lastLine}`);
   const runs = window.__bench.runs;
   const sum = (k) => runs.filter((r) => r.kind === k).reduce((a, r) => a + r.ms, 0);
@@ -260,7 +261,7 @@ export async function probeAutocomplete(queries = AC_QUERIES) {
   // 창에 포커스가 없으면 focus()가 focus 이벤트를 안 쏜다 → 데이터 로드 트리거를 직접 발생
   ta.focus();
   ta.dispatchEvent(new FocusEvent("focus"));
-  await waitFor(() => /태그 자동완성 (준비됨|로드 실패)/.test($("log").innerText), 120000, "자동완성 데이터");
+  await waitFor(() => /태그 자동완성 (준비됨|로드 실패)/.test($("log").textContent), 120000, "자동완성 데이터");
   for (const q of queries) {
     ta.value = q;
     ta.setSelectionRange(q.length, q.length);
@@ -332,10 +333,10 @@ export function full(cases = CASES) {
   (async () => {
     try {
       await installTiming();
-      await waitFor(() => !$("btnLoad").disabled && /WebGPU OK/.test($("gpuInfo").innerText), 30000, "GPU 확인");
+      await waitFor(() => !$("btnLoad").disabled && /WebGPU OK/.test($("gpuInfo").textContent), 30000, "GPU 확인");
       $("btnLoad").click();
-      await waitFor(() => /로드 완료|로드 실패/.test($("log").innerText), 600000, "모델 로드");
-      if (/로드 실패/.test($("log").innerText)) throw new Error("모델 로드 실패");
+      await waitFor(() => /로드 완료|로드 실패/.test($("log").textContent), 600000, "모델 로드");
+      if (/로드 실패/.test($("log").textContent)) throw new Error("모델 로드 실패");
       const sub = start(cases);
       await waitFor(() => !/running/.test(sub.status), 1800000, "케이스 실행");
     } catch (e) {

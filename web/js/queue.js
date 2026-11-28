@@ -102,7 +102,6 @@ async function pumpQueue() {
   if (pumping) return;
   pumping = true;
   $("btnCancel").style.display = "";
-  $("btnCancelTop").style.display = "";
   // 큐가 도는 동안 DiT 세션을 내리는 동작 잠금 (loadAll/applyLora도 queueBusy()로 거부)
   $("btnLoad").disabled = true;
   $("btnLoraApply").disabled = true;
@@ -124,7 +123,6 @@ async function pumpQueue() {
   }
   pumping = false;
   $("btnCancel").style.display = "none";
-  $("btnCancelTop").style.display = "none";
   $("btnLoad").disabled = loadState.loading;
   $("btnLoraApply").disabled = !lora.dirty || loadState.loading;
 }
@@ -430,6 +428,8 @@ async function runJob(job) {
         `step ${i + 1}/${steps}  σ ${s.toFixed(4)} → ${sn.toFixed(4)}  ` +
         `${curW * 8}×${curH * 8}  ` +
         `(${((performance.now() - t0) / 1000).toFixed(1)}s)`;
+      // 화면이 남은 시간을 따로 그릴 수 있게 알린다 (page-ui.js). 듣는 쪽이 없으면 아무 일도 없다.
+      document.dispatchEvent(new CustomEvent("anima:gen-step", { detail: { step: i + 1, steps, elapsed: performance.now() - t0 } }));
       // latent 프리뷰: 체크박스 ON일 때만, ~250ms 간격으로 (마지막 스텝은 항상).
       const now = performance.now();
       if (

@@ -1,5 +1,7 @@
 /* 값은 tokens.css(디자인 토큰, C:\workspace\design-tokens에서 생성)를 참조한다.
-   이 파일엔 사이트 고유 배치·치수만 남긴다. */
+   이 파일엔 사이트 고유 배치·치수만 남긴다.
+   두 페이지가 함께 쓴다: 생성 페이지(index.html, body.nx)와 변환 페이지(convert/).
+   앞쪽은 공용 바탕과 컴포넌트, 맨 뒤 "생성 페이지 구성"은 body.nx 아래에서만 걸리는 화면 틀이다. */
 * {
   box-sizing: border-box;
 }
@@ -23,30 +25,6 @@ h1 {
   color: var(--color-fg-muted);
   font-size: var(--font-size-md);
   margin-bottom: var(--space-5);
-}
-.grid {
-  display: grid;
-  grid-template-columns: var(--layout-sidebar-width) 1fr;
-  gap: var(--layout-gap);
-  align-items: start;
-}
-@media (max-width: 900px) {
-  .grid {
-    grid-template-columns: 1fr;
-  }
-}
-/* PC 뷰: 결과 패널이 스크롤을 따라오게 (프롬프트 수정 중에도 결과가 보이도록) */
-@media (min-width: 901px) {
-  #resultPanel {
-    position: sticky;
-    top: var(--layout-sticky-top);
-    max-height: calc(100vh - 2 * var(--layout-sticky-top));
-    overflow-y: auto;
-    scrollbar-width: none;
-  } /* Firefox: 스크롤바 숨김 */
-  #resultPanel::-webkit-scrollbar {
-    display: none;
-  } /* Chrome/Edge/Safari: 숨김 (휠 스크롤은 유지) */
 }
 .panel {
   background: var(--panel-bg);
@@ -160,7 +138,6 @@ button.secondary {
   transition: var(--progress-transition);
 }
 #log {
-  margin-top: var(--space-3);
   max-height: 11.25rem; /* 로그 약 9줄 */
   overflow-y: auto;
   font: var(--code-block-font);
@@ -179,17 +156,22 @@ button.secondary {
 #log .dim {
   color: var(--color-fg-muted);
 }
+/* 그림은 남는 자리를 다 쓰되 비율을 지킨다 (프리뷰는 작은 해상도라 늘려서 보여 준다). 바탕은 .nx-frame */
 #canvas {
-  width: 100%;
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-sunken);
   display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
 }
+/* 지난 그림: 한 줄로 흐르는 띠 (최신이 왼쪽) */
 #gallery {
+  flex: 0 0 auto;
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  padding: var(--space-0_5);
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 #gallery:empty {
   display: none;
@@ -305,34 +287,14 @@ button.secondary {
   display: inline-flex;
 }
 #queueList {
-  margin-top: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  margin: 0 0 var(--gap-md);
+  max-height: 7.5rem; /* 대기 줄 네 개 — 넘치면 안에서 스크롤 */
+  overflow-y: auto;
 }
 #queueList:empty {
-  display: none;
-}
-.accordion .acc-head {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  user-select: none;
-  margin: 0;
-}
-.accordion .acc-arrow {
-  font-size: var(--font-size-base);
-  color: var(--color-fg-muted);
-  transition: transform var(--duration-base);
-}
-.accordion.collapsed .acc-arrow {
-  transform: rotate(-90deg);
-}
-.accordion .acc-body {
-  margin-top: var(--space-2_5);
-}
-.accordion.collapsed .acc-body {
   display: none;
 }
 #queueList .qitem {
@@ -384,13 +346,8 @@ button.secondary {
   font-size: var(--font-size-sm);
   margin-top: var(--space-2);
 }
-details {
-  margin-top: var(--space-2_5);
-}
 summary {
   cursor: pointer;
-  color: var(--color-fg-muted);
-  font-size: var(--font-size-sm);
 }
 /* 라이트박스 모달 */
 #lightbox {
@@ -505,9 +462,6 @@ summary {
   padding: var(--space-1_5) var(--space-3_5);
   border-radius: var(--radius-pill);
   white-space: nowrap;
-}
-#canvas {
-  cursor: zoom-in;
 }
 
 /* ───────── 태그 자동완성 드롭다운 ───────── */
@@ -661,10 +615,10 @@ summary {
 }
 /* ── 폴더 자동저장 모드 UI ── */
 .save-mode-row {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: 0 0 var(--space-2_5);
   flex-wrap: wrap;
 }
 #btnPickDir {
@@ -735,16 +689,6 @@ summary {
   color: var(--color-fg-muted);
   font-variant-numeric: tabular-nums;
 }
-/* 모델 행: 드롭다운 + 고급 옵션 톱니바퀴 */
-.model-row {
-  display: flex;
-  gap: var(--space-1_5);
-  align-items: stretch;
-}
-.model-row select {
-  flex: 1;
-  min-width: 0;
-}
 button.icon-btn {
   width: auto;
   padding: 0 var(--icon-button-padding-x);
@@ -789,7 +733,7 @@ button.icon-btn:focus-visible {
   border: var(--border-width-thin) solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: var(--space-1_5) var(--space-3) var(--space-2_5);
-  margin: 0;
+  margin: var(--space-3) 0 0;
 }
 .adv-group legend {
   font-size: var(--font-size-sm);
@@ -825,44 +769,22 @@ label.adv-choice small {
   border-radius: var(--radius-sm);
   padding: 0 var(--space-1);
 }
+/* 지금 상태가 맨 위 */
 #advStatus {
-  margin-top: var(--space-2_5);
+  margin: 0;
 }
 .adv-note {
   font-size: var(--font-size-sm);
   color: var(--color-fg-muted);
   margin: var(--space-2_5) 0 0;
 }
-#advSpeed {
-  margin-top: var(--space-3);
-}
 
-/* ───────── 페이지 구성 (예전 index.html 인라인 스타일) ─────────
-   JS가 style.display로 켜고 끄는 요소의 display:none만 HTML에 남긴다
+/* ───────── 작은 조각들 ─────────
+   JS가 style.display로 켜고 끄는 요소의 display:none은 HTML에 둔다
    (클래스로 옮기면 style.display = "" 로 되돌렸을 때 다시 보이지 않는다). */
-.page-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.page-head h1 {
-  margin: 0;
-  flex: 1;
-}
-button.btn-top {
-  width: auto;
-  flex: 0 0 auto;
-  font-size: var(--font-size-md);
-  padding: var(--space-2) var(--space-4);
-}
 button.btn-danger {
   background: var(--button-danger-bg);
   color: var(--button-danger-fg);
-}
-#btnCancel {
-  flex: 0 0 auto;
-  width: auto;
-  padding: 0 var(--space-3_5);
 }
 .hstack {
   display: flex;
@@ -871,10 +793,6 @@ button.btn-danger {
 }
 .hstack-wrap {
   flex-wrap: wrap;
-}
-button.btn-inline {
-  width: auto;
-  padding: var(--space-2) var(--space-3_5);
 }
 button.btn-mini {
   width: auto;
@@ -888,25 +806,6 @@ a.link:hover {
 .panel + .panel {
   margin-top: var(--layout-gap);
 }
-.panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* 사용자 설정 모델 패널 */
-.sub-panel {
-  margin: var(--space-2) 0;
-  padding: var(--space-2_5);
-  border: var(--border-width-thin) solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-.sub-panel select {
-  margin-top: var(--space-2);
-}
-.sub-panel-note {
-  margin: var(--space-1_5) 0 0;
-}
 
 /* LoRA */
 .lora-note {
@@ -918,27 +817,59 @@ a.link:hover {
 #loraStat {
   flex: 1;
 }
+/* LoRA 한 개 = 상자 하나: 윗줄 파일, 아랫줄 "강도" + 슬라이더 + 값 + 삭제 (행의 DOM은 lora-ui.js가 만든다) */
 .lora-row {
   display: flex;
-  gap: var(--space-1_5);
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: var(--space-1_5);
+  gap: var(--space-1_5) var(--gap-md);
+  margin-bottom: var(--gap-md);
+  padding: var(--inset-sm);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
 }
 .lora-row input[type="file"] {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
+  padding: var(--space-1);
+  border-style: dashed;
   font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.lora-row input[type="file"]::file-selector-button {
+  margin-right: var(--gap-md);
+  padding: var(--space-1) var(--space-2_5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--button-secondary-bg);
+  color: var(--button-secondary-fg);
+  font: inherit;
+  cursor: pointer;
+}
+.lora-row::before {
+  content: "강도";
+  order: 1;
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-muted);
 }
 .lora-row input[type="range"] {
-  width: 5.625rem; /* 강도 슬라이더 */
+  order: 2;
+  flex: 1 1 auto;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .lora-weight {
+  order: 3;
   width: var(--space-8);
   font-size: var(--font-size-xs);
   color: var(--color-fg-muted);
   text-align: right;
 }
 button.lora-del {
+  order: 4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -946,14 +877,18 @@ button.lora-del {
   width: auto;
   height: var(--space-7);
   padding: 0 var(--space-2);
+  border: var(--border-width-thin) solid var(--color-border-control);
+  background: transparent;
+  color: var(--color-fg-muted);
   font-size: var(--font-size-lg);
   line-height: var(--line-height-none);
 }
-
-/* 라벨 줄: 왼쪽 라벨 + 오른쪽 체크 옵션 (높이·간격은 label 규칙) */
-.label-flex {
-  justify-content: space-between;
+button.lora-del:hover {
+  color: var(--color-danger);
+  border-color: var(--color-danger-border);
+  filter: none;
 }
+
 .check-label {
   display: flex;
   align-items: center;
@@ -995,32 +930,17 @@ button.lora-del {
   color: var(--color-fg-muted);
 }
 
-/* 해상도 칩 아래 간격 */
-#resRatioChips,
-#resRatioChips + .row {
-  margin-top: var(--space-1_5);
-}
 
-/* 동작 버튼: 필드 묶음 아래 --action-gap 만큼 띄운다 (버튼 자신은 margin 없음) */
-.acc-body > button,
-.panel > button,
-#advDialog > button,
-.btn-row {
+/* 동작 버튼: 필드 묶음 아래로 띄운다 (버튼 자신은 margin 없음). .panel은 변환 페이지 */
+.panel > button {
   margin-top: var(--action-gap);
 }
-.btn-row {
-  display: flex;
-  gap: var(--space-2);
-  align-items: stretch;
+#advDialog > button {
+  margin-top: var(--space-2);
 }
-#btnGen {
-  flex: 1;
-}
-#btnSave {
-  flex: 8;
-}
+#btnSave,
 #btnSaveAll {
-  flex: 2;
+  flex: 0 0 auto;
 }
 #savePrefixWrap label {
   margin: 0;
@@ -1073,4 +993,669 @@ footer {
 }
 .text-danger {
   color: var(--color-danger);
+}
+
+/* ═════════ 생성 페이지 구성 (body.nx) ═════════ */
+/* 구성: 상단 줄(모델·로드·상태) / 왼쪽(프롬프트·설정, 아래에 실행 줄 고정) / 오른쪽(그림).
+   nx- 로 시작하는 이름은 이 화면 틀의 조각이다. rem으로 적은 것은 이 화면만의 치수. */
+
+/* page-ui.js가 화면에서 자리를 재서 덮어쓰는 값. 여기 적은 것은 스크립트가 돌기 전의 기본값이다 */
+.nx {
+  --nx-sys-top: 3.5rem; /* 기기 정보 팝오버: 상단 줄 바로 아래 */
+  --nx-sys-left: 1rem;
+  --nx-ac-room: 28.75rem; /* 자동완성 목록에 쓸 수 있는 높이 (app.css의 10행 높이) */
+}
+
+/* ───────── 바탕 규칙 ───────── */
+/* 공용 바탕은 버튼을 100% 폭으로 둔다(변환 페이지). 생성 페이지는 내용 폭이 기본이고, 넓혀야 하는 곳만 따로 정한다.
+   :where()로 우선순위를 낮춰 컴포넌트의 클래스 규칙(.chip, .thumb …)은 그대로 이긴다. */
+:where(.nx) button {
+  width: auto;
+  white-space: nowrap;
+}
+:where(.nx button:not(:disabled, .thumb, .chip, .icon-btn, .lb-nav, #lbClose)):hover {
+  filter: brightness(1.1);
+}
+:where(.nx) :focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+textarea::placeholder {
+  color: var(--input-placeholder);
+}
+/* 체크박스 옆 글자 라벨 — 줄 라벨(label)의 높이·여백 규칙을 받지 않는다 */
+label.nx-inline {
+  display: inline;
+  min-height: 0;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+/* ───────── 틀: 화면 한 장에 상단 줄 + 작업 영역 ───────── */
+.nx-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 35rem; /* 창이 아주 낮아도 프롬프트와 실행 줄이 겹치지 않게 */
+}
+
+/* ───────── 상단 줄 ───────── */
+.nx-bar {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-xl);
+  padding: var(--inset-sm) var(--inset-lg);
+  background: var(--color-bg-surface);
+  border-bottom: var(--border-width-thin) solid var(--color-border);
+}
+.nx-brand {
+  flex: 0 0 auto;
+  margin: 0;
+  font: var(--font-heading);
+}
+.nx-brand span {
+  margin-left: var(--gap-xs);
+  font: var(--font-subtitle);
+  color: var(--color-fg-muted);
+}
+.nx-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+}
+.nx-model select {
+  min-width: 0;
+}
+#modelSel {
+  width: 20rem; /* 원래 드롭다운: 가장 긴 모델 이름이 잘리지 않는 폭 */
+}
+.nx-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  min-width: 0;
+}
+.nx-picker[hidden] {
+  display: none;
+}
+/* 고르기 조각이 떠 있으면 원래 드롭다운은 숨긴다 (값은 그대로 모든 코드가 읽는다) */
+.nx-picker:not([hidden]) ~ #modelSel {
+  display: none;
+}
+#nxFamily {
+  width: 13.75rem; /* 계열 이름만 — 가장 긴 'MiaoMiao RealSkin'이 들어가는 폭 */
+}
+/* 둘 중 하나 고르기 (베이스 / Turbo, 랜덤 시드) */
+.nx-seg {
+  flex: 0 0 auto;
+  display: inline-flex;
+  height: var(--control-height);
+  border: var(--border-width-thin) solid var(--color-border-control);
+  border-radius: var(--input-radius);
+  overflow: hidden;
+}
+.nx-seg[hidden] {
+  display: none;
+}
+.nx-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: 0 var(--inset-md);
+  border-radius: 0;
+  background: var(--input-bg);
+  color: var(--color-fg-muted);
+  font: var(--font-control);
+}
+.nx-seg button + button {
+  border-left: var(--border-width-thin) solid var(--color-border-control);
+}
+.nx-seg button small {
+  font: var(--font-control-sm);
+  font-weight: var(--font-weight-regular);
+}
+.nx-seg button[aria-pressed="true"],
+.nx-seed-row button[aria-pressed="true"] {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+.nx-seg button:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+.nx-bar > button,
+.nx-model > button,
+.nx-custom button {
+  flex: 0 0 auto;
+  height: var(--control-height);
+  padding: 0 var(--button-padding-x);
+}
+.nx-bar > .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--icon-button-padding-x);
+}
+/* 모델이 준비되면 '모델 로드'는 물러나고 '생성'이 주 동작이 된다 */
+.nx:has(#btnGen:not(:disabled)) #btnLoad:not(:disabled) {
+  background: var(--button-secondary-bg);
+  color: var(--button-secondary-fg);
+}
+/* 상태: 점 + 한 줄 (loader.js가 loadStat에 쓰는 문구 그대로) */
+.nx-bar > .nx-state {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--gap-md);
+  padding: 0;
+  background: transparent;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-fg-muted);
+  text-align: left;
+}
+.nx-state > span:not(.nx-dot) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 로드 중에는 page-ui.js가 쓴 문구(무엇을, 몇 번째, 얼마나 받았는지)가 원래 문구 자리에 선다 */
+.nx-state:has(#nxLoadText:not(:empty)) #loadStat {
+  display: none;
+}
+/* 상태 줄을 누르면 뜨는 기기 정보. 위치는 page-ui.js가 버튼 아래로 맞춘다 */
+#nxSys {
+  inset: auto;
+  top: var(--nx-sys-top);
+  left: var(--nx-sys-left);
+  width: min(26.25rem, calc(100vw - 2 * var(--layout-page-padding-x))); /* 왼쪽 열과 같은 폭 */
+  margin: 0;
+  padding: var(--inset-md);
+  background: var(--popover-bg);
+  color: var(--color-fg-muted);
+  border: var(--border-width-thin) solid var(--popover-border);
+  border-radius: var(--popover-radius);
+  box-shadow: var(--popover-shadow);
+  font-size: var(--font-size-sm);
+}
+#nxSys .nx-empty-note {
+  margin-top: var(--gap-md);
+}
+#loadStat:empty::before {
+  content: "모델을 로드하면 생성할 수 있습니다";
+}
+.nx:has(#gpuInfo .text-danger) #loadStat:empty::before {
+  content: "이 브라우저에서는 실행할 수 없습니다";
+  color: var(--color-danger);
+}
+.nx-dot {
+  flex: 0 0 auto;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-fg-subtle);
+}
+/* 로드 중: 로드도 생성도 잠겨 있다 */
+.nx:has(#btnLoad:disabled):has(#btnGen:disabled) .nx-dot {
+  background: var(--color-accent);
+}
+.nx:has(#btnGen:not(:disabled)) .nx-dot {
+  background: var(--color-success);
+  box-shadow: 0 0 0 var(--border-width-ring) var(--color-success-subtle);
+}
+.nx:has(#btnGen:not(:disabled)) .nx-state {
+  color: var(--color-fg);
+}
+/* 실행 불가: 로드 버튼도 잠겨 있어 위의 '로드 중' 규칙과 겹친다 — 이쪽이 이기도록 더 구체적으로 쓴다 */
+.nx:has(#gpuInfo .text-danger):has(#btnLoad:disabled) #nxState .nx-dot {
+  background: var(--color-danger);
+}
+/* 로드 진행: 상단 줄 아래 변을 따라가는 선 */
+.nx-loadbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * var(--border-width-thin));
+  height: var(--border-width-ring);
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* '사용자 설정'을 골랐을 때 상단 줄 아래에 펼쳐지는 띠 */
+.nx-custom {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  padding: var(--inset-md) var(--inset-lg);
+  background: var(--color-bg-surface);
+  border-bottom: var(--border-width-thin) solid var(--color-border);
+}
+#customModelSel {
+  width: auto;
+  min-width: 15rem; /* 폴더에서 찾은 모델 이름 */
+}
+
+/* ───────── 작업 영역 ───────── */
+.nx-work {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--layout-sidebar-width) minmax(0, 1fr);
+}
+.nx-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-surface);
+  border-right: var(--border-width-thin) solid var(--color-border);
+}
+.nx-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--inset-sm) var(--inset-lg) var(--inset-lg);
+  scrollbar-width: thin;
+}
+#prompt {
+  min-height: 7.5rem; /* 긍정 프롬프트: 태그 서너 줄이 한눈에 */
+}
+
+/* 크기 */
+.nx-size {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1_5);
+}
+.nx-fields > div:last-child {
+  flex: 0 0 4.5rem; /* 장수: 세 자리 */
+}
+.nx-seed-row {
+  display: flex;
+  gap: var(--gap-sm);
+}
+.nx-seed-row input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.nx-seed-row button {
+  flex: 0 0 auto;
+  height: var(--control-height);
+  padding: 0 var(--inset-md);
+  font-size: var(--font-size-sm);
+}
+
+/* 접는 묶음: 제목 줄에 지금 값이 보인다 */
+.nx-fold {
+  margin-top: var(--field-gap);
+  border-top: var(--border-width-thin) solid var(--color-border);
+}
+.nx-fold + .nx-fold {
+  margin-top: 0;
+}
+.nx-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  min-height: var(--space-10);
+  list-style: none;
+  font-size: var(--font-size-md);
+  color: var(--color-fg);
+}
+.nx-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.nx-fold > summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: var(--space-1_5);
+  height: var(--space-1_5);
+  margin: 0 var(--space-0_5);
+  border-right: var(--border-width-icon) solid var(--color-fg-muted);
+  border-bottom: var(--border-width-icon) solid var(--color-fg-muted);
+  transform: rotate(-45deg);
+  transition: transform var(--duration-fast);
+}
+.nx-fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+.nx-sum {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.nx-fold.nx-warn .nx-sum {
+  color: var(--color-warning);
+}
+.nx-fold.nx-alert .nx-sum {
+  color: var(--color-danger);
+}
+.nx-fold-body {
+  padding-bottom: var(--inset-md);
+}
+.nx-fold-body > .row:first-child label,
+.nx-fold-body > .lora-note {
+  margin-top: 0;
+}
+
+/* 실행 줄: 왼쪽 아래에 고정 */
+.nx-go {
+  flex: 0 0 auto;
+  padding: var(--inset-md) var(--inset-lg);
+  background: var(--color-bg-surface);
+  border-top: var(--border-width-thin) solid var(--color-border);
+}
+.nx-go-row {
+  display: flex;
+  gap: var(--gap-md);
+}
+#btnGen {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-md);
+  height: var(--space-12);
+  font-size: var(--font-size-lg);
+}
+#btnCancel {
+  flex: 0 0 auto;
+  height: var(--space-12);
+  padding: 0 var(--inset-lg);
+}
+#btnGen kbd {
+  padding: 0 var(--space-1);
+  border: var(--border-width-thin) solid currentColor;
+  border-radius: var(--radius-sm);
+  font: var(--font-caption);
+  opacity: 0.65;
+}
+.nx-busy-only,
+.nx-busy .nx-idle-only {
+  display: none;
+}
+.nx-busy .nx-busy-only {
+  display: inline;
+}
+
+/* ───────── 그림 ───────── */
+.nx-stage {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  padding: var(--inset-md) var(--inset-lg) var(--inset-lg);
+}
+.nx-stage-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-sm) var(--gap-lg);
+}
+.nx-stage-bar button {
+  padding: var(--space-1_5) var(--space-3);
+  font-size: var(--font-size-sm);
+}
+.nx-frame {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-sunken);
+  overflow: hidden;
+}
+.nx-genbar {
+  flex: 0 0 auto;
+  margin: 0;
+  height: var(--space-1);
+}
+.nx-caption {
+  flex: 0 0 auto;
+  display: flex;
+  min-height: var(--field-label-height);
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.nx-caption > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 생성 중에는 남은 시간(nxGenText)이, 끝나면 그림 정보(genStat)가 보인다 */
+.nx-caption:has(#nxGenText:not(:empty)) #genStat {
+  display: none;
+}
+.nx-busy #nxGenText {
+  color: var(--color-fg);
+}
+
+/* 첫 그림 전 안내 — 한 번 생성하면 사라진다 */
+.nx-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-lg);
+  width: min(100%, 32.5rem); /* 안내문 한 줄 40자 남짓 */
+  margin: 0 auto;
+  padding: var(--inset-xl);
+  overflow-y: auto;
+  color: var(--color-fg-muted);
+}
+.nx-used .nx-empty,
+.nx-stage:has(#gallery:not(:empty)) .nx-empty {
+  display: none;
+}
+.nx-empty-title {
+  margin: 0;
+  font: var(--font-title);
+  color: var(--color-fg);
+}
+.nx-empty ol {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--color-fg);
+}
+.nx-empty li + li {
+  margin-top: var(--gap-sm);
+}
+.nx-empty #gpuInfo {
+  padding: var(--inset-sm) var(--inset-md);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+}
+.nx-empty #gpuInfo:has(.text-danger) {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-subtle);
+  font-size: var(--font-size-base);
+}
+.nx-empty-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+/* 자동완성 목록: 왼쪽 열이 안에서 스크롤할 때는 화면 기준으로 띄운다 (스크롤 영역에 잘리지 않게).
+   자리와 남는 높이는 page-ui.js가 정한다 */
+.ac-pop.nx-fixed {
+  position: fixed;
+  right: auto;
+  margin-top: 0;
+  max-height: var(--nx-ac-room); /* 화면이 모자라면 page-ui.js가 그만큼으로 줄인다 */
+}
+
+/* 파일을 끌고 들어오면 놓을 곳을 알려 준다 */
+.nx-drop #nxLora {
+  outline: var(--border-width-thick) dashed var(--color-accent);
+  outline-offset: var(--space-0_5);
+  border-radius: var(--radius-md);
+}
+
+/* 고급 옵션 항목: 한 줄 요약 + '자세히', 적용 시점 태그 */
+.adv-group legend .adv-tag,
+.adv-choice b + .adv-tag {
+  margin-left: var(--space-1);
+}
+.adv-more {
+  margin-top: var(--space-0_5);
+}
+.adv-more > summary {
+  display: inline-block;
+  font-size: var(--font-size-xs);
+  color: var(--color-accent);
+}
+.adv-more > summary::-webkit-details-marker {
+  display: none;
+}
+.adv-more[open] > summary {
+  color: var(--color-fg-muted);
+}
+
+/* 고급 옵션 › 모델 파일 */
+.nx-storage {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-lg);
+  margin-top: var(--space-2);
+}
+.nx-storage > span {
+  flex: 1 1 0;
+}
+.nx-storage small {
+  display: block;
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-sm);
+}
+.nx-storage button {
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-3_5);
+}
+
+/* 푸터: 작업 영역 아래로 스크롤하면 보인다 */
+.nx-footer {
+  max-width: var(--layout-max-width);
+  margin: 0 auto;
+  padding: var(--inset-lg) var(--layout-page-padding-x) var(--inset-xl);
+  border-top: 0;
+}
+
+/* ───────── 넓은 화면: 왼쪽 열에 남는 높이는 프롬프트 칸이 가져간다 (긍정 2 : 부정 1) ───────── */
+@media (min-width: 901px) {
+  .nx-scroll {
+    display: flex;
+    flex-direction: column;
+  }
+  .nx-params {
+    flex: 0 0 auto;
+  }
+  .nx-compose {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .nx-compose > .ac-wrap {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .nx-compose > .ac-wrap:has(#prompt) {
+    flex-grow: 2;
+  }
+  .nx-compose textarea {
+    flex: 1 0 auto;
+    resize: none;
+  }
+}
+
+/* ───────── 중간 폭: 상단 줄을 줄인다 ───────── */
+@media (max-width: 1180px) {
+  .nx-brand span {
+    display: none;
+  }
+}
+
+/* ───────── 좁은 화면: 프롬프트 → 그림 → 설정 순서, 실행 줄은 화면 아래에 붙는다 ───────── */
+@media (max-width: 900px) {
+  .nx-app {
+    display: block;
+    height: auto;
+    min-height: 0;
+  }
+  .nx-bar {
+    flex-wrap: wrap;
+    gap: var(--gap-md) var(--gap-lg);
+  }
+  .nx-model {
+    order: 3;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  /* 계열 드롭다운 한 줄, 그 아래에 베이스/Turbo + 모델 로드 */
+  .nx-picker {
+    display: contents;
+  }
+  #nxFamily,
+  #modelSel {
+    flex: 1 1 100%;
+    width: auto;
+  }
+  #btnLoad {
+    flex: 1 1 0;
+  }
+  .nx-work {
+    display: flex;
+    flex-direction: column;
+  }
+  /* 왼쪽 묶음을 풀어 프롬프트·설정·실행 줄을 각각 순서대로 놓는다 */
+  .nx-side,
+  .nx-scroll {
+    display: contents;
+  }
+  .nx-compose {
+    order: 1;
+    padding: 0 var(--layout-page-padding-x);
+  }
+  .nx-stage {
+    order: 2;
+    padding: var(--inset-lg) var(--layout-page-padding-x);
+  }
+  .nx-params {
+    order: 3;
+    padding: 0 var(--layout-page-padding-x) var(--inset-lg);
+  }
+  .nx-go {
+    order: 4;
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky);
+    padding: var(--inset-sm) var(--layout-page-padding-x);
+  }
+  #btnGen kbd {
+    display: none;
+  }
+  .nx-frame {
+    flex: 0 0 auto;
+    aspect-ratio: 1;
+    max-height: 70dvh;
+  }
+  /* 실행할 수 없는 브라우저면 그 안내가 맨 위로 온다 */
+  .nx:has(#gpuInfo .text-danger) .nx-stage {
+    order: 0;
+  }
 }

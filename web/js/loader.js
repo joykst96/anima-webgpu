@@ -12,6 +12,8 @@ import { PIXEL_FEAT, addPixelTap } from "./onnx-tap.js";
 // 로드 진행 중 여부 — 큐가 끝날 때 btnLoad를 다시 켜도 되는지 판단에 쓴다 (queue.js)
 // warmup: 로드 직후 백그라운드 셰이더 워밍업의 Promise. 세션을 쓰거나 내리기 전에 기다린다.
 const loadState = { loading: false, warmup: null };
+// 화면이 진행 상황을 따로 그릴 수 있게 알린다 (page-ui.js). 듣는 쪽이 없으면 아무 일도 없다.
+const emit = (type, detail) => document.dispatchEvent(new CustomEvent(type, { detail }));
 
 // 사용자설정: 직접 선택한 DiT 파일들 (파일명 → File). loadSession이 URL 대신 사용.
 const customFiles = new Map();
@@ -46,9 +48,9 @@ async function fetchWithProgress(url, onProgress) {
       chunks.push(value);
     }
     got += value.length;
+    cacheStats.downloaded += value.length; // 받는 도중에도 누적 (진행 표시가 읽는다). 끝났을 때의 합은 종전과 같다
     if (total) onProgress(Math.min(1, got / total));
   }
-  cacheStats.downloaded += got;
   if (buf) return got === buf.length ? buf : buf.slice(0, got);
   const out = new Uint8Array(got);
   let off = 0;
@@ -184,6 +186,31 @@ async function clearCache() {
     n++;
   }
   log(`캐시 ${n}개 파일 삭제됨`, "ok");
+}
+
+// 이 모델의 DiT 가중치가 전부 브라우저 캐시에 있는가 (= 내려받지 않고 올릴 수 있는가).
+// 샤드 목록은 서버의 manifest(수백 바이트)로 알고, 샤드 자체는 OPFS에 있는지만 본다. 그래프(.onnx, 수 MB)는 세지 않는다 —
+// 정밀도 모드에 따라 받는 그래프가 달라서(_f16·_x), 가중치만 있으면 '받은 모델'로 본다. 확인할 수 없으면 false.
+async function isDitCached(key) {
+  const url = key !== "custom" && MODELS[key]?.dit;
+  const dir = url && (await getOpfs());
+  if (!dir) return false;
+  const has = async (u) => {
+    try {
+      return (await (await dir.getFileHandle(cacheName(u))).getFile()).size > 0;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const res = await fetch(url + ".manifest.json");
+    if (!res.ok) return has(url + ".data");
+    const base = url.slice(0, url.lastIndexOf("/") + 1);
+    for (const s of (await res.json()).shards) if (!(await has(base + s))) return false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 
@@ -955,6 +982,7 @@ async function loadAll() {
       const prog = (f) => {
         $("loadBar").style.width = ((i + f) / items.length) * 100 + "%";
         $("loadStat").textContent = `${name} ${(f * 100) | 0}%`;
+        emit("anima:load-progress", { name, index: i, count: items.length, fraction: f, downloaded: cacheStats.downloaded });
       };
       if (name === "vae") {
         const split = await loadVaeSplit(url, prog);
@@ -1011,7 +1039,6 @@ async function loadAll() {
       "ok",
     );
     $("btnGen").disabled = false;
-    $("btnGenTop").disabled = false;
     $("loadStat").textContent = `${MODELS[key].label} 준비됨`;
     loadState.warmup = warmup(MODELS[key].label);
     pruneOldCache(); // 백그라운드 — 로드가 끝난 뒤라 쓰는 중인 캐시 파일이 없다
@@ -1091,7 +1118,6 @@ async function lowVramRestore() {
   // 내린 동안 다른 동작(LoRA 반영 시도 등)이 생성 버튼 상태를 바꿨을 수 있다 — 선택한 모델 기준으로 다시 맞춘다(model-ui onModelChange와 같은 기준)
   const ready = !!ditSessions[$("modelSel").value];
   $("btnGen").disabled = !ready;
-  $("btnGenTop").disabled = !ready;
 }
 
 // 동적 WebNN DiT를 다른 해상도로 다시 만든다: 세션을 내리고, 같은 그래프에 가중치를 OPFS 캐시(사용자 설정 모델은 고른 파일)에서 다시 읽어 차원만 바꿔 생성한다.
@@ -1148,4 +1174,4 @@ async function resizeWebnnDit(key, h, w) {
   return true;
 }
 
-export { clearCache, customFiles, ditNeedsReload, ditSessions, loadAll, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, reloadDit, resizeWebnnDit, sess, setCustomFiles, tok };
+export { clearCache, customFiles, ditNeedsReload, ditSessions, isDitCached, loadAll, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, reloadDit, resizeWebnnDit, sess, setCustomFiles, tok };

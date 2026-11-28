@@ -8,105 +8,75 @@
     <link rel="stylesheet" href="css/tokens.css" />
     <link rel="stylesheet" href="css/app.css" />
   </head>
-  <body>
-    <div class="wrap">
-      <div class="page-head">
-        <h1>Anima — 브라우저 로컬 생성</h1>
-        <button id="btnGenTop" class="btn-top" disabled>
-          생성
-        </button>
-        <button id="btnCancelTop" class="btn-top btn-danger" style="display: none">
-          ■ 중단
-        </button>
+  <body class="nx">
+    <!-- 화면 한 장: 상단 줄 + 작업 영역 (푸터는 그 아래) -->
+    <div class="nx-app">
+    <!-- ───────── 상단 줄: 모델 고르기 · 로드 · 상태 ───────── -->
+    <header class="nx-bar">
+      <h1 class="nx-brand">Anima <span>브라우저 로컬 생성</span></h1>
+
+      <div class="nx-model">
+        <!-- page-ui.js가 채운다: 모델 계열 + 베이스/Turbo 전환. 실패하면 아래 원래 드롭다운이 그대로 보인다 -->
+        <div class="nx-picker" id="nxPicker" hidden>
+          <select id="nxFamily" aria-label="모델"></select>
+          <div class="nx-seg" id="nxVariant" role="group" aria-label="모델 종류"></div>
+        </div>
+        <select id="modelSel" aria-label="모델">
+          <!-- 모델 옵션은 js/site.js가 config.js(MODELS)로 채운다 — custom 앞에 삽입 -->
+          <option value="custom">사용자 설정 (직접 모델 지정)</option>
+        </select>
+        <button id="btnLoad" title="처음 한 번만 내려받고, 다음부터는 브라우저 캐시에서 읽습니다">모델 로드</button>
       </div>
-      <div class="sub">
-        모든 연산이 이 기기의 GPU(WebGPU)에서 실행됩니다. 프롬프트는 서버로
-        전송되지 않습니다.
+
+      <!-- 누르면 GPU 정보(#nxSys)가 뜬다. nxLoadText는 page-ui.js가 로드 중에 채우고, 비어 있으면 loadStat이 보인다 -->
+      <button class="nx-state" id="nxState" type="button" popovertarget="nxSys" title="이 기기의 GPU 정보 보기">
+        <span class="nx-dot" aria-hidden="true"></span>
+        <span id="nxLoadText" aria-live="polite"></span>
+        <span id="loadStat" aria-live="polite"></span>
+      </button>
+
+      <button
+        id="btnAdvanced"
+        class="icon-btn"
+        type="button"
+        title="고급 옵션"
+        aria-label="고급 옵션"
+        aria-haspopup="dialog"
+      >
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.05 7.05 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54a7.05 7.05 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.43 7.43 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54a7.05 7.05 0 0 0 1.62-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"
+          />
+        </svg>
+      </button>
+
+      <div class="bar nx-loadbar"><i id="loadBar"></i></div>
+    </header>
+
+    <!-- '사용자 설정'을 골랐을 때만 상단 줄 아래에 펼쳐진다 (model-ui.js가 display를 바꾼다) -->
+    <div id="customPanel" class="nx-custom" style="display: none">
+      <div class="hstack hstack-wrap">
+        <button id="btnCustomDir" class="secondary" type="button">모델 폴더 선택</button>
+        <button id="btnCustomReopen" class="secondary" type="button" style="display: none"></button>
+        <select id="customModelSel" style="display: none" aria-label="폴더에서 찾은 모델"></select>
+        <span id="customDirName" class="text-sm text-muted"></span>
       </div>
+      <input id="customDirInput" type="file" webkitdirectory hidden />
+      <div class="text-xs text-muted">
+        <a id="convertLink" class="link" href="convert/" target="_blank" rel="noopener">체크포인트 변환 페이지</a
+        >에서 저장한 폴더(또는 그 상위 폴더)를 고르면 안의 모델을 찾아 목록으로 보여 줍니다.
+        LoRA·'빠르게' 모드도 서버 모델과 같게 동작하고, TE/어댑터/VAE는 기본 경로를 씁니다.
+      </div>
+    </div>
 
-      <div class="grid">
-        <div>
-          <div class="panel accordion" id="panelModel">
-            <h2 class="acc-head">
-              1. 모델 로드 <span class="acc-arrow">⌄</span>
-            </h2>
-            <div class="acc-body">
-              <div id="gpuInfo" class="stats">WebGPU 확인 중...</div>
-              <label for="modelSel">모델</label>
-              <div class="model-row">
-                <select id="modelSel">
-                  <!-- 모델 옵션은 js/site.js가 config.js(MODELS)로 채운다 — custom 앞에 삽입 -->
-                  <option value="custom">사용자 설정 (직접 모델 지정)</option>
-                </select>
-                <button
-                  id="btnAdvanced"
-                  class="icon-btn"
-                  type="button"
-                  title="고급 옵션"
-                  aria-label="고급 옵션"
-                  aria-haspopup="dialog"
-                >
-                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                    <path
-                      fill="currentColor"
-                      d="M19.14 12.94a7.43 7.43 0 0 0 .05-.94 7.43 7.43 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.05 7.05 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54a7.05 7.05 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.43 7.43 0 0 0-.05.94c0 .32.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54a7.05 7.05 0 0 0 1.62-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"
-                    />
-                  </svg>
-                </button>
-              </div>
-              <div id="customPanel" class="sub-panel" style="display: none">
-                <div class="hstack hstack-wrap">
-                  <button id="btnCustomDir" class="secondary btn-inline" type="button">
-                    모델 폴더 선택
-                  </button>
-                  <button
-                    id="btnCustomReopen"
-                    class="secondary btn-inline"
-                    type="button"
-                    style="display: none"
-                  ></button>
-                  <span id="customDirName" class="text-sm text-muted"></span>
-                </div>
-                <select id="customModelSel" style="display: none" aria-label="폴더에서 찾은 모델"></select>
-                <input id="customDirInput" type="file" webkitdirectory hidden />
-                <div class="text-xs text-muted sub-panel-note">
-                  <a id="convertLink" class="link" href="convert/" target="_blank" rel="noopener"
-                    >체크포인트 변환 페이지</a
-                  >에서 저장한 폴더(또는 그 상위 폴더)를 고르면 안의 모델을 찾아 목록으로 보여 줍니다.
-                  LoRA·'빠르게' 모드도 서버 모델과 같게 동작하고, TE/어댑터/VAE는 기본 경로를 씁니다.
-                </div>
-              </div>
-              <button id="btnLoad">
-                모델 로드 (최초 1회 다운로드, 이후 캐시)
-              </button>
-              <button id="btnClearCache" class="secondary">캐시 비우기</button>
-              <div class="bar"><i id="loadBar"></i></div>
-              <div id="loadStat" class="stats"></div>
-            </div>
-          </div>
-
-          <div class="panel accordion" id="panelLora">
-            <h2 class="acc-head">2. LoRA <span class="acc-arrow">⌄</span></h2>
-            <div class="acc-body">
-              <div class="text-xs text-muted lora-note">.safetensors · 여러 개 가능</div>
-              <div id="loraList"></div>
-              <div class="hstack lora-actions">
-                <button id="btnLoraAdd" class="btn-mini">+ LoRA 추가</button>
-                <button id="btnLoraApply" class="btn-mini" disabled>LoRA 반영</button>
-                <div id="loraStat" class="text-xs text-muted"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel">
-            <h2 class="panel-head">
-              3. 생성
-              <span class="check-label">
-                <input id="previewChk" type="checkbox" checked />프리뷰 보기
-              </span>
-            </h2>
+    <main class="nx-work">
+      <!-- ───────── 왼쪽: 쓰고 고르는 곳 ───────── -->
+      <section class="nx-side" aria-label="생성 설정">
+        <div class="nx-scroll">
+          <div class="nx-compose">
             <div class="label-row">
-              <label>긍정 프롬프트</label>
+              <label for="prompt">긍정 프롬프트</label>
               <a
                 id="tagHelper"
                 class="taghelper-badge"
@@ -118,13 +88,15 @@
               >
             </div>
             <div class="ac-wrap">
-              <textarea id="prompt"></textarea>
+              <textarea id="prompt" rows="6"></textarea>
               <div class="ac-pop" id="acPopPrompt"></div>
             </div>
-            <label class="label-flex"
-              >부정 프롬프트
+
+            <div class="label-row">
+              <label for="negative">부정 프롬프트</label>
               <span class="check-label">
-                <input id="negpipChk" type="checkbox" />NegPip
+                <input id="negpipChk" type="checkbox" />
+                <label for="negpipChk" class="nx-inline">NegPip</label>
                 <input
                   id="negpipW"
                   class="input-sm"
@@ -134,112 +106,65 @@
                   max="-0.1"
                   min="-3"
                   title="부정 프롬프트에 줄 음수 가중치"
+                  aria-label="NegPip 가중치"
                 />
               </span>
-            </label>
+            </div>
             <div class="ac-wrap">
-              <textarea id="negative"></textarea>
+              <textarea id="negative" rows="3"></textarea>
               <div class="ac-pop" id="acPopNegative"></div>
             </div>
-            <label class="label-flex">
-              <span>해상도 프리셋</span>
+          </div>
+
+          <div class="nx-params">
+            <div class="label-row">
+              <label>크기</label>
               <span
                 class="check-label text-warning"
                 title="저해상도에서 시작해 denoise 도중 해상도를 키워 속도를 높입니다 (SPD/SPEED). 1024·1280 프리셋에서만 동작."
               >
                 <input id="speedChk" type="checkbox" />
-                <span>SPEED (실험)</span>
+                <label for="speedChk" class="nx-inline">SPEED (실험)</label>
               </span>
-            </label>
+            </div>
             <div id="speedDevPanel" class="warn-panel" style="display: none">
               <div class="warn-panel-title">SPEED 고급 설정</div>
               <div class="row">
                 <div>
-                  <label
-                    title="해상도 단계 (시작배율…1.0). 기본 0.5,1.0 = 절반 해상도로 시작"
+                  <label for="speedStages" title="해상도 단계 (시작배율…1.0). 기본 0.5,1.0 = 절반 해상도로 시작"
                     >stages</label
                   >
-                  <input
-                    id="speedStages"
-                    type="text"
-                    value="0.5, 1.0"
-                  />
+                  <input id="speedStages" type="text" value="0.5, 1.0" />
                 </div>
                 <div>
                   <label
+                    for="speedTransSigmas"
                     title="이 σ에서 고해상도로 전환. 낮을수록 빠르지만 디테일(손 등) 손실 위험. 0.7 권장, 시드마다 다름"
                     >전환 σ</label
                   >
-                  <input
-                    id="speedTransSigmas"
-                    type="text"
-                    value="0.7"
-                  />
+                  <input id="speedTransSigmas" type="text" value="0.7" />
                 </div>
               </div>
               <div class="warn-panel-note">
-                σ 낮을수록 빠름 (0.5~0.8). 디테일 깨지면 σ를 올리거나 SPEED
-                끄기. 결과는 시드마다 다름.
+                σ 낮을수록 빠름 (0.5~0.8). 디테일 깨지면 σ를 올리거나 SPEED 끄기. 결과는 시드마다 다름.
               </div>
             </div>
-            <div id="resBucketChips" class="chips"></div>
-            <div id="resRatioChips" class="chips"></div>
-            <div class="row">
-              <div>
-                <label>가로 (px, 16배수)</label
-                ><input
-                  id="width"
-                  type="number"
-                  value="1024"
-                  step="16"
-                  min="384"
-                  max="2048"
-                />
-              </div>
-              <div>
-                <label>세로 (px, 16배수)</label
-                ><input
-                  id="height"
-                  type="number"
-                  value="1024"
-                  step="16"
-                  min="384"
-                  max="2048"
-                />
-              </div>
+            <div class="nx-size">
+              <div id="resBucketChips" class="chips"></div>
+              <div id="resRatioChips" class="chips"></div>
             </div>
-            <div class="row">
+
+            <div class="row nx-fields">
               <div>
-                <label>스텝</label
-                ><input id="steps" type="number" value="30" min="1" max="60" />
+                <label for="width">가로 (px)</label
+                ><input id="width" type="number" value="1024" step="16" min="384" max="2048" title="16의 배수" />
               </div>
               <div>
-                <label>CFG</label
-                ><input id="cfg" type="number" value="4.0" step="0.5" min="1" />
+                <label for="height">세로 (px)</label
+                ><input id="height" type="number" value="1024" step="16" min="384" max="2048" title="16의 배수" />
               </div>
               <div>
-                <label>시드 (-1 랜덤)</label
-                ><input id="seed" type="number" value="-1" />
-              </div>
-            </div>
-            <div class="row">
-              <div>
-                <label>샘플러</label>
-                <select id="sampler">
-                  <option value="er_sde">er_sde</option>
-                  <option value="euler">euler</option>
-                  <option value="cfgpp_ud10_ab">cfgpp_ud10_ab (베이스, CFG 2)</option>
-                </select>
-              </div>
-              <div>
-                <label>스케줄러</label>
-                <select id="scheduler">
-                  <option value="simple">simple</option>
-                  <option value="normal">normal</option>
-                </select>
-              </div>
-              <div>
-                <label>배치 (장수)</label
+                <label for="batch">장수</label
                 ><input
                   id="batch"
                   type="number"
@@ -247,34 +172,102 @@
                   min="1"
                   max="100"
                   step="1"
-                  title="한 번 클릭에 생성할 장수 (1~100). 시드가 -1이면 매 장 랜덤, 고정이면 같은 그림이 반복됩니다."
+                  title="한 번에 생성할 장수 (1~100). 시드가 랜덤이면 매 장 다르고, 고정이면 같은 그림이 반복됩니다."
                 />
               </div>
             </div>
-            <div class="btn-row">
-              <button id="btnGen" disabled>
-                생성 (큐에 추가)
-              </button>
-              <button id="btnCancel" class="btn-danger" style="display: none">
-                ■ 중단
-              </button>
-            </div>
-            <div class="bar"><i id="genBar"></i></div>
-            <div id="genStat" class="stats"></div>
-            <div id="queueList"></div>
-          </div>
 
-          <div id="log"></div>
+            <div class="nx-seed">
+              <label for="seed">시드</label>
+              <div class="nx-seed-row">
+                <input id="seed" type="number" value="-1" title="-1이면 장마다 랜덤" />
+                <!-- page-ui.js: 랜덤(-1) / 지금 보이는 그림의 시드 넣기 -->
+                <button id="nxSeedRandom" class="secondary" type="button" aria-pressed="true">랜덤</button>
+                <button
+                  id="nxSeedReuse"
+                  class="secondary"
+                  type="button"
+                  disabled
+                  title="지금 보이는 그림의 시드를 넣습니다"
+                >
+                  이 그림 시드
+                </button>
+              </div>
+            </div>
+
+            <details class="nx-fold" id="nxSampling">
+              <summary><span>샘플링</span><span class="nx-sum" id="nxSamplingSum"></span></summary>
+              <div class="nx-fold-body">
+                <div class="row">
+                  <div>
+                    <label for="steps">스텝</label><input id="steps" type="number" value="30" min="1" max="60" />
+                  </div>
+                  <div>
+                    <label for="cfg">CFG</label><input id="cfg" type="number" value="4.0" step="0.5" min="1" />
+                  </div>
+                </div>
+                <div class="row">
+                  <div>
+                    <label for="sampler">샘플러</label>
+                    <select id="sampler">
+                      <option value="er_sde">er_sde</option>
+                      <option value="euler">euler</option>
+                      <option value="cfgpp_ud10_ab">cfgpp_ud10_ab (베이스, CFG 2)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="scheduler">스케줄러</label>
+                    <select id="scheduler">
+                      <option value="simple">simple</option>
+                      <option value="normal">normal</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="nx-fold" id="nxLora">
+              <summary><span>LoRA</span><span class="nx-sum" id="nxLoraSum">없음</span></summary>
+              <div class="nx-fold-body">
+                <div class="text-xs text-muted lora-note">.safetensors · 여러 개 가능</div>
+                <div id="loraList"></div>
+                <div class="hstack lora-actions">
+                  <button id="btnLoraAdd" class="btn-mini secondary">+ LoRA 추가</button>
+                  <button id="btnLoraApply" class="btn-mini" disabled>LoRA 반영</button>
+                  <div id="loraStat" class="text-xs text-muted"></div>
+                </div>
+              </div>
+            </details>
+
+            <details class="nx-fold" id="nxLog">
+              <summary><span>로그</span><span class="nx-sum" id="nxLogSum"></span></summary>
+              <div class="nx-fold-body"><div id="log"></div></div>
+            </details>
+          </div>
         </div>
 
-        <div class="panel" id="resultPanel">
-          <h2>결과</h2>
+        <!-- 항상 보이는 실행 줄 -->
+        <div class="nx-go">
+          <div id="queueList"></div>
+          <div class="nx-go-row">
+            <button id="btnGen" disabled>
+              <span class="nx-idle-only">생성</span><span class="nx-busy-only">큐에 추가</span>
+              <kbd>Ctrl+Enter</kbd>
+            </button>
+            <button id="btnCancel" class="btn-danger" style="display: none">■ 중단</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────── 오른쪽: 그림 ───────── -->
+      <section class="nx-stage" aria-label="결과">
+        <div class="nx-stage-bar">
           <div class="save-mode-row">
             <button
               id="btnPickDir"
               title="저장 폴더를 지정하면 생성 결과가 그 폴더에 자동으로 쌓입니다 (Chrome 계열 전용). 첫 생성 전에만 지정할 수 있습니다."
             >
-              폴더 선택
+              저장 폴더
             </button>
             <span id="saveModeInd" title="저장 모드">
               <span class="sm-dot"></span>
@@ -292,64 +285,80 @@
               <span class="sp-eg" id="savePrefixEg">_00001.png</span>
             </span>
           </div>
-          <canvas id="canvas" width="1024" height="1024"></canvas>
-          <div class="btn-row">
-            <button id="btnSave" class="secondary" disabled>
-              현재 이미지 저장
-            </button>
-            <button id="btnSaveAll" class="secondary" disabled>
-              전체 저장
-            </button>
-          </div>
-          <div id="gallery"></div>
-          <div class="stats">
-            모든 연산은 방문자 기기의 GPU에서 실행되며, 프롬프트와 생성 결과는
-            서버로 전송되지 않습니다.
-          </div>
+          <span class="check-label" title="생성 도중 거친 미리보기를 보여 줍니다">
+            <input id="previewChk" type="checkbox" checked />
+            <label for="previewChk" class="nx-inline">생성 중 미리보기</label>
+          </span>
+          <button id="btnSave" class="secondary" disabled>이 그림 저장</button>
+          <button id="btnSaveAll" class="secondary" disabled>전체 저장</button>
         </div>
-      </div>
 
-      <footer>
-        <div id="modelSourcesBlock">
-          <span id="modelSourcesTitle" class="footer-title">파인튜닝 모델 출처</span>
-          <span id="modelSources"><!-- js/site.js가 config.js(MODEL_SOURCES)로 채운다 --></span>
+        <div class="nx-frame">
+          <canvas id="canvas" width="1024" height="1024"></canvas>
+          <div class="nx-empty" id="nxEmpty">
+            <p class="nx-empty-title">여기에 그림이 나타납니다</p>
+            <ol>
+              <li>위에서 모델을 고르고 <b>모델 로드</b>를 누릅니다. 처음 한 번만 내려받고, 다음부터는 브라우저 캐시에서 읽습니다.</li>
+              <li>프롬프트를 쓰고 <b>생성</b>을 누릅니다.</li>
+            </ol>
+            <div id="nxGpuSlot"><div id="gpuInfo">WebGPU 확인 중...</div></div>
+            <p class="nx-empty-note">
+              모든 연산은 이 기기의 GPU에서 실행되고, 프롬프트와 생성 결과는 서버로 전송되지 않습니다.
+            </p>
+          </div>
         </div>
-        <div class="footer-legal">
-          This page distributes a <b>modified</b> version of the Anima model
-          (ONNX conversion, int8 weight quantization, and Turbo LoRA merge).
-          This is an unofficial project and is not endorsed, approved, or
-          validated by CircleStone Labs.<br />
-          “The CircleStone Model is licensed by CircleStone Labs LLC under the
-          <a
-            class="link"
-            href="https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md"
-            >CircleStone Non-Commercial License</a
-          >. Copyright CircleStone Labs LLC. IN NO EVENT SHALL CIRCLESTONE LABS
-          LLC BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
-          ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-          CONNECTION WITH USE OF THIS MODEL.”<br />
-          Rights to use the model and derivatives are granted directly by
-          CircleStone Labs LLC to you under the above license (non-commercial
-          use only). Built on NVIDIA Cosmos (NVIDIA Open Model License). Text
-          encoder: Qwen3-0.6B-Base (Apache 2.0).<br />
-          Pixel-head decode (optional) uses the
-          <a
-            class="link"
-            href="https://huggingface.co/sorryhyun/anima-pixel-decoder"
-            target="_blank"
-            rel="noopener"
-            >Anima Pixel Decoder</a
-          >
-          by sorryhyun (<a
-            class="link"
-            href="https://github.com/sorryhyun/ComfyUI-Anima-PixelDecoder"
-            target="_blank"
-            rel="noopener"
-            >GitHub</a
-          >), converted to ONNX — an unofficial Anima derivative under the same
-          CircleStone Non-Commercial License.
+        <div class="bar nx-genbar"><i id="genBar"></i></div>
+        <div class="nx-caption">
+          <span id="nxGenText" aria-live="polite"></span>
+          <span id="genStat"></span>
         </div>
-      </footer>
+        <div id="gallery"></div>
+      </section>
+    </main>
+    </div>
+
+    <footer class="nx-footer">
+      <div id="modelSourcesBlock">
+        <span id="modelSourcesTitle" class="footer-title">파인튜닝 모델 출처</span>
+        <span id="modelSources"><!-- js/site.js가 config.js(MODEL_SOURCES)로 채운다 --></span>
+      </div>
+      <div class="footer-legal">
+        This page distributes a <b>modified</b> version of the Anima model
+        (ONNX conversion, int8 weight quantization, and Turbo LoRA merge).
+        This is an unofficial project and is not endorsed, approved, or
+        validated by CircleStone Labs.<br />
+        “The CircleStone Model is licensed by CircleStone Labs LLC under the
+        <a class="link" href="https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md"
+          >CircleStone Non-Commercial License</a
+        >. Copyright CircleStone Labs LLC. IN NO EVENT SHALL CIRCLESTONE LABS
+        LLC BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+        ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+        CONNECTION WITH USE OF THIS MODEL.”<br />
+        Rights to use the model and derivatives are granted directly by
+        CircleStone Labs LLC to you under the above license (non-commercial
+        use only). Built on NVIDIA Cosmos (NVIDIA Open Model License). Text
+        encoder: Qwen3-0.6B-Base (Apache 2.0).<br />
+        Pixel-head decode (optional) uses the
+        <a class="link" href="https://huggingface.co/sorryhyun/anima-pixel-decoder" target="_blank" rel="noopener"
+          >Anima Pixel Decoder</a
+        >
+        by sorryhyun (<a
+          class="link"
+          href="https://github.com/sorryhyun/ComfyUI-Anima-PixelDecoder"
+          target="_blank"
+          rel="noopener"
+          >GitHub</a
+        >), converted to ONNX — an unofficial Anima derivative under the same
+        CircleStone Non-Commercial License.
+      </div>
+    </footer>
+
+    <!-- 상태 줄을 누르면 뜨는 기기 정보. 열릴 때 page-ui.js가 gpuInfo를 이 안으로 옮긴다 -->
+    <div id="nxSys" popover>
+      <div id="nxSysBody"></div>
+      <p class="nx-empty-note">
+        모든 연산은 이 기기의 GPU에서 실행되고, 프롬프트와 생성 결과는 서버로 전송되지 않습니다.
+      </p>
     </div>
 
     <div id="lightbox" role="dialog" aria-modal="true">
@@ -363,14 +372,16 @@
       <div id="lbMeta"></div>
     </div>
 
-    <!-- 고급 옵션 (모델 행의 톱니바퀴) — js/advanced.js -->
+    <!-- 고급 옵션 (상단 줄의 톱니바퀴) — js/advanced.js -->
     <dialog id="advDialog" aria-labelledby="advTitle">
       <form method="dialog" class="adv-head">
         <h2 id="advTitle">고급 옵션</h2>
         <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
+      <div id="advStatus" class="stats"></div>
+      <button id="btnAdvApply" type="button" hidden>지금 적용 (DiT 다시 로드)</button>
       <fieldset class="adv-group" id="advPrecision">
-        <legend>연산 정밀도</legend>
+        <legend>연산 정밀도 <span class="adv-tag">다음 모델 로드부터</span></legend>
         <label class="adv-choice">
           <input type="radio" name="precision" value="standard" />
           <span>
@@ -382,81 +393,81 @@
           <input type="radio" name="precision" value="fast" />
           <span>
             <b>빠르게</b>
-            <small
-              >블록 내부 연산을 fp16으로 계산합니다. 생성이 약 10% 빨라지고 GPU 메모리를 덜 씁니다.
-              같은 시드라도 그림의 세부가 조금 달라집니다.</small
-            >
+            <small>약 10% 빠르고 GPU 메모리를 덜 씁니다. 그림의 세부가 조금 달라집니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>블록 내부 연산을 fp16으로 계산합니다. 생성이 약 10% 빨라지고 GPU 메모리를 덜 씁니다. 같은 시드라도 그림의 세부가 조금 달라집니다.</small>
+            </details>
           </span>
         </label>
         <label class="adv-choice">
           <input type="radio" name="precision" value="webnn" />
           <span>
             <b>WebNN (실험)</b>
-            <small id="advWebnnNote"
-              >브라우저의 WebNN으로 모델을 계산합니다. WebNN 그래프가 있는 모델에서 쓸 수 있고, 해상도를 바꾸면 그 크기로
-              모델을 다시 만드느라 첫 장이 약 8초 더 걸립니다(이전 그래프만 있는 모델은 1024×1024 전용). SPEED는 쓸 수 없고,
-              NegPip과 LoRA는 표준과 같은 방식으로 씁니다. 쓸 수 없으면 표준으로 로드됩니다. 같은 시드라도 그림의 세부가 달라집니다.</small
-            >
+            <small id="advWebnnNote">브라우저의 WebNN으로 계산합니다. 해상도를 바꾸면 첫 장이 약 8초 더 걸립니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>브라우저의 WebNN으로 모델을 계산합니다. WebNN 그래프가 있는 모델에서 쓸 수 있고, 해상도를 바꾸면 그 크기로 모델을 다시 만드느라 첫 장이 약 8초 더 걸립니다(이전 그래프만 있는 모델은 1024×1024 전용). SPEED는 쓸 수 없고, NegPip과 LoRA는 표준과 같은 방식으로 씁니다. 쓸 수 없으면 표준으로 로드됩니다. 같은 시드라도 그림의 세부가 달라집니다.</small>
+            </details>
           </span>
         </label>
         <div class="adv-sub" id="advWebnnWeights" role="radiogroup" aria-label="WebNN 가중치">
-          <label class="adv-choice">
-            <input type="radio" name="webnnWeights" value="fp16" />
-            <span>
-              <b>fp16 가중치</b> <span class="adv-tag">기본</span>
-              <small>더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다.</small>
-            </span>
-          </label>
-          <label class="adv-choice">
-            <input type="radio" name="webnnWeights" value="int8" />
-            <span>
-              <b>int8 가중치 (ConvRot)</b>
-              <small
-                >가중치를 회전(ConvRot)한 뒤 int8로 줄인 WebNN 전용 가중치(약 2GB)를 따로 내려받습니다. GPU 메모리를 약
-                1.6GB 덜 쓰고, 생성은 약 20~25% 느립니다. 같은 시드라도 fp16과 그림의 세부가 조금 다릅니다. int8 그래프가
-                없는 모델은 fp16으로 로드됩니다.</small
-              >
-            </span>
-          </label>
+        <label class="adv-choice">
+          <input type="radio" name="webnnWeights" value="fp16" />
+          <span>
+            <b>fp16 가중치</b> <span class="adv-tag">기본</span>
+            <small>더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다.</small>
+          </span>
+        </label>
+        <label class="adv-choice">
+          <input type="radio" name="webnnWeights" value="int8" />
+          <span>
+            <b>int8 가중치 (ConvRot)</b>
+            <small>약 2GB를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 20~25% 느립니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>가중치를 회전(ConvRot)한 뒤 int8로 줄인 WebNN 전용 가중치(약 2GB)를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 생성은 약 20~25% 느립니다. 같은 시드라도 fp16과 그림의 세부가 조금 다릅니다. int8 그래프가 없는 모델은 fp16으로 로드됩니다.</small>
+            </details>
+          </span>
+        </label>
         </div>
+        <p class="adv-note">
+          여러 번 바꾸면 GPU 메모리가 쌓일 수 있어, 자주 바꿨다면 페이지를 새로고침하세요.
+        </p>
       </fieldset>
-      <div id="advStatus" class="stats"></div>
-      <button id="btnAdvApply" type="button" hidden>지금 적용 (DiT 다시 로드)</button>
-      <p class="adv-note">
-        변경은 다음 모델 로드부터 적용됩니다. 여러 번 바꾸면 GPU 메모리가 쌓일 수 있어,
-        자주 바꿨다면 페이지를 새로고침하세요.
-      </p>
       <fieldset class="adv-group" id="advSpeed">
-        <legend>속도 옵션</legend>
+        <legend>속도 옵션 <span class="adv-tag">다음 생성부터</span></legend>
         <label class="adv-choice">
           <input type="checkbox" id="advXattn" />
           <span>
             <b>프롬프트 패딩 압축</b>
-            <small id="advXattnNote"
-              >프롬프트 뒤의 빈 토큰(최대 512개)을 하나로 묶어 계산합니다. 생성이 약 5% 빨라지고, 계산 순서만 달라져
-              그림이 아주 조금 달라질 수 있습니다. 다음 생성부터 바로 적용됩니다.</small
-            >
+            <small id="advXattnNote">약 5% 빨라집니다. 그림이 아주 조금 달라질 수 있습니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>프롬프트 뒤의 빈 토큰(최대 512개)을 하나로 묶어 계산합니다. 생성이 약 5% 빨라지고, 계산 순서만 달라져 그림이 아주 조금 달라질 수 있습니다. 다음 생성부터 바로 적용됩니다.</small>
+            </details>
           </span>
         </label>
         <label class="adv-choice">
           <input type="checkbox" id="advEasyCache" />
           <span>
             <b>EasyCache (실험)</b>
-            <small
-              >변화가 작은 스텝은 모델 계산을 건너뛰고 직전 결과로 추정합니다. 베이스(30스텝)는 약 30%, Turbo(8스텝)는
-              0~10% 빨라지고, 그림의 세부가 조금 달라집니다. 다음 생성부터 바로 적용됩니다.</small
-            >
+            <small>베이스는 약 30%, Turbo는 0~10% 빨라집니다. 그림의 세부가 조금 달라집니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>변화가 작은 스텝은 모델 계산을 건너뛰고 직전 결과로 추정합니다. 베이스(30스텝)는 약 30%, Turbo(8스텝)는 0~10% 빨라지고, 그림의 세부가 조금 달라집니다. 다음 생성부터 바로 적용됩니다.</small>
+            </details>
           </span>
         </label>
         <label class="adv-choice">
           <input type="checkbox" id="advSpectrum" />
           <span>
             <b>Spectrum (실험, WebNN 전용)</b>
-            <small id="advSpectrumNote"
-              >일부 스텝은 모델의 블록 계산을 건너뛰고, 앞 스텝들의 특징으로 예측해 출력층만 돌립니다. 베이스(30스텝)는 17스텝만
-              실제로 계산합니다. euler·er_sde 샘플러에서만 동작하고, 8스텝(Turbo)에서는 건너뛸 스텝이 없습니다. 켜면 EasyCache는
-              쓰지 않습니다. 다음 생성부터 바로 적용됩니다.</small
-            >
+            <small id="advSpectrumNote">베이스(30스텝)에서 17스텝만 실제로 계산합니다. Turbo에서는 효과가 없습니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>일부 스텝은 모델의 블록 계산을 건너뛰고, 앞 스텝들의 특징으로 예측해 출력층만 돌립니다. 베이스(30스텝)는 17스텝만 실제로 계산합니다. euler·er_sde 샘플러에서만 동작하고, 8스텝(Turbo)에서는 건너뛸 스텝이 없습니다. 켜면 EasyCache는 쓰지 않습니다. 다음 생성부터 바로 적용됩니다.</small>
+            </details>
           </span>
         </label>
       </fieldset>
@@ -465,26 +476,46 @@
         <label class="adv-choice">
           <input type="checkbox" id="advPixelHead" />
           <span>
-            <b>픽셀 헤드 디코드 (실험)</b>
-            <small id="advPixelHeadNote"
-              >이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 변환이 1초 가까이에서 0.1초로 줄고, 생성 중 GPU 메모리 최대치가
-              1024² 기준 약 10GB에서 6GB로 내려갑니다. 대신 레이스·망사·스크린톤 같은 가는 무늬가 VAE보다 뭉개집니다.
-              WebNN에서는 변환 시간은 거의 같고(원래 0.1초) GPU 메모리 최대치만 약 3.6GB 내려갑니다. 헤드 파일(약 90MB)을 한 번
-              내려받고, 다음 모델 로드부터 적용됩니다.</small
-            >
+            <b>픽셀 헤드 디코드 (실험)</b> <span class="adv-tag">다음 모델 로드부터</span>
+            <small id="advPixelHeadNote">생성 중 GPU 메모리 최대치가 약 10GB에서 6GB로 내려갑니다. 가는 무늬는 VAE보다 뭉개집니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 변환이 1초 가까이에서 0.1초로 줄고, 생성 중 GPU 메모리 최대치가 1024² 기준 약 10GB에서 6GB로 내려갑니다. 대신 레이스·망사·스크린톤 같은 가는 무늬가 VAE보다 뭉개집니다. WebNN에서는 변환 시간은 거의 같고(원래 0.1초) GPU 메모리 최대치만 약 3.6GB 내려갑니다. 헤드 파일(약 90MB)을 한 번 내려받고, 다음 모델 로드부터 적용됩니다.</small>
+            </details>
           </span>
         </label>
         <label class="adv-choice">
           <input type="checkbox" id="advLowVram" />
           <span>
-            <b>저VRAM 모드 (GPU 메모리 8GB급)</b>
-            <small id="advLowVramNote"
-              >이미지 변환(VAE) 직전에 모델을 GPU 메모리에서 내렸다가, 그림이 나온 뒤 다시 올립니다. GPU 메모리가 모자라
-              두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 다시 올리는 몇 초가 더 듭니다. 표준·빠르게에서만
-              동작하고 WebNN에는 적용되지 않습니다. 픽셀 헤드로 변환한 그림에서는 내리지 않습니다. 다음 생성부터 적용됩니다.</small
-            >
+            <b>저VRAM 모드 (GPU 메모리 8GB급)</b> <span class="adv-tag">다음 생성부터</span>
+            <small id="advLowVramNote">두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 몇 초가 더 듭니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>이미지 변환(VAE) 직전에 모델을 GPU 메모리에서 내렸다가, 그림이 나온 뒤 다시 올립니다. GPU 메모리가 모자라 두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 다시 올리는 몇 초가 더 듭니다. 표준·빠르게에서만 동작하고 WebNN에는 적용되지 않습니다. 픽셀 헤드로 변환한 그림에서는 내리지 않습니다. 다음 생성부터 적용됩니다.</small>
+            </details>
           </span>
         </label>
+      </fieldset>
+      <fieldset class="adv-group" id="advStorage">
+        <legend>모델 파일</legend>
+        <label class="adv-choice">
+          <input type="checkbox" id="nxAutoLoad" />
+          <span>
+            <b>모델을 바꾸면 바로 로드</b>
+            <small>이미 내려받은 모델로 바꿀 때만 저절로 로드합니다. 내려받아야 하는 모델은 [모델 로드]를 눌러야 합니다.</small>
+            <details class="adv-more">
+              <summary>자세히</summary>
+              <small>이 페이지에서 한 번 이상 모델을 로드한 뒤, 상단에서 다른 모델을 고르면 그 모델의 가중치가 브라우저에 모두 있을 때만 바로 로드합니다. WebNN과 사용자 설정 모델에는 적용되지 않습니다.</small>
+            </details>
+          </span>
+        </label>
+        <div class="nx-storage">
+          <span>
+            <b>내려받은 모델 지우기</b>
+            <small>브라우저에 보관한 모델 파일을 모두 지웁니다. 다음에 로드할 때 다시 내려받습니다.</small>
+          </span>
+          <button id="btnClearCache" class="secondary" type="button">캐시 비우기</button>
+        </div>
       </fieldset>
     </dialog>
 

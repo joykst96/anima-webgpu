@@ -13,6 +13,7 @@ import { initLoraUI } from "./lora-ui.js";
 import { initAutocomplete } from "./autocomplete.js";
 import { renderSiteDefaults } from "./site.js";
 import { initAdvanced } from "./advanced.js";
+import { initPageUI } from "./page-ui.js";
 
 let gpuPreference = "high-performance"; // 고정 (GPU 선호도 UI 제거 — 대부분 환경서 무시됨)
 
@@ -71,17 +72,10 @@ initPresets();
 
 $("btnGen").onclick = runBatch;
 $("btnCancel").onclick = cancelCurrent;
-$("btnGenTop").onclick = runBatch;
-$("btnCancelTop").onclick = cancelCurrent;
 $("btnSaveAll").onclick = () => downloadAllZip($("btnSaveAll"));
 
 initFolderMode();
 
-// 아코디언: 헤더 클릭으로 패널 접기/펴기
-document.querySelectorAll(".accordion .acc-head").forEach((head) => {
-  head.onclick = () =>
-    head.closest(".accordion").classList.toggle("collapsed");
-});
 $("btnSave").onclick = () => {
   const a = document.createElement("a");
   a.download = `anima_${Date.now()}.png`;
@@ -94,4 +88,5 @@ initLoraUI();
 initModelUI();
 initAutocomplete();
 initAdvanced();
+initPageUI(); // 화면 틀 — 위 초기화가 채운 값(모델 목록·기본값)을 읽으므로 맨 뒤
 

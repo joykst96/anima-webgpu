@@ -7,10 +7,10 @@ import { makeSyntheticLora } from "./harness.mjs";
 const $ = (id) => document.getElementById(id);
 const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
 async function until(pred, ms) { const t0 = performance.now(); while (!pred()) { if (performance.now() - t0 > ms) return false; await tick(); } return true; }
-const count = (re) => ($("log").innerText.match(re) || []).length;
+const count = (re) => ($("log").textContent.match(re) || []).length;
 const snap = () => ({
   stat: $("loraStat").textContent, applyBtn: $("btnLoraApply").textContent, applyDisabled: $("btnLoraApply").disabled,
-  genDisabled: $("btnGen").disabled, genTopDisabled: $("btnGenTop").disabled, model: $("modelSel").value,
+  genDisabled: $("btnGen").disabled, model: $("modelSel").value,
 });
 function select(key) { $("modelSel").value = key; $("modelSel").dispatchEvent(new Event("change")); }
 async function addLora() {
@@ -40,7 +40,7 @@ function wrap(fn) {
 }
 
 export const runA = () => wrap(async (st) => {
-  await until(() => /WebGPU OK/.test($("gpuInfo").innerText), 10000);
+  await until(() => /WebGPU OK/.test($("gpuInfo").textContent), 10000);
   await load();
   const loaded = $("modelSel").value;
   // 로드 안 된 아무 서버 모델 (배포 목록에서 지금 것이 아닌 첫 항목)
@@ -56,7 +56,7 @@ export const runA = () => wrap(async (st) => {
 });
 
 export const runB = () => wrap(async (st) => {
-  await until(() => /WebGPU OK/.test($("gpuInfo").innerText), 10000);
+  await until(() => /WebGPU OK/.test($("gpuInfo").textContent), 10000);
   await addLora();
   const recompiles = await apply();
   st.steps.push({ step: "모델 미로드 상태 반영", recompiles, ...snap() });

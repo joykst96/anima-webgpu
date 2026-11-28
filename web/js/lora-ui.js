@@ -79,9 +79,8 @@ async function applyLora() {
   const btn = $("btnLoraApply");
   btn.disabled = true;
   btn.textContent = "반영 중...";
-  // 병합·컴파일 중 생성 차단 (오류 방지) — 하단·상단 생성 버튼 둘 다
-  const genBtns = [$("btnGen"), $("btnGenTop")];
-  for (const b of genBtns) b.disabled = true;
+  // 병합·컴파일 중 생성 차단 (오류 방지)
+  $("btnGen").disabled = true;
   $("loadBar").style.width = "0%";
   const n = lora.items.filter((i) => i.src).length;
   $("loraStat").textContent = n
@@ -103,7 +102,7 @@ async function applyLora() {
     btn.disabled = !lora.dirty;
     // 생성 가능 = 드롭다운의 모델이 상주 중 (onModelChange와 같은 기준). 다른 모델이 상주해도 켜지 않는다.
     const ready = !!ditSessions[$("modelSel").value];
-    for (const b of genBtns) b.disabled = !ready;
+    $("btnGen").disabled = !ready;
     $("loadBar").style.width = "0%";
   }
 }
