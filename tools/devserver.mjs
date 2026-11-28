@@ -3,13 +3,15 @@
 //   localhost라 secure context 예외가 적용돼 WebGPU/OPFS가 동작한다.
 //   프록시는 GET/HEAD만 통과시킨다 — 운영 서버 상태를 바꾸는 요청은 보내지 않는다.
 //
-//   node tools/devserver.mjs [--port 5173] --upstream <가중치 서버 http://host:port> [--local-out out-local] [--config <config.js>]
+//   node tools/devserver.mjs [--port 5173] --upstream <가중치 서버 http(s)://host[:port]> [--local-out out-local] [--config <config.js>]
 //   --upstream: 없으면 환경변수 ANIMA_UPSTREAM. 둘 다 없으면 프록시 경로는 502 (로컬 파일·--local-out만 서빙).
+//               https 주소도 된다(공개 배포 주소의 가중치로 로컬 페이지 코드를 검증할 때).
 //   --local-out: /out/<경로>가 이 디렉터리에 있으면 프록시 대신 로컬 파일을 준다
 //                (운영 서버에 올리기 전 새 그래프를 검증할 때. 없으면 평소처럼 프록시).
 //   --config: /js/config.js 요청에 web/js/config.js 대신 이 파일을 준다 (레포의 기본 구성을 건드리지 않고
 //             자기 배포 구성으로 페이지를 띄울 때. gen_models.py --out으로 만든 파일).
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,10 +66,11 @@ function proxy(req, res) {
     res.writeHead(502).end("proxy: upstream 미설정 (--upstream 또는 ANIMA_UPSTREAM)");
     return;
   }
-  const up = http.request(
+  const tls = UPSTREAM.protocol === "https:";
+  const up = (tls ? https : http).request(
     {
       host: UPSTREAM.hostname,
-      port: UPSTREAM.port || 80,
+      port: UPSTREAM.port || (tls ? 443 : 80),
       path: req.url,
       method: req.method,
       headers: {
