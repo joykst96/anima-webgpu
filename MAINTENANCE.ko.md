@@ -184,6 +184,7 @@ out/
 
 - `node tools/devserver.mjs --port 5173 --upstream <가중치 서버> --local-out out-local` — `web/`을 서빙하고 `/out/`은 가중치 서버로 프록시합니다(GET만, `--upstream` 대신 환경변수 `ANIMA_UPSTREAM`도 됨). `--local-out`에 같은 경로 파일이 있으면 그것을 줍니다(배포 전 그래프 검증용, HTTP Range 지원). `--config <파일>`을 주면 `/js/config.js` 요청에 그 파일을 줍니다(자기 배포 구성으로 띄울 때). 레포 루트에 `tokenizers/`가 있으면 토크나이저도 로컬 것을 줍니다.
 - `tools/harness.mjs` — 골든 하네스. 9개 생성 케이스 + 자동완성 8개 질의의 픽셀 SHA-256을 `tools/golden.json`과 비교합니다. 수치가 바뀌는 변경은 기준 이미지 대비 PSNR로 봅니다. 기준은 환경마다 달라 레포에 없습니다: 페이지 콘솔에서 하네스를 불러(`const h = await import("/__tools/harness.mjs")`) `h.full()`을 돌리고, 끝나면 `await h.saveGolden()`이 개발 서버를 통해 `tools/golden.json`을 씁니다. 이후로는 `await h.compareToGolden()`으로 비교합니다.
+- `tools/ui-snapshot.mjs` — 화면 스냅샷. 스타일·마크업을 정리한 전후로 화면이 같은지 봅니다: 요소마다 계산 스타일 전부와 위치를 저장해 두고(`u.save("before")`), 고친 뒤 `u.diff("before")`로 바뀐 요소와 속성을 받습니다. `u.fixtures()`가 평소 비어 있는 요소(큐·썸네일·자동완성·대화상자)를 채워 그 규칙들도 비교에 들어가게 합니다. 화면 폭마다(넓은 화면, 900px 이하) 따로 잽니다. `css/app.css`는 변환 페이지도 쓰므로 그쪽도 함께 봅니다.
 - `tools/convert-tags-kr.py` — 한글 Danbooru 태그 CSV([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))를 자동완성 형식(`out/danbooru_tags_kr.csv`)으로 바꿉니다. 표준 라이브러리만 씁니다: `uv run tools/convert-tags-kr.py <원본.csv> <출력.csv>`.
 - `tools/profile.mjs` — 세션 프로파일링으로 커널별 GPU 시간.
 - `tools/graph/` — 그래프 분석·실험 스크립트(`info.py`, 실험용 `batch2.py`·`fuse_matmulnbits.py`·`split_context.py` 등, 각 파일 머리에 결과 기록). 페이지용 후처리(`xattn_compact.py`, `fp16_zones.py`)를 포함한 빌드 단계는 `export/`에 있습니다.
