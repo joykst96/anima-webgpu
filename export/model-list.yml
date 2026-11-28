@@ -22,6 +22,9 @@ paths:
   te: out/text_encoder/qwen3_06b_s.onnx
   adapter: out/adapter/anima_llm_adapter.onnx
   vae: out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx
+  # 선택: 고급 옵션 '픽셀 헤드 디코드'가 쓰는 헤드(export/export_pixel_head.py). 파일을 두지 않으면 그 옵션은 VAE로 디코드한다.
+  # 헤드 가중치는 비상업 라이선스(Anima 파생)다 — 배포 전에 확인할 것.
+  pixel_head: out/pixel_head/anima_pixel_head.onnx
 
 defaults:
   base:

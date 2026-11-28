@@ -211,7 +211,7 @@ async function sampleSpeed(denoise, x0, sigmas, rand, onStep, opts) {
 
     const s = sig[i],
       sn = sig[i + 1];
-    const den = await denoise(x, s, curH, curW);
+    const den = await denoise(x, s, curH, curW, sn === 0); // 마지막 인자: 마지막 모델 호출 여부 (sampling.js 주석)
     if (sn === 0) x.set(den);
     else
       for (let k = 0; k < x.length; k++)

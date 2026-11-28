@@ -12,6 +12,8 @@ import { lora } from "./lora.js";
 import { ditSessions, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, resizeWebnnDit, sess } from "./loader.js";
 import { encodePrompt, mergeNegPip } from "./prompt.js";
 import { decodeLatent } from "./vae.js";
+import { PIXEL_FEAT } from "./onnx-tap.js";
+import { decodePixelHead } from "./pixel-head.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
 
@@ -85,6 +87,7 @@ function enqueueGenerate() {
     xattnCompact: settings.xattnCompact,
     easyCache: settings.easyCache,
     spectrum: settings.spectrum,
+    pixelHead: settings.pixelHead,
     // LoRA는 현재 반영 상태를 그대로 씀(스냅샷 시점 lora.bin) — 별도 복사 불필요.
   };
   genQueue.push(job);
@@ -281,6 +284,23 @@ async function runJob(job) {
       job.scheduler === "simple" ? simpleSchedule : normalSchedule
     )(steps);
 
+    // 픽셀 헤드(선택): 마지막 모델 호출의 특징(pixel_feat)과 그 호출의 입력 latent로 VAE 없이 디코드한다 (pixel-head.js).
+    // DiT 세션이 특징 출력을 가지고(로드 때 옵션이 켜져 있었음) 헤드가 올라와 있을 때만. 특징을 못 받은 장은 VAE로 디코드한다.
+    const tapped = sess.dit.outputNames.includes(PIXEL_FEAT);
+    let pix = null;
+    if (job.pixelHead) {
+      if (!(tapped && sess.pixelHead)) log("픽셀 헤드 — 지금 로드된 모델에서는 쓸 수 없음(모델을 다시 로드하면 적용, WebNN 제외). VAE로 디코드", "dim");
+      else if (H % 2 || W % 2) log("픽셀 헤드 — latent 크기가 홀수인 해상도는 지원하지 않음. VAE로 디코드", "dim");
+      else pix = { fc: null, fu: null, dims: null, x: null };
+    }
+    // 특징을 받아 둔다(CPU로 읽은 텐서 — run 결과에서 떼어 내 disposeRun이 건드리지 않게)
+    const pixKeep = (o, branch) => {
+      const t = o[PIXEL_FEAT];
+      delete o[PIXEL_FEAT];
+      pix[branch] = t.data;
+      pix.dims = t.dims;
+    };
+
     // Spectrum(선택): 일부 스텝은 블록 계산을 건너뛰고, 저장한 특징으로 예측한 특징을 머리(sess.ditHead)에만 통과시킨다 (spectrum.js).
     // 본체가 특징 출력을 가진 WebNN 세션(sess.dit.spectrum)이고, 스텝당 모델을 한 번 부르는 샘플러(euler·er_sde)일 때만.
     let sp = null;
@@ -308,11 +328,12 @@ async function runJob(job) {
     };
     const vName = sess.dit.outputNames[0];
     // 본체에서 받을 출력: Spectrum을 안 쓰면 v_pred만(특징을 읽어 오지 않게), 쓰면 v_pred + 특징(GPU면 fp16 텐서, CPU면 fp32 값)
-    const ditFetch = !sess.dit.spectrum ? undefined : !sp ? [vName] : [vName, hk ? "spectrum_feat16" : "spectrum_feat"];
+    // 픽셀 헤드용 특징 출력이 붙은 세션도 평소에는 v_pred만 받고, 마지막 스텝에서만 특징을 함께 받는다(아래 denoise).
+    const ditFetch = !sess.dit.spectrum ? (tapped ? [vName] : undefined) : !sp ? [vName] : [vName, hk ? "spectrum_feat16" : "spectrum_feat"];
     // EasyCache(선택): 변화가 작은 스텝의 DiT 호출을 건너뛰고 직전 (출력 − 입력) 차이를 재사용 (easycache.js)
     if (job.easyCache && sp) log("Spectrum을 쓰는 동안 EasyCache는 쓰지 않음", "dim");
     const ec = job.easyCache && !sp ? createEasyCache(LAT_C, sigmas[sigmas.length - 2]) : null;
-    const denoise = async (xf32, sigma, curH = H, curW = W) => {
+    const denoise = async (xf32, sigma, curH = H, curW = W, last = false) => {
       const spMode = sp ? sp.beginStep(spStep++) : null; // 스텝당 한 번: 이번 스텝을 실제로 계산할지 예측할지
       const cached = ec && ec.before(xf32, sigma, curH, curW);
       let v,
@@ -350,11 +371,19 @@ async function runJob(job) {
         lat = makeF16Tensor(xf32, [1, LAT_C, 1, curH, curW]);
         t = new ort.Tensor("float32", new Float32Array([sigma]), [1]); // t = σ
         const feedPos = { latent: lat, timesteps: t, ...xPos.feed, ...loraFeed };
-        o1 = await (ditFetch ? sess.dit.run(feedPos, ditFetch) : sess.dit.run(feedPos));
+        // 마지막 모델 호출(샘플러가 알려 준다, 최종 해상도)이면 픽셀 헤드가 읽을 특징도 받는다
+        const wantFeat = !!pix && last && curH === H && curW === W;
+        const fetches = wantFeat ? [vName, PIXEL_FEAT] : ditFetch;
+        o1 = await (fetches ? sess.dit.run(feedPos, fetches) : sess.dit.run(feedPos));
         v = toF32(o1[vName].data);
+        if (wantFeat) {
+          pix.x = xf32.slice();
+          pix.fu = null;
+          pixKeep(o1, "fc");
+        }
         // 무조건 갈래를 먼저 보내 두고, GPU가 그것을 계산하는 동안 조건 갈래의 특징을 저장한다(특징 누적은 CPU에서 수십 ms)
         const feedNeg = useCfg ? { latent: lat, timesteps: t, ...xNeg.feed, ...loraFeed } : null;
-        const p2 = feedNeg ? (ditFetch ? sess.dit.run(feedNeg, ditFetch) : sess.dit.run(feedNeg)) : null;
+        const p2 = feedNeg ? (fetches ? sess.dit.run(feedNeg, fetches) : sess.dit.run(feedNeg)) : null;
         if (hk) spKeep("cond", o1);
         else if (sp) {
           spDims ??= o1.spectrum_feat.dims;
@@ -363,6 +392,7 @@ async function runJob(job) {
         if (p2) {
           o2 = await p2;
           vu = toF32(o2[vName].data);
+          if (wantFeat) pixKeep(o2, "fu");
           if (hk) spKeep("uncond", o2);
           else if (sp) sp.store("uncond", o2.spectrum_feat.data);
         }
@@ -461,11 +491,29 @@ async function runJob(job) {
         `Spectrum — ${steps}스텝 중 ${sp.stats.predicted.length}스텝 예측 (${sp.stats.predicted.join(", ")}번째)${hk ? "" : " · 특징 합산은 CPU"}`,
         "dim",
       );
-    if (lowVramReady()) {
-      log("저VRAM 모드 — 세션을 내리고 VAE 디코드...", "dim");
-      await lowVramBeforeVae(job.modelKey);
-    } else log("VAE 디코드...", "dim");
-    const dec = await decodeLatent(xf, H, W);
+    let dec = null;
+    if (pix) {
+      if (!pix.fc || (useCfg && !pix.fu)) log("픽셀 헤드 — 마지막 스텝의 특징을 받지 못함. VAE로 디코드", "dim");
+      else {
+        log("픽셀 헤드 디코드...", "dim");
+        try {
+          dec = await decodePixelHead(pix, cfg, H, W);
+        } catch (e) {
+          console.error(e);
+          log(`픽셀 헤드 실행 실패 — ${e.message}. VAE로 디코드`, "err");
+        }
+      }
+      pix.fc = pix.fu = pix.x = null; // 특징(1024²에서 갈래당 34MB)을 붙잡고 있지 않게
+    }
+    const pixelDecoded = !!dec;
+    if (!dec) {
+      // 저VRAM 모드는 VAE가 남기는 GPU 버퍼 때문에 있는 것이라, 픽셀 헤드로 디코드한 장에서는 세션을 내리지 않는다
+      if (lowVramReady()) {
+        log("저VRAM 모드 — 세션을 내리고 VAE 디코드...", "dim");
+        await lowVramBeforeVae(job.modelKey);
+      } else log("VAE 디코드...", "dim");
+      dec = await decodeLatent(xf, H, W);
+    }
     const img = dec.img; // fp32 (1,3,H,W) [-1,1]
 
     const cv = $("canvas");
@@ -507,7 +555,8 @@ async function runJob(job) {
       (weights === "int8" ? " int8" : "") +
       (xPos.compacted ? " · 패딩 압축" : "") +
       (ec ? " · EasyCache" : "") +
-      (sp ? " · Spectrum" : "");
+      (sp ? " · Spectrum" : "") +
+      (pixelDecoded ? " · 픽셀 헤드" : "");
     $("genStat").textContent = metaTxt;
     if (folderMode.active) {
       // 폴더 자동저장: 디스크에 쓰고 objectURL 썸네일. dataURL 미보관.

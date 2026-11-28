@@ -7,6 +7,7 @@ import { CTX_DIM, CTX_LEN, LAT_C } from "./constants.js";
 import { buildLoraBinAsync, lora } from "./lora.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
+import { PIXEL_FEAT, addPixelTap } from "./onnx-tap.js";
 
 // 로드 진행 중 여부 — 큐가 끝날 때 btnLoad를 다시 켜도 되는지 판단에 쓴다 (queue.js)
 // warmup: 로드 직후 백그라운드 셰이더 워밍업의 Promise. 세션을 쓰거나 내리기 전에 기다린다.
@@ -483,6 +484,20 @@ async function recreateSession(r) {
   return s;
 }
 
+// 픽셀 헤드(고급 옵션 settings.pixelHead): DiT 그래프 바이트에 특징 출력 pixel_feat를 붙인다(onnx-tap.js — 다른 출력의 값은 그대로).
+// 옵션이 꺼져 있으면 받은 그래프 그대로다. 구조를 못 찾으면 그대로 올리고, 그 모델은 VAE로 디코드한다.
+function withPixelTap(name, graph) {
+  if (!settings.pixelHead) return graph;
+  let out = null;
+  try {
+    out = addPixelTap(graph);
+  } catch (e) {
+    console.warn(e);
+  }
+  if (!out) log(`${name} — 픽셀 헤드용 특징 출력을 붙이지 못함(그래프 구조가 다름). VAE로 디코드합니다`, "err");
+  return out ?? graph;
+}
+
 async function loadSession(name, url, onProgress) {
   const opts = { executionProviders: ["webgpu"] };
   const ext = []; // 외부 가중치 [{ path, data, get }] — createSession이 opts.externalData로 넘긴다
@@ -502,7 +517,7 @@ async function loadSession(name, url, onProgress) {
     const src = customSource(url.slot);
     const onnxFile = src.graph;
     log(`${name} (사용자 파일: ${onnxFile})...`, "dim");
-    const graph = await readFileBytes(files.get(onnxFile));
+    const graph = withPixelTap(name, await readFileBytes(files.get(onnxFile)));
     const maniName = src.base + ".manifest.json";
     if (files.has(maniName)) {
       const mani = JSON.parse(
@@ -595,7 +610,8 @@ async function loadSession(name, url, onProgress) {
       if (await head(xUrl)) graphUrl = xUrl;
     }
   }
-  const graph = await cachedFetch(graphUrl, (f) => onProgress(f * 0.05));
+  let graph = await cachedFetch(graphUrl, (f) => onProgress(f * 0.05));
+  if (name.startsWith("dit:")) graph = withPixelTap(name, graph);
 
   // 샤드 manifest는 DiT와 te(text_encoder) 산출물에 존재.
   // adapter/vae는 단일 .data라 manifest 요청을 보내지 않아 404를 피한다.
@@ -715,18 +731,24 @@ async function warmup(label) {
       feed.xattn_index = t("int64", BigInt64Array.from({ length: CTX_LEN }, (_, i) => BigInt(i)), [CTX_LEN]);
       feed.xattn_bias_row = t("float32", new Float32Array(CTX_LEN), [1, 1, 1, CTX_LEN]);
     }
-    outs.push(await sess.dit.run(feed));
-    if (sess.vaeWebnn) {
-      const wl = makeF16Tensor(new Float32Array(LAT_C * sess.vaeWebnn.lat.h * sess.vaeWebnn.lat.w), [1, LAT_C, 1, sess.vaeWebnn.lat.h, sess.vaeWebnn.lat.w]);
-      tensors.push(wl);
-      outs.push(await sess.vaeWebnn.run({ latent: wl }));
+    const ditOut = await sess.dit.run(feed);
+    outs.push(ditOut);
+    if (sess.pixelHead && ditOut[PIXEL_FEAT]) {
+      // 픽셀 헤드로 디코드할 구성: 헤드를 데우고 VAE는 돌리지 않는다 — VAE를 한 번이라도 돌리면 그 중간 버퍼가 GPU 캐시에 남는다(releaseDit 주석)
+      outs.push(await sess.pixelHead.run({ feat: ditOut[PIXEL_FEAT], latent: lat }));
+    } else {
+      if (sess.vaeWebnn) {
+        const wl = makeF16Tensor(new Float32Array(LAT_C * sess.vaeWebnn.lat.h * sess.vaeWebnn.lat.w), [1, LAT_C, 1, sess.vaeWebnn.lat.h, sess.vaeWebnn.lat.w]);
+        tensors.push(wl);
+        outs.push(await sess.vaeWebnn.run({ latent: wl }));
+      }
+      if (sess.vaeHead) {
+        const ho = await sess.vaeHead.run({ latent: lat });
+        outs.push(ho);
+        const midName = sess.vaeTail.inputNames.find((n) => n !== "latent");
+        outs.push(await sess.vaeTail.run({ [midName]: ho[Object.keys(ho)[0]], latent: lat }));
+      } else outs.push(await sess.vae.run({ latent: lat }));
     }
-    if (sess.vaeHead) {
-      const ho = await sess.vaeHead.run({ latent: lat });
-      outs.push(ho);
-      const midName = sess.vaeTail.inputNames.find((n) => n !== "latent");
-      outs.push(await sess.vaeTail.run({ [midName]: ho[Object.keys(ho)[0]], latent: lat }));
-    } else outs.push(await sess.vae.run({ latent: lat }));
     log(`셰이더 워밍업 끝 (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "dim");
   } catch (e) {
     // 워밍업 실패는 생성에 영향 없음 (첫 생성이 느릴 뿐)
@@ -806,8 +828,35 @@ let sharedLoaded = false;
 const ditSessions = {};
 // 상주 DiT를 고급 옵션의 지금 설정으로 다시 올려야 하는가: 정밀도 모드, 또는 WebNN이면 가중치(fp16/int8)가 만들 때와 다르면
 // (requested·requestedWeights = 요청했던 값. int8 그래프가 없어 fp16으로 폴백한 경우에도 반복 재로드하지 않도록 실제 값이 아니라 요청값과 비교)
+// 픽셀 헤드 옵션은 WebGPU 세션의 그래프를 바꾸므로(특징 출력) 켜고 끌 때도 다시 올린다. WebNN 세션에는 붙이지 않으니 무관하다.
 function ditNeedsReload(dit) {
-  return dit.requested !== settings.precision || (settings.precision === "webnn" && dit.requestedWeights !== settings.webnnWeights);
+  return (
+    dit.requested !== settings.precision ||
+    (settings.precision === "webnn" && dit.requestedWeights !== settings.webnnWeights) ||
+    (!dit.staticLat && !!dit.requestedPixel !== settings.pixelHead)
+  );
+}
+
+// 픽셀 헤드(export/export_pixel_head.py 산출물, 가중치 포함 단일 파일 약 89MB)를 올린다. 없거나 실패하면 null → VAE로 디코드.
+async function loadPixelHead() {
+  const url = PATHS.pixelHead;
+  if (!url) {
+    log("픽셀 헤드 — 이 배포에는 헤드 파일이 없음(config의 PATHS.pixelHead). VAE로 디코드합니다", "err");
+    return null;
+  }
+  try {
+    log("픽셀 헤드 로드...", "dim");
+    const graph = await cachedFetch(url, (f) => {
+      $("loadStat").textContent = `픽셀 헤드 ${(f * 100) | 0}%`;
+    });
+    const s = await createSession(graph, { executionProviders: ["webgpu"] });
+    log("픽셀 헤드 OK", "ok");
+    return s;
+  } catch (e) {
+    console.error(e);
+    log(`픽셀 헤드를 올리지 못함 — ${e.message}. VAE로 디코드합니다`, "err");
+    return null;
+  }
 }
 async function loadAll() {
   if (queueBusy()) {
@@ -852,7 +901,14 @@ async function loadAll() {
     // 고급 옵션의 정밀도 모드가 상주 DiT를 만들 때와 다르면 다시 올린다
     // (requested = 요청한 모드. 서버에 '빠르게' 그래프가 없어 표준으로 폴백한 경우에도 반복 재로드하지 않도록)
     if (ditSessions[key] && ditNeedsReload(ditSessions[key])) {
-      log(`정밀도 변경 (${PRECISION_LABEL[settings.precision]}${settings.precision === "webnn" ? " " + settings.webnnWeights : ""}) — DiT 다시 로드`, "dim");
+      const d = ditSessions[key];
+      const precisionChanged = d.requested !== settings.precision || (settings.precision === "webnn" && d.requestedWeights !== settings.webnnWeights);
+      log(
+        precisionChanged
+          ? `정밀도 변경 (${PRECISION_LABEL[settings.precision]}${settings.precision === "webnn" ? " " + settings.webnnWeights : ""}) — DiT 다시 로드`
+          : `픽셀 헤드 ${settings.pixelHead ? "켬" : "끔"} — DiT 다시 로드`,
+        "dim",
+      );
       await releaseDit(key);
     }
     // 사용자설정 파일 선택이 바뀌었으면 다시 올린다
@@ -903,6 +959,7 @@ async function loadAll() {
       if (name.startsWith("dit:")) {
         s.requested = settings.precision;
         s.requestedWeights = settings.webnnWeights;
+        s.requestedPixel = settings.pixelHead;
         ditSessions[key] = s;
       } else sess[name] = s;
     }
@@ -910,6 +967,11 @@ async function loadAll() {
     sess.dit = ditSessions[key];
     // WebNN DiT면 VAE도 WebNN으로(같은 크기 전용). releaseDit가 sess의 다른 세션과 함께 내리므로 DiT를 새로 올릴 때마다 다시 만든다.
     if (sess.dit.staticLat && !sess.vaeWebnn) sess.vaeWebnn = await loadWebnnVae(PATHS.vae, sess.dit.staticLat);
+    // 픽셀 헤드(고급 옵션): DiT가 특징 출력을 가진 WebGPU 세션일 때만 올린다. releaseDit가 다른 세션과 함께 내리므로 DiT를 새로 올릴 때마다 다시 만든다(파일은 캐시).
+    if (settings.pixelHead && !sess.pixelHead) {
+      if (sess.dit.outputNames.includes(PIXEL_FEAT)) sess.pixelHead = await loadPixelHead();
+      else if (sess.dit.staticLat) log("픽셀 헤드 — WebNN으로 로드한 모델에는 쓰지 않음. VAE로 디코드합니다", "dim");
+    }
     // LoRA 상태는 DiT를 새로 올렸을 때만 갱신한다. 이미 상주한 모델이면 LoRA 목록이 반영되지 않았으므로
     // 변경 표시(dirty)를 지우면 안 된다. LoRA를 전부 지운 경우도 여기서 '해제·컴파일...' 문구를 정리한다.
     if (ditReloaded) {
@@ -975,7 +1037,7 @@ function lowVramReady() {
 async function lowVramBeforeVae(key) {
   const d = ditSessions[key];
   const meta = {};
-  for (const k of ["loraManifest", "precision", "requested", "requestedWeights", "customVersion"]) meta[k] = d[k];
+  for (const k of ["loraManifest", "precision", "requested", "requestedWeights", "requestedPixel", "customVersion"]) meta[k] = d[k];
   const parked = { key, dit: { recipe: d.recipe, meta }, items: [] };
   lowVramParked = parked;
   sess.dit = null;

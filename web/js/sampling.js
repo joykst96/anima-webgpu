@@ -51,11 +51,12 @@ function normalSchedule(steps) {
   return sigs;
 }
 // ───────── 샘플러 (run_pipeline.py 포팅) ─────────
+// denoise(x, σ, curH, curW, last): last = 이번이 마지막 모델 호출(다음 σ가 0) — 픽셀 헤드가 그 호출의 특징을 읽는다(queue.js). 해상도는 기본값(전체).
 async function sampleEuler(denoise, x, sigmas, rand, onStep) {
   for (let i = 0; i < sigmas.length - 1; i++) {
     const s = sigmas[i],
       sn = sigmas[i + 1];
-    const den = await denoise(x, s);
+    const den = await denoise(x, s, undefined, undefined, sn === 0);
     if (sn === 0) x.set(den);
     else
       for (let k = 0; k < x.length; k++)
@@ -84,7 +85,7 @@ async function sampleErSde(
   const noise = new Float32Array(x.length);
 
   for (let i = 0; i < sigmas.length - 1; i++) {
-    const den = await denoise(x, sigmas[i]);
+    const den = await denoise(x, sigmas[i], undefined, undefined, sigmas[i + 1] === 0);
     const stage = Math.min(maxStage, i + 1);
     if (sigmas[i + 1] === 0) {
       x.set(den);
@@ -164,7 +165,7 @@ async function sampleCfgppUd10Ab(denoise, x, sigmas, rand, onStep) {
     const s = sigmas[i],
       sn = sigmas[i + 1],
       dt = sn - s;
-    const den = await denoise(x, s);
+    const den = await denoise(x, s, undefined, undefined, sn === 0);
     const unc = den.uncond || den;
     const aS = 1 - s,
       aT = 1 - sn;

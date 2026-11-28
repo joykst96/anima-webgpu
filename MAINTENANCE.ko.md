@@ -18,6 +18,7 @@
 - VAE는 head를 한 번 돌리고 tail을 가로 띠로 나눠(halo 16 latent) 돌립니다. 단일 호출과 비트 단위로 같으면서 정점 메모리가 띠 크기로 묶입니다. 1024²를 넘으면 head의 어텐션도 쿼리 청크별로 나눠 돌립니다.
 - DiT를 갈아 끼울 때(모델 전환·정밀도 변경·LoRA 반영)는 텍스트 인코더·어댑터·VAE도 함께 내렸다 올립니다. ORT WebGPU의 버퍼 캐시는 GPU 컨텍스트를 쓰는 세션이 전부 해제돼야 비워지기 때문입니다(함정 14).
 - **저VRAM 모드**(고급 옵션, 표준·빠르게 전용): VAE 직전에 WebGPU 세션을 전부 내려 그 캐시를 비우고 VAE만 다시 만듭니다. 그림이 끝나면(실패한 장도) 큐가 다음 작업 전에 나머지를 다시 만듭니다. 이를 위해 세션마다 재료를 붙여 둡니다(`loader.js` `createSession`): 그래프 바이트와, 가중치를 OPFS 캐시나 고른 파일에서 다시 읽는 함수입니다. 병합한 LoRA 바이트는 이 모드가 켜져 있을 때만 보관하므로, 모드를 켜기 전에 LoRA를 넣어 로드한 모델은 다시 로드할 때까지 이 모드를 건너뜁니다. 이유: 8GB급 카드에서는 VAE가 남긴 버퍼가 두 번째 그림부터 DiT를 공유 메모리로 밀어내고, VAE 띠를 더 잘게 나누면 캐시에 남는 버퍼 크기가 늘어 오히려 나빠집니다.
+- **픽셀 헤드 디코드**(고급 옵션, 표준·빠르게 전용, 기본 꺼짐): VAE 대신 픽셀 헤드(`out/pixel_head/anima_pixel_head.onnx`, `PATHS.pixelHead`)로 디코드합니다. 헤드는 마지막 모델 호출의 `final_layer.linear` 입력(토큰당 2048)과 그 호출의 입력 latent를 읽습니다. 그 텐서는 서버 그래프에 없으므로, 옵션이 켜져 있으면 로더가 받은 DiT 그래프 바이트에 출력 `pixel_feat`를 덧붙여 세션을 만듭니다(`web/js/onnx-tap.js` — protobuf 끝에 Cast 노드와 출력 하나를 붙임, 서버·변환 페이지·사용자 모델 공통, 다른 출력의 값은 그대로). 그래서 옵션을 켜고 끌 때 DiT를 다시 올립니다. 샘플러는 마지막 호출임을 `denoise`의 다섯째 인자로 알리고, 큐는 그 호출에서만 `pixel_feat`를 함께 받아(CFG면 두 갈래를 `f_u + g·(f_c − f_u)`로 합침) `web/js/pixel-head.js`가 헤드를 한 번 돌립니다. 헤드 파일이 없거나, 특징을 붙이지 못했거나, 헤드 실행이 실패하면 그 장은 VAE로 디코드합니다(VAE 세션은 그대로 올려 둠). 헤드로 디코드한 장은 저VRAM 모드의 세션 내리기를 하지 않고, 워밍업도 VAE 대신 헤드를 돌립니다(VAE를 한 번이라도 돌리면 그 버퍼가 캐시에 남음). WebNN 세션에는 적용하지 않습니다. 실측(Turbo 1024², RTX 5070 Ti): 디코드 0.86s → 0.08s, 브라우저 GPU 프로세스 정점 10.3 → 5.9GB, VAE 대비 PSNR 29~34dB(가는 무늬가 뭉개짐).
 - **WebNN 경로(실험, 선택)**: 고급 옵션에서 고르면 DiT와 VAE만 ORT의 WebNN EP(`ort.all` 번들, 표준 경로와 다른 모듈 인스턴스)로 돕니다. 텍스트 인코더·어댑터·샘플러는 그대로입니다. DiT는 동적 그래프입니다: 세션을 만들 때 latent 크기를 `freeDimensionOverrides`로 고정하고, 다른 해상도 작업이 오면 세션을 내린 뒤 다시 만듭니다(Spectrum 머리·WebNN VAE도). 가중치는 JS에 들고 있지 않고 전환 때마다 OPFS 캐시(또는 고른 파일)에서 다시 읽으므로 생성 중 RAM은 정적 그래프 수준이고, 전환은 약 8초입니다. 가중치는 두 벌: fp16(`<그래프>_wnnd.onnx`, 기본)과 ConvRot을 건 int8(`<그래프>_wnndr.onnx`, 고급 옵션의 'int8 가중치 (ConvRot)' — 자기 샤드 약 2.1GB). VAE는 fp16 계산 그래프(`<vae>_wnn16.onnx`)를 쓰고, LoRA는 표준과 같은 슬롯 방식입니다. NegPip은 같은 그래프에 `negpip_mask` 입력을 넣은 그래프(`…n.onnx`, 샤드 공유)로 씁니다. Spectrum은 본체가 내놓은 특징을 GPU 텐서로 둔 채 fp16 머리 그래프(`…_wnnd_head.onnx`·`…_headk.onnx`)만 돌려 예측 스텝을 만듭니다. 이전 정적 1024² 그래프(`<그래프>_wnn1024{,n}.onnx`)만 있는 모델도 로드합니다(1024×1024 전용). `navigator.ml`이 없거나 파일이 없거나 세션 생성이 실패하면 표준 경로로 로드합니다.
 
 ## 정확도 (ComfyUI 대비)
@@ -106,6 +107,16 @@ python export/split_vae.py --src out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx  
 ```
 
 VAE는 fp32로 export합니다. `--size`는 trace 크기일 뿐이고(그래프는 동적), fp32 VAE를 1024로 trace하면 16GB에서 OOM이 날 수 있습니다.
+
+### 픽셀 헤드 (선택)
+
+고급 옵션 '픽셀 헤드 디코드'가 쓰는 헤드입니다. 가중치는 Hugging Face `sorryhyun/anima-pixel-decoder`의 `anima_pixel_head.safetensors`(×1 헤드)이고, **비상업 라이선스(Anima 파생)** 이므로 배포 전에 확인하세요.
+
+```bash
+python export/export_pixel_head.py --weights <anima_pixel_head.safetensors> --out out/pixel_head/anima_pixel_head.onnx
+```
+
+가중치를 포함한 단일 파일(fp32, 약 89MB)이 나오고, PyTorch 출력과 대조까지 합니다(`--ref <원본 pixel_head.py 폴더>`를 주면 원본 모듈과도 대조). 모델 목록의 `paths.pixel_head`가 이 파일을 가리킵니다. 파일을 두지 않으면 옵션을 켜도 VAE로 디코드합니다. DiT 그래프는 손대지 않습니다(특징 출력은 페이지가 붙임).
 
 ### 토크나이저
 

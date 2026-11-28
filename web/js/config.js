@@ -7,6 +7,7 @@ const PATHS = {
   te: "out/text_encoder/qwen3_06b_s.onnx",
   adapter: "out/adapter/anima_llm_adapter.onnx",
   vae: "out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx",
+  pixelHead: "out/pixel_head/anima_pixel_head.onnx",
 };
 // PATH_DEFAULTS:END
 const MODELS = {

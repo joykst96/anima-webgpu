@@ -1,7 +1,8 @@
-// 고급 옵션 모달 (모델 행의 톱니바퀴). 연산 정밀도(표준/빠르게/WebNN) + 속도 옵션(패딩 압축, EasyCache, Spectrum) + 메모리(저VRAM 모드).
+// 고급 옵션 모달 (모델 행의 톱니바퀴). 연산 정밀도(표준/빠르게/WebNN) + 속도 옵션(패딩 압축, EasyCache, Spectrum) + 메모리(픽셀 헤드 디코드, 저VRAM 모드).
 // 설정은 settings.js에 저장되고, 실제 반영은 모델 로드 시점(loader.js loadAll — 상주 DiT의 요청 모드와 다르면 다시 올림).
 import { $ } from "./dom.js";
-import { ditNeedsReload, ditSessions, loadAll, loadState } from "./loader.js";
+import { ditNeedsReload, ditSessions, loadAll, loadState, sess } from "./loader.js";
+import { PIXEL_FEAT } from "./onnx-tap.js";
 import { HAS_WEBNN } from "./ort.js";
 import { queueBusy } from "./queue-state.js";
 import { PRECISION_LABEL, saveSettings, settings } from "./settings.js";
@@ -32,8 +33,13 @@ function refresh() {
       status += dit.requested === "webnn" ? " (WebNN을 쓸 수 없어 표준으로 로드됨 — 이유는 로그)" : ` (${PRECISION_LABEL[dit.requested]} 그래프가 서버에 없음)`;
     else if (dit.weights && dit.weights !== dit.requestedWeights) status += " (int8 그래프가 없어 fp16으로 로드됨)";
     const pending = ditNeedsReload(dit);
-    if (pending)
-      status += ` → 다음 로드부터 ${PRECISION_LABEL[settings.precision]}${settings.precision === "webnn" ? " " + settings.webnnWeights : ""}`;
+    if (pending) {
+      const what = [];
+      if (dit.requested !== settings.precision || (settings.precision === "webnn" && dit.requestedWeights !== settings.webnnWeights))
+        what.push(`${PRECISION_LABEL[settings.precision]}${settings.precision === "webnn" ? " " + settings.webnnWeights : ""}`);
+      if (settings.precision !== "webnn" && !!dit.requestedPixel !== settings.pixelHead) what.push(`픽셀 헤드 ${settings.pixelHead ? "켬" : "끔"}`);
+      status += ` → 다음 로드부터 ${what.join(" · ")}`;
+    }
     btn.hidden = !pending;
     btn.disabled = queueBusy() || loadState.loading;
   }
@@ -46,6 +52,12 @@ function refresh() {
   $("advSpectrum").checked = settings.spectrum;
   if (settings.spectrum && dit && !dit.spectrum)
     status += " · Spectrum: 지금 로드된 모델에서는 쓸 수 없음 (WebNN + Spectrum 그래프 필요)";
+  // 픽셀 헤드는 특징 출력을 붙여 올린 WebGPU 세션 + 헤드 파일이 있을 때만 동작 (loader.js withPixelTap·loadPixelHead)
+  $("advPixelHead").checked = settings.pixelHead;
+  if (settings.pixelHead && dit && dit.requestedPixel) {
+    if (dit.staticLat) status += " · 픽셀 헤드: WebNN으로 로드한 모델에는 쓰지 않음";
+    else if (!(dit.outputNames.includes(PIXEL_FEAT) && sess.pixelHead)) status += " · 픽셀 헤드: 쓸 수 없어 VAE로 디코드 (이유는 로그)";
+  }
   // 저VRAM 모드는 WebGPU 세션(표준·빠르게)에만 적용된다 (loader.js lowVramBeforeVae)
   $("advLowVram").checked = settings.lowVram;
   if (settings.lowVram && dit && dit.staticLat) status += " · 저VRAM 모드: WebNN으로 로드한 모델에는 적용되지 않음";
@@ -65,6 +77,7 @@ function initAdvanced() {
     else if (e.target.id === "advEasyCache") settings.easyCache = e.target.checked;
     else if (e.target.id === "advSpectrum") settings.spectrum = e.target.checked;
     else if (e.target.id === "advLowVram") settings.lowVram = e.target.checked;
+    else if (e.target.id === "advPixelHead") settings.pixelHead = e.target.checked;
     else return;
     saveSettings();
     refresh();

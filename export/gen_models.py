@@ -140,9 +140,10 @@ def render_options_html(options, selected):
 
 def render_paths_js(paths, base=HTML_INDENT):
     lines = [f"{base}const PATHS = {{"]
-    for k in ("te", "adapter", "vae"):
+    # pixel_head(선택): 픽셀 헤드 디코드용 헤드 파일(export_pixel_head.py). 없으면 그 옵션은 VAE로 디코드한다.
+    for k, js in (("te", "te"), ("adapter", "adapter"), ("vae", "vae"), ("pixel_head", "pixelHead")):
         if k in paths:
-            lines.append(f"{base}  {k}: {js_str(paths[k])},")
+            lines.append(f"{base}  {js}: {js_str(paths[k])},")
     lines.append(f"{base}}};")
     return "\n".join(lines)
 
