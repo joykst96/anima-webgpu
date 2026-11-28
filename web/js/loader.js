@@ -439,12 +439,22 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     const ep = { name: "webnn", deviceType: "gpu", powerPreference: "high-performance" };
     const ctx = useSp ? await navigator.ml.createContext({ deviceType: ep.deviceType, powerPreference: ep.powerPreference }).catch(() => null) : null;
     let timer;
-    const s = await Promise.race([
-      ortW.InferenceSession.create(graph, {
+    const create = (g) =>
+      ortW.InferenceSession.create(g, {
         executionProviders: [ctx ? { ...ep, context: ctx } : ep],
         externalData: ext,
         ...(ctx ? { preferredOutputLocation: { spectrum_feat16: "ml-tensor" } } : {}),
         ...(isDyn ? { freeDimensionOverrides: { lat_h: 128, lat_w: 128 } } : {}),
+      });
+    // 픽셀 헤드(옵션): 동적 그래프에만 특징 출력을 붙인다(정적 그래프는 latent 크기를 세션을 만든 뒤에야 안다 — 이전 빌드, VAE로 디코드).
+    // 붙인 그래프를 브라우저가 거부하면 원래 그래프로 한 번 더 만든다 — WebNN 자체는 살리고 그 모델만 VAE로 디코드.
+    const tapped = isDyn ? withPixelTap(name, graph, [64, 64]) : graph;
+    const s = await Promise.race([
+      create(tapped).catch((e) => {
+        if (tapped === graph) throw e;
+        console.warn(e);
+        log(`${name} — 픽셀 헤드용 특징 출력을 붙인 그래프로 세션을 만들지 못함(${e.message}). 원래 그래프로 다시 만듭니다 — VAE로 디코드`, "err");
+        return create(graph);
       }),
       new Promise((_, rej) => {
         timer = setTimeout(() => rej(new Error("세션 생성 시간 초과 (브라우저가 그래프를 거부했을 수 있음)")), WEBNN_CREATE_TIMEOUT_MS);
@@ -486,11 +496,12 @@ async function recreateSession(r) {
 
 // 픽셀 헤드(고급 옵션 settings.pixelHead): DiT 그래프 바이트에 특징 출력 pixel_feat를 붙인다(onnx-tap.js — 다른 출력의 값은 그대로).
 // 옵션이 꺼져 있으면 받은 그래프 그대로다. 구조를 못 찾으면 그대로 올리고, 그 모델은 VAE로 디코드한다.
-function withPixelTap(name, graph) {
+// featHW: WebNN 그래프일 때 특징 크기 [latent 높이/2, 너비/2] — 특징이 3차원이라 그 크기로 펴는 노드가 더 붙는다(onnx-tap.js).
+function withPixelTap(name, graph, featHW = null) {
   if (!settings.pixelHead) return graph;
   let out = null;
   try {
-    out = addPixelTap(graph);
+    out = addPixelTap(graph, { featHW });
   } catch (e) {
     console.warn(e);
   }
@@ -828,12 +839,13 @@ let sharedLoaded = false;
 const ditSessions = {};
 // 상주 DiT를 고급 옵션의 지금 설정으로 다시 올려야 하는가: 정밀도 모드, 또는 WebNN이면 가중치(fp16/int8)가 만들 때와 다르면
 // (requested·requestedWeights = 요청했던 값. int8 그래프가 없어 fp16으로 폴백한 경우에도 반복 재로드하지 않도록 실제 값이 아니라 요청값과 비교)
-// 픽셀 헤드 옵션은 WebGPU 세션의 그래프를 바꾸므로(특징 출력) 켜고 끌 때도 다시 올린다. WebNN 세션에는 붙이지 않으니 무관하다.
+// 픽셀 헤드 옵션은 세션의 그래프를 바꾸므로(특징 출력) 켜고 끌 때도 다시 올린다 — WebGPU 세션과 WebNN 동적 그래프 세션.
+// WebNN 정적 그래프(이전 빌드)에는 붙이지 않으니 무관하다.
 function ditNeedsReload(dit) {
   return (
     dit.requested !== settings.precision ||
     (settings.precision === "webnn" && dit.requestedWeights !== settings.webnnWeights) ||
-    (!dit.staticLat && !!dit.requestedPixel !== settings.pixelHead)
+    ((!dit.staticLat || !!dit.wnnDyn) && !!dit.requestedPixel !== settings.pixelHead)
   );
 }
 
@@ -967,10 +979,11 @@ async function loadAll() {
     sess.dit = ditSessions[key];
     // WebNN DiT면 VAE도 WebNN으로(같은 크기 전용). releaseDit가 sess의 다른 세션과 함께 내리므로 DiT를 새로 올릴 때마다 다시 만든다.
     if (sess.dit.staticLat && !sess.vaeWebnn) sess.vaeWebnn = await loadWebnnVae(PATHS.vae, sess.dit.staticLat);
-    // 픽셀 헤드(고급 옵션): DiT가 특징 출력을 가진 WebGPU 세션일 때만 올린다. releaseDit가 다른 세션과 함께 내리므로 DiT를 새로 올릴 때마다 다시 만든다(파일은 캐시).
+    // 픽셀 헤드(고급 옵션): DiT가 특징 출력을 가진 세션일 때만 올린다(헤드 자체는 WebGPU 세션 — DiT가 WebNN이어도 같다).
+    // releaseDit가 다른 세션과 함께 내리므로 DiT를 새로 올릴 때마다 다시 만든다(파일은 캐시).
     if (settings.pixelHead && !sess.pixelHead) {
       if (sess.dit.outputNames.includes(PIXEL_FEAT)) sess.pixelHead = await loadPixelHead();
-      else if (sess.dit.staticLat) log("픽셀 헤드 — WebNN으로 로드한 모델에는 쓰지 않음. VAE로 디코드합니다", "dim");
+      else if (sess.dit.staticLat && !sess.dit.wnnDyn) log("픽셀 헤드 — 이 모델의 WebNN 그래프(정적)에는 쓰지 않음. VAE로 디코드합니다", "dim");
     }
     // LoRA 상태는 DiT를 새로 올렸을 때만 갱신한다. 이미 상주한 모델이면 LoRA 목록이 반영되지 않았으므로
     // 변경 표시(dirty)를 지우면 안 된다. LoRA를 전부 지운 경우도 여기서 '해제·컴파일...' 문구를 정리한다.
@@ -1097,6 +1110,7 @@ async function resizeWebnnDit(key, h, w) {
     if (sess[k]) await sess[k].release().catch(() => {});
     sess[k] = null;
   }
+  const hadPixel = old.outputNames.includes(PIXEL_FEAT); // 픽셀 헤드용 특징 출력 — 새 크기로 다시 붙인다(형상이 그래프에 상수로 들어간다)
   await old.release();
   // 옛 세션을 내린 뒤 가중치를 OPFS 캐시에서 다시 읽는다(받은 적이 있으니 다운로드 없음). LoRA를 붙였으면 lora.bin도 다시 만든다.
   const tr = performance.now();
@@ -1104,15 +1118,25 @@ async function resizeWebnnDit(key, h, w) {
   if (d.lman) ext.push(await buildLoraExternal(d.lman));
   const tRead = performance.now() - tr;
   const ortW = await loadOrtWebnn();
-  const s = await ortW.InferenceSession.create(d.graph, {
-    executionProviders: [d.ctx ? { ...d.ep, context: d.ctx } : d.ep],
-    externalData: ext,
-    freeDimensionOverrides: { lat_h: h, lat_w: w },
-    ...(d.ctx ? { preferredOutputLocation: { spectrum_feat16: "ml-tensor" } } : {}),
-  });
+  const create = (g) =>
+    ortW.InferenceSession.create(g, {
+      executionProviders: [d.ctx ? { ...d.ep, context: d.ctx } : d.ep],
+      externalData: ext,
+      freeDimensionOverrides: { lat_h: h, lat_w: w },
+      ...(d.ctx ? { preferredOutputLocation: { spectrum_feat16: "ml-tensor" } } : {}),
+    });
+  // d.graph는 받은 그대로(특징 출력 없음)다. 붙인 그래프가 거부되면 원래 그래프로 — 그 크기에서는 VAE로 디코드한다.
+  const tapped = hadPixel ? addPixelTap(d.graph, { featHW: [h / 2, w / 2] }) : null;
+  const s = await (tapped
+    ? create(tapped).catch((e) => {
+        console.warn(e);
+        log(`픽셀 헤드용 특징 출력을 붙인 그래프로 세션을 만들지 못함(${e.message}) — 이 크기에서는 VAE로 디코드`, "err");
+        return create(d.graph);
+      })
+    : create(d.graph));
   ext = null; // 세션이 만들어지면 읽은 가중치를 놓는다
   Object.assign(s, { staticLat: { h, w }, loraManifest: old.loraManifest, precision: old.precision, requested: old.requested,
-    requestedWeights: old.requestedWeights, weights: old.weights, wnnDyn: d });
+    requestedWeights: old.requestedWeights, requestedPixel: old.requestedPixel, weights: old.weights, wnnDyn: d });
   const t1 = performance.now();
   // Spectrum 머리(특징 차원 = latent의 절반)도 그 크기로 다시
   s.spectrum = d.useSp ? await loadSpectrumHead(d.headUrl, d.ctx, d.io, { feat_h: h / 2, feat_w: w / 2 }) : false;

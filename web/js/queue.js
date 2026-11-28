@@ -289,7 +289,7 @@ async function runJob(job) {
     const tapped = sess.dit.outputNames.includes(PIXEL_FEAT);
     let pix = null;
     if (job.pixelHead) {
-      if (!(tapped && sess.pixelHead)) log("픽셀 헤드 — 지금 로드된 모델에서는 쓸 수 없음(모델을 다시 로드하면 적용, WebNN 제외). VAE로 디코드", "dim");
+      if (!(tapped && sess.pixelHead)) log("픽셀 헤드 — 지금 로드된 모델에서는 쓸 수 없음(모델을 다시 로드하면 적용). VAE로 디코드", "dim");
       else if (H % 2 || W % 2) log("픽셀 헤드 — latent 크기가 홀수인 해상도는 지원하지 않음. VAE로 디코드", "dim");
       else pix = { fc: null, fu: null, dims: null, x: null };
     }
@@ -373,7 +373,8 @@ async function runJob(job) {
         const feedPos = { latent: lat, timesteps: t, ...xPos.feed, ...loraFeed };
         // 마지막 모델 호출(샘플러가 알려 준다, 최종 해상도)이면 픽셀 헤드가 읽을 특징도 받는다
         const wantFeat = !!pix && last && curH === H && curW === W;
-        const fetches = wantFeat ? [vName, PIXEL_FEAT] : ditFetch;
+        // (Spectrum을 쓰는 WebNN 세션이면 그 특징 출력도 그대로 받는다 — 아래에서 이력에 저장한다)
+        const fetches = wantFeat ? [...(ditFetch ?? [vName]), PIXEL_FEAT] : ditFetch;
         o1 = await (fetches ? sess.dit.run(feedPos, fetches) : sess.dit.run(feedPos));
         v = toF32(o1[vName].data);
         if (wantFeat) {

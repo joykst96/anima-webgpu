@@ -37,7 +37,7 @@ function refresh() {
       const what = [];
       if (dit.requested !== settings.precision || (settings.precision === "webnn" && dit.requestedWeights !== settings.webnnWeights))
         what.push(`${PRECISION_LABEL[settings.precision]}${settings.precision === "webnn" ? " " + settings.webnnWeights : ""}`);
-      if (settings.precision !== "webnn" && !!dit.requestedPixel !== settings.pixelHead) what.push(`픽셀 헤드 ${settings.pixelHead ? "켬" : "끔"}`);
+      if ((!dit.staticLat || !!dit.wnnDyn) && !!dit.requestedPixel !== settings.pixelHead) what.push(`픽셀 헤드 ${settings.pixelHead ? "켬" : "끔"}`);
       status += ` → 다음 로드부터 ${what.join(" · ")}`;
     }
     btn.hidden = !pending;
@@ -52,10 +52,10 @@ function refresh() {
   $("advSpectrum").checked = settings.spectrum;
   if (settings.spectrum && dit && !dit.spectrum)
     status += " · Spectrum: 지금 로드된 모델에서는 쓸 수 없음 (WebNN + Spectrum 그래프 필요)";
-  // 픽셀 헤드는 특징 출력을 붙여 올린 WebGPU 세션 + 헤드 파일이 있을 때만 동작 (loader.js withPixelTap·loadPixelHead)
+  // 픽셀 헤드는 특징 출력을 붙여 올린 세션(WebGPU, WebNN 동적 그래프) + 헤드 파일이 있을 때만 동작 (loader.js withPixelTap·loadPixelHead)
   $("advPixelHead").checked = settings.pixelHead;
   if (settings.pixelHead && dit && dit.requestedPixel) {
-    if (dit.staticLat) status += " · 픽셀 헤드: WebNN으로 로드한 모델에는 쓰지 않음";
+    if (dit.staticLat && !dit.wnnDyn) status += " · 픽셀 헤드: 이 모델의 WebNN 그래프(정적)에는 쓰지 않음";
     else if (!(dit.outputNames.includes(PIXEL_FEAT) && sess.pixelHead)) status += " · 픽셀 헤드: 쓸 수 없어 VAE로 디코드 (이유는 로그)";
   }
   // 저VRAM 모드는 WebGPU 세션(표준·빠르게)에만 적용된다 (loader.js lowVramBeforeVae)
