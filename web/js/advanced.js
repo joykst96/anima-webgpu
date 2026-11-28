@@ -88,6 +88,9 @@ function initAdvanced() {
   };
   // 바깥(배경) 클릭으로 닫기 — 대화상자 안쪽 여백 클릭은 무시
   dlg.addEventListener("click", (e) => {
+    // 배경 클릭의 target은 대화상자 자신이다. 안쪽 요소의 클릭은 여기서 거른다 —
+    // 키보드(스페이스·엔터)로 누른 클릭은 좌표가 (0,0)이라 아래 검사만으로는 바깥 클릭으로 보여 대화상자가 닫혔다.
+    if (e.target !== dlg) return;
     const r = dlg.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
   });
