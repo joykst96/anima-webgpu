@@ -7,6 +7,7 @@ import { $, log } from "./dom.js";
 import { MODELS } from "./config.js";
 import { ditSessions, isDitCached } from "./loader.js";
 import { settings } from "./settings.js";
+import { loraReadsDone } from "./lora-ui.js";
 import { isRefImage, pickSnaprefFile } from "./snapref-ui.js";
 
 const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
@@ -359,13 +360,17 @@ function initAcPopup() {
   addEventListener("resize", all);
 }
 
-// ── 14. 파일을 왼쪽 열에 끌어다 놓기: 이미지는 참조 이미지로(첫 장), .safetensors는 LoRA로(여러 개 가능) ──
+// ── 14. 파일을 왼쪽 열에 끌어다 놓기: 이미지는 참조 이미지로(첫 장), .safetensors는 LoRA로(여러 개 가능). 함께 놓으면 둘 다 ──
 function initFileDrop() {
   const side = document.querySelector(".nx-side");
   const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
   const refOn = () => !$("nxSnapref").hidden; // 참조 이미지를 쓰는 배포에서만
-  // 끄는 동안에는 파일 이름을 볼 수 없고 종류(MIME)만 보인다
-  const draggingImage = (e) => refOn() && [...(e.dataTransfer?.items ?? [])].some((i) => i.kind === "file" && isRefImage(i));
+  // 끄는 동안에는 파일 이름을 볼 수 없고 종류(MIME)만 보인다 — 이미지가 아닌 파일은 LoRA일 수 있는 것으로 본다
+  const dragging = (e) => {
+    const items = [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === "file");
+    const ref = refOn() && items.some(isRefImage);
+    return { ref, lora: !ref || items.some((i) => !isRefImage(i)) };
+  };
   // LoRA 파일 칸에 직접 놓으면 브라우저가 넣는다 (참조 이미지 칸은 여기서 종류를 가려 넣는다)
   const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file" && e.target.id !== "snaprefFile";
   let depth = 0;
@@ -376,9 +381,11 @@ function initFileDrop() {
   side.addEventListener("dragenter", (e) => {
     if (!hasFiles(e)) return;
     if (++depth === 1) {
-      const ref = draggingImage(e);
-      document.body.classList.add(ref ? "nx-drop-ref" : "nx-drop");
-      $(ref ? "nxSnapref" : "nxLora").open = true;
+      const { ref, lora } = dragging(e);
+      document.body.classList.toggle("nx-drop-ref", ref);
+      document.body.classList.toggle("nx-drop", lora);
+      if (ref) $("nxSnapref").open = true;
+      if (lora) $("nxLora").open = true;
     }
   });
   side.addEventListener("dragleave", () => {
@@ -387,18 +394,15 @@ function initFileDrop() {
   side.addEventListener("dragover", (e) => {
     if (hasFiles(e) && !onInput(e)) e.preventDefault();
   });
-  side.addEventListener("drop", (e) => {
+  side.addEventListener("drop", async (e) => {
     leave();
     if (!hasFiles(e)) return;
-    if (refOn() && pickSnaprefFile(e.dataTransfer.files)) {
-      e.preventDefault();
-      $("nxSnapref").open = true;
-      return;
-    }
-    if (onInput(e)) return;
+    const dropped = [...e.dataTransfer.files]; // 이벤트가 끝나면 dataTransfer가 비므로 미리 꺼낸다
+    const ref = refOn() && dropped.some(isRefImage);
+    if (!ref && onInput(e)) return;
     e.preventDefault();
-    const files = [...e.dataTransfer.files].filter((f) => /\.safetensors$/i.test(f.name));
-    if (!files.length)
+    const files = dropped.filter((f) => /\.safetensors$/i.test(f.name));
+    if (!files.length && !ref)
       return log(refOn() ? "LoRA(.safetensors)나 참조 이미지(PNG · JPEG · WebP)만 넣을 수 있습니다" : "LoRA는 .safetensors 파일만 넣을 수 있습니다", "err");
     for (const f of files) {
       const inputs = () => [...$("loraList").querySelectorAll('input[type="file"]')];
@@ -412,7 +416,26 @@ function initFileDrop() {
       input.files = dt.files;
       fire(input, "change");
     }
+    if (!ref) return;
+    $("nxSnapref").open = true;
+    // 참조를 넣으면 모델을 바로 다시 올릴 수 있다 — LoRA를 다 읽은 뒤에 넣어 그 한 번에 같이 들어가게 한다
+    // (읽는 도중에 올리면 LoRA가 빠진 채 '반영됨'이 될 수 있다)
+    if (files.length) {
+      $("nxLora").open = true;
+      await loraReadsDone();
+    }
+    pickSnaprefFile(dropped);
   });
+  // 왼쪽 열 밖에 놓으면 브라우저가 그 파일을 연다(Chrome은 새 탭) — 막는다.
+  // 왼쪽 열과 파일 칸(고급 옵션 등)은 각자 받으므로 건드리지 않는다
+  const block = (e) => {
+    if (e.defaultPrevented || !hasFiles(e)) return;
+    if (e.target instanceof HTMLInputElement && e.target.type === "file" && !e.target.disabled) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "none"; // 놓을 수 없다는 커서
+  };
+  addEventListener("dragover", block);
+  addEventListener("drop", block);
 }
 
 // 조각마다 따로 감싼다 — 하나가 실패해도 나머지는 돈다 (모델 고르기가 실패하면 원래 드롭다운이 그대로 보인다)

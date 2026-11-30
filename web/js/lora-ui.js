@@ -5,6 +5,8 @@ import { ditSessions, reloadDit } from "./loader.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
 
 let loraSeq = 0;
+const reads = new Set(); // 읽는 중인 LoRA 파일 (실패도 끝난 것으로 친다 — 각자 로그를 남긴다)
+const loraReadsDone = () => Promise.all([...reads]);
 // ── 멀티 LoRA UI ──
 function markLoraDirty() {
   lora.dirty = true;
@@ -21,7 +23,7 @@ function createLoraRow(item) {
   const file = document.createElement("input");
   file.type = "file";
   file.accept = ".safetensors";
-  file.onchange = async (e) => {
+  const onPick = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
     try {
@@ -38,6 +40,10 @@ function createLoraRow(item) {
       log("LoRA 로드 실패: " + err.message, "err");
       item.src = null;
     }
+  };
+  file.onchange = (e) => {
+    const p = onPick(e).finally(() => reads.delete(p));
+    reads.add(p);
   };
   const wlabel = document.createElement("span");
   wlabel.className = "lora-weight";
@@ -112,6 +118,7 @@ function addLoraRow() {
   lora.items.push(item);
   $("loraList").appendChild(createLoraRow(item)); // 새 행만 추가
 }
+export { loraReadsDone };
 export function initLoraUI() {
   $("btnLoraAdd").addEventListener("click", addLoraRow);
   $("btnLoraApply").addEventListener("click", applyLora);
