@@ -704,6 +704,11 @@ button.icon-btn:focus-visible {
   color: var(--icon-button-fg-hover);
   border-color: var(--icon-button-border-hover);
 }
+/* 테마 전환 버튼: 해(다크일 때) · 달(라이트일 때) 중 하나만. 페이지는 data-theme을 늘 갖고 있다(index.html · js/theme.js) */
+:root[data-theme="dark"] .theme-icon-moon,
+:root[data-theme="light"] .theme-icon-sun {
+  display: none;
+}
 /* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널 — kernel-warn.js, 방문 때 WebNN 권유 — webnn-suggest.js) — 틀과 머리 줄은 같다 */
 #advDialog,
 #kernelDialog,

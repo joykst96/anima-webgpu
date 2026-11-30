@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="data:," />
     <title>Anima WebGPU — 브라우저 로컬 이미지 생성</title>
+    <!-- 고른 테마를 첫 화면 전에 적용한다(기본은 위의 다크). design-tokens/theme.js의 사본 -->
+    <script src="js/theme.js" data-key="anima:theme"></script>
     <link rel="stylesheet" href="css/tokens.css" />
     <link rel="stylesheet" href="css/app.css" />
   </head>
@@ -35,6 +37,16 @@
         <span id="loadStat" aria-live="polite"></span>
       </button>
 
+      <!-- 아이콘은 누르면 될 것: 지금 다크면 해, 라이트면 달 (app.css .theme-toggle). 문구는 theme.js가 맞춘다 -->
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle title="라이트 모드로 바꾸기" aria-label="라이트 모드로 바꾸기">
+        <svg class="theme-icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+        <svg class="theme-icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+        </svg>
+      </button>
       <button
         id="btnAdvanced"
         class="icon-btn"

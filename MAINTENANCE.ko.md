@@ -151,7 +151,7 @@ Qwen3와 T5 토크나이저를 transformers.js용 `tokenizer.json`으로 저장�
 - 매핑표 `web/convert/anima2b.map.json`은 `export/make_convert_map.py`가 빌드 폴더와 원본 체크포인트로 만듭니다(`--prefix` = 빌드 접두사, 변환 결과 파일 이름도 이것을 따름. 템플릿을 해시로 확인하므로 그래프를 다시 빌드하면 함께 다시 만드세요).
 - **WebNN용 파일(선택)**: 변환 페이지의 'WebNN fp16 파일도 만들기'와 'WebNN int8 (ConvRot) 파일도 만들기'는 각각 그래프 10개(일반·슬롯 × NegPip 유무, 각각의 `_sp`, fp16 Spectrum 머리 2종)와 그 샤드, 머리의 `.data`를 같은 폴더에 더 씁니다(변형당 약 3.7GB / 2.1GB). 매핑표는 `web/convert/anima2b.wnn.map.json`·`anima2b.wnnr.map.json`(`make_convert_map.py --webnn` / `--webnn-int8`으로 WebNN 빌드 폴더에서 생성), 템플릿은 `out/dit/`의 그 그래프들(`<stem>_q8a4fn{s,Ls}_{wnnd,wnndr}{,n}{,_sp}.onnx`, `<stem>_q8a4fns_wnnd_head{,k}.onnx`)과 `<stem>_q8a4fnLs_{wnnd,wnndr}{,n}.onnx.lora_manifest.json`입니다. int8 가중치는 브라우저에서 회전·양자화합니다(`convert-core.js` `quant8rot`). 둘 다 `build_webnn.bat` 산출물과 바이트 단위로 같습니다. 생성 페이지는 '사용자 설정' 모델에서도 고급 옵션 'WebNN (실험)'을 고르면 이 파일들로 로드합니다(LoRA·NegPip·Spectrum 포함).
 - 어댑터(`llm_adapter`)는 변환하지 않습니다. 페이지는 모든 모델에 공용 어댑터를 씁니다.
-- 다른 서브도메인에 따로 둘 수 있습니다: `convert/` + `js/convert-core.js` + `workers/convert-*.js` + `css/tokens.css` + `css/app.css` + 템플릿. 생성 페이지의 링크 주소는 모델 목록의 `convert_url`로 정합니다.
+- 다른 서브도메인에 따로 둘 수 있습니다: `convert/` + `js/convert-core.js` + `js/theme.js` + `workers/convert-*.js` + `css/tokens.css` + `css/app.css` + 템플릿. 생성 페이지의 링크 주소는 모델 목록의 `convert_url`로 정합니다.
 
 ### 페이지에 모델 등록
 
