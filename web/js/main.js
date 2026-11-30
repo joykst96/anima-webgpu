@@ -16,6 +16,7 @@ import { renderSiteDefaults } from "./site.js";
 import { initAdvanced } from "./advanced.js";
 import { loadWithKernelCheck } from "./kernel-warn.js";
 import { initPageUI } from "./page-ui.js";
+import { suggestWebnn } from "./webnn-suggest.js";
 
 let gpuPreference = "high-performance"; // 고정 (GPU 선호도 UI 제거 — 대부분 환경서 무시됨)
 
@@ -64,6 +65,7 @@ initLightbox();
     ` · maxBufferSize ${bufGB.toFixed(1)}GB` +
     ` · 엔진 ${engine}${warn}` +
     `<br><span class="text-muted">권장: VRAM 8GB+ · 최초 로드 시 ~3.6GB 다운로드, 다른 모델은 ~2GB씩 추가 (이후 캐시)</span>`;
+  suggestWebnn(adapter).catch(console.error); // 여기까지 왔으면 모델을 돌릴 수 있는 기기다. WebNN을 쓰지 않고 있으면 권한다
 })();
 
 $("btnLoad").onclick = loadWithKernelCheck; // 베이스 모델 + 표준 커널이면 WebNN을 권하는 안내를 먼저 띄운다

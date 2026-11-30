@@ -7,24 +7,18 @@ import { MODELS } from "./config.js";
 import { ditSessions, loadAll } from "./loader.js";
 import { HAS_WEBNN } from "./ort.js";
 import { saveSettings, settings } from "./settings.js";
+import { webnnSuggestMuted } from "./webnn-suggest.js";
+import { hasWebnnGraph } from "./webnn-support.js";
 
 // 베이스 모델인가: Turbo가 아니고 기본 CFG가 1보다 큰 서버 모델. 사용자 설정(직접 고른) 모델은 묻지 않는다.
 const isBase = (key) => {
   const m = MODELS[key];
   return key !== "custom" && !!m && !!m.dit && !/_turbo\d*_/.test(m.dit) && m.cfg > 1;
 };
-const headOk = async (u) => {
-  const r = await fetch(u, { method: "HEAD" }).catch(() => null);
-  return !!(r && r.ok);
-};
-// 이 모델에 WebNN 그래프가 있는가 — 없으면 권할 것이 없다 (loader.js loadWebnnDit가 찾는 이름: NegPip판 먼저)
-const hasWebnnGraph = async (key) => {
-  const stem = MODELS[key].dit.replace(/\.onnx$/, "");
-  return (await headOk(stem + "_wnndn.onnx")) || (await headOk(stem + "_wnnd.onnx"));
-};
 
 async function shouldWarn(key) {
   if (settings.baseKernelWarn === false || settings.precision === "webnn") return false;
+  if (webnnSuggestMuted()) return false; // 이번 방문에 같은 권유(방문 모달)를 보았거나 3일간 숨겼다
   if (!isBase(key) || ditSessions[key]) return false; // 이미 올라와 있으면 다시 묻지 않는다
   return hasWebnnGraph(key);
 }

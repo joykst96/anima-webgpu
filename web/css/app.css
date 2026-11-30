@@ -704,9 +704,10 @@ button.icon-btn:focus-visible {
   color: var(--icon-button-fg-hover);
   border-color: var(--icon-button-border-hover);
 }
-/* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널, kernel-warn.js) — 틀과 머리 줄은 같다 */
+/* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널 — kernel-warn.js, 방문 때 WebNN 권유 — webnn-suggest.js) — 틀과 머리 줄은 같다 */
 #advDialog,
-#kernelDialog {
+#kernelDialog,
+#webnnDialog {
   width: min(var(--dialog-width), calc(100vw - 2 * var(--layout-page-padding-x)));
   padding: var(--dialog-padding);
   background: var(--dialog-bg);
@@ -715,20 +716,21 @@ button.icon-btn:focus-visible {
   border-radius: var(--dialog-radius);
 }
 #advDialog::backdrop,
-#kernelDialog::backdrop {
+#kernelDialog::backdrop,
+#webnnDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-:is(#advDialog, #kernelDialog) .adv-head {
+:is(#advDialog, #kernelDialog, #webnnDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-:is(#advDialog, #kernelDialog) .adv-head h2 {
+:is(#advDialog, #kernelDialog, #webnnDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-:is(#advDialog, #kernelDialog) .adv-head .icon-btn {
+:is(#advDialog, #kernelDialog, #webnnDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -781,7 +783,7 @@ label.adv-choice small {
   margin: var(--space-2_5) 0 0;
 }
 /* 안내 모달의 본문 · '다시 보지 않기' · 동작 줄 */
-#kernelDialog p:not(.adv-note) {
+:is(#kernelDialog, #webnnDialog) p:not(.adv-note) {
   margin: var(--space-2_5) 0 0;
   font-size: var(--font-size-base);
 }
@@ -815,9 +817,88 @@ label.adv-choice small {
   gap: var(--gap-md);
   margin-top: var(--action-gap);
 }
-.kernel-actions button {
+.kernel-actions button,
+.kernel-actions .btn-link {
   width: auto;
   padding-inline: var(--space-3);
+}
+/* 주 버튼처럼 보이는 링크 */
+.btn-link {
+  padding-block: var(--button-padding-y);
+  border-radius: var(--button-radius);
+  background: var(--button-primary-bg);
+  color: var(--button-primary-fg);
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-base);
+  text-decoration: none;
+}
+/* 링크와 나란히 놓이므로 버튼 글꼴을 본문과 맞춘다 (버튼 기본 글꼴은 본문과 달라 높이·굵기가 어긋난다) */
+#webnnDialog .kernel-actions > * {
+  font-family: inherit;
+  line-height: var(--line-height-normal);
+}
+.btn-link[hidden] {
+  display: none;
+}
+
+/* WebNN 권유 모달의 막대그래프: 축 하나에 네 막대. 길이 = --v(초) ÷ --_max. 값 글자 자리는 오른쪽에 따로 비운다 */
+.wnn-chart {
+  --_max: 78.4;
+  --_bar: var(--color-fg-subtle);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  background: var(--color-bg-sunken);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.wnn-chart figcaption {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.wnn-chart figcaption span {
+  font-weight: var(--font-weight-regular);
+  color: var(--color-fg-muted);
+}
+.wnn-group {
+  margin-top: var(--space-3);
+}
+.wnn-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-md);
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+.wnn-row {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  padding-block: var(--space-0_5);
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.wnn-plot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1_5);
+  padding-inline-end: 3.5em;
+  border-inline-start: var(--border-width-thin) solid var(--color-border-strong);
+}
+.wnn-plot i {
+  flex: none;
+  width: calc(var(--v) / var(--_max) * 100%);
+  height: var(--space-3_5);
+  background: var(--_bar);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.wnn-plot span {
+  white-space: nowrap;
+}
+.wnn-row.is-webnn {
+  --_bar: var(--color-accent-solid);
+  color: var(--color-fg);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* ───────── 작은 조각들 ─────────

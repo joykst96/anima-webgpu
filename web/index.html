@@ -407,7 +407,6 @@
       <div id="lbMeta"></div>
     </div>
 
-    <!-- 고급 옵션 (상단 줄의 톱니바퀴) — js/advanced.js -->
     <!-- 베이스 모델을 표준 커널(WebGPU)로 올리려 할 때 뜬다 (js/kernel-warn.js) -->
     <dialog id="kernelDialog" aria-labelledby="kernelTitle">
       <form method="dialog" class="adv-head">
@@ -428,6 +427,39 @@
         <button type="button" id="btnKernelWebnn">WebNN으로 바꿔서 로드</button>
       </div>
     </dialog>
+    <!-- 방문했을 때 WebNN을 쓰고 있지 않으면 뜬다 (js/webnn-suggest.js). 막대의 --v는 실측 초:
+         베이스 78.4 / 25.8, Turbo 11.2 / 3.8 (RTX 5070 Ti · 1024² · Chrome 158, 2026-11-29). 막대 길이는 app.css가 --v로 계산한다 -->
+    <dialog id="webnnDialog" aria-labelledby="webnnTitle" tabindex="-1">
+      <form method="dialog" class="adv-head">
+        <h2 id="webnnTitle">WebNN을 쓰면 3배쯤 빨라집니다</h2>
+        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+      </form>
+      <p id="webnnLead"></p>
+      <figure class="wnn-chart">
+        <figcaption>한 장 만드는 시간 <span>짧을수록 빠름</span></figcaption>
+        <div class="wnn-group">
+          <div class="wnn-head"><span>베이스 · 30스텝 · CFG 5</span><b>3.0배 빠름</b></div>
+          <div class="wnn-row" title="78.4초"><span>표준 커널</span><div class="wnn-plot"><i style="--v: 78.4"></i><span>78초</span></div></div>
+          <div class="wnn-row is-webnn" title="25.8초"><span>WebNN</span><div class="wnn-plot"><i style="--v: 25.8"></i><span>26초</span></div></div>
+        </div>
+        <div class="wnn-group">
+          <div class="wnn-head"><span>Turbo · 8스텝 · CFG 1</span><b>2.9배 빠름</b></div>
+          <div class="wnn-row" title="11.2초"><span>표준 커널</span><div class="wnn-plot"><i style="--v: 11.2"></i><span>11초</span></div></div>
+          <div class="wnn-row is-webnn" title="3.8초"><span>WebNN</span><div class="wnn-plot"><i style="--v: 3.8"></i><span>4초</span></div></div>
+        </div>
+        <p class="adv-note">RTX 5070 Ti · 1024×1024 · Chrome 158에서 잰 값입니다(표준 커널은 '빠르게', WebNN은 fp16 가중치). 기기에 따라 다릅니다.</p>
+      </figure>
+      <p class="adv-note" id="webnnNote"></p>
+      <div class="kernel-row">
+        <label class="kernel-skip"><input type="checkbox" id="webnnSkip" />3일간 열지 않기</label>
+      </div>
+      <div class="kernel-actions">
+        <button type="button" id="btnWebnnClose" class="secondary">닫기</button>
+        <a id="lnkWebnnGuide" class="btn-link" href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a>
+        <button type="button" id="btnWebnnSwitch">WebNN으로 바꾸기</button>
+      </div>
+    </dialog>
+    <!-- 고급 옵션 (상단 줄의 톱니바퀴) — js/advanced.js -->
     <dialog id="advDialog" aria-labelledby="advTitle">
       <form method="dialog" class="adv-head">
         <h2 id="advTitle">고급 옵션</h2>
