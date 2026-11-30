@@ -1,13 +1,18 @@
 // 태그 자동완성 워커: danbooru_tags_kr.csv 파싱 + 한글 bigram 역인덱스 빌드 (main.js에서 1회 생성)
 // tag,0,pc,"설명…키워드:<카테고리>,alias…"  — desc는 따옴표 포함, 내부 콤마 있음
+// CSV 따옴표 풀기: 바깥 따옴표를 벗기고 "" → " (따옴표가 든 태그: "don't say ""lazy""" → don't say "lazy")
+function unquote(s) {
+  return s.length >= 2 && s.startsWith('"') && s.endsWith('"') ? s.slice(1, -1).replace(/""/g, '"') : s;
+}
 function parseLine(line) {
-  const m = line.match(/^([^,]*),([^,]*),([^,]*),([\s\S]*)$/);
+  // 태그가 올바른 따옴표 필드가 아니면 콤마까지를 그대로 쓴다
+  const m = line.match(/^("(?:[^"]|"")*"|[^,]*),([^,]*),([^,]*),([\s\S]*)$/);
   if (!m) return null;
-  let desc = m[4].trim();
-  if (desc.startsWith('"') && desc.endsWith('"')) desc = desc.slice(1, -1);
+  const tag = unquote(m[1]);
+  const desc = unquote(m[4].trim());
   const pc = parseInt(m[3], 10);
-  if (!m[1] || isNaN(pc)) return null;
-  return { tag: m[1], pc, desc };
+  if (!tag || isNaN(pc)) return null;
+  return { tag, pc, desc };
 }
 // 한글 alias 추출(표시용): "키워드:" 뒤 콤마 분리 중 <카테고리> 제외
 function extractAliases(desc) {

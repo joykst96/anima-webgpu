@@ -11,7 +11,7 @@ import { $, log } from "./dom.js";
 // 그 사이 AC_DB_VER를 올린 페이지가 옛 데이터를 새 버전 캐시에 넣으면 계속 남는다. (v4 = mengod-hf 데이터, 이전 이름 danbooru_ko.csv)
 const AC_CSV_URL = "out/danbooru_tags_kr.csv";
 const AC_DB_NAME = "anima-tagac";
-const AC_DB_VER = 4; // 스키마·CSV 변경 시 올려서 캐시 무효화 (v3: type2 제거, tagNorm 추가, 신규 CSV / v4: mengod-hf/danbooru-tags-kr로 교체)
+const AC_DB_VER = 5; // 스키마·CSV 변경 시 올려서 캐시 무효화 (v3: type2 제거, tagNorm 추가, 신규 CSV / v4: mengod-hf/danbooru-tags-kr로 교체 / v5: 워커가 CSV 따옴표를 풂, CSV는 그대로)
 const AC_STORE = "index";
 
 // ── Worker: CSV 파싱 + 인덱스 빌드 (메인 비차단) ──
