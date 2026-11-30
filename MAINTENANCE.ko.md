@@ -174,7 +174,7 @@ models:
       turbo: { steps: 6 }
 ```
 
-최상위 `defaults:`는 변형별 스텝·CFG·샘플러 기본값(사용자 설정 모델에도 적용), `selected:`는 처음 선택될 모델, `convert_url:`은 변환 페이지 주소(비우면 `convert/`)입니다. `tag_helper_url:`을 적으면 긍정 프롬프트 옆에 그 주소로 가는 '태그 도우미' 배지가 보이고(비우면 숨김), `sources_title:`은 하단 출처 링크 묶음의 제목입니다(기본 "파인튜닝 모델 출처").
+최상위 `defaults:`는 변형별 스텝·CFG·샘플러 기본값(사용자 설정 모델에도 적용), `selected:`는 처음 선택될 모델, `convert_url:`은 변환 페이지 주소(비우면 `convert/`)입니다. `tag_helper_url:`을 적으면 긍정 프롬프트 옆에 그 주소로 가는 '태그 도우미' 배지가 보이고(비우면 숨김), `sources_title:`은 하단 출처 링크 묶음의 제목입니다(기본 "파인튜닝 모델 출처"). `wakaaka_url:`은 프롬프트의 `${와일드카드}`를 받아 올 와카아카 서버 주소입니다(비우면 `{a|b}`만 쓸 수 있음). 브라우저가 직접 부르므로 그 서버가 `/api/w/{id}/bundle`, `/api/w/{id}/meta`, `/api/users/{username}/wildcards`에 CORS 헤더(`Access-Control-Allow-Origin`)를 붙여야 합니다.
 
 ## 배포
 
@@ -202,6 +202,7 @@ out/
 
 - `node tools/devserver.mjs --port 5173 --upstream <가중치 서버> --local-out out-local` — `web/`을 서빙하고 `/out/`은 가중치 서버로 프록시합니다(GET만, `--upstream` 대신 환경변수 `ANIMA_UPSTREAM`도 됨). `--local-out`에 같은 경로 파일이 있으면 그것을 줍니다(배포 전 그래프 검증용, HTTP Range 지원). `--config <파일>`을 주면 `/js/config.js` 요청에 그 파일을 줍니다(자기 배포 구성으로 띄울 때). 레포 루트에 `tokenizers/`가 있으면 토크나이저도 로컬 것을 줍니다.
 - `tools/harness.mjs` — 골든 하네스. 9개 생성 케이스 + 자동완성 8개 질의의 픽셀 SHA-256을 `tools/golden.json`과 비교합니다. 수치가 바뀌는 변경은 기준 이미지 대비 PSNR로 봅니다. 기준은 환경마다 달라 레포에 없습니다: 페이지 콘솔에서 하네스를 불러(`const h = await import("/__tools/harness.mjs")`) `h.full()`을 돌리고, 끝나면 `await h.saveGolden()`이 개발 서버를 통해 `tools/golden.json`을 씁니다. 이후로는 `await h.compareToGolden()`으로 비교합니다.
+- `node tools/build-wakaaka-core.mjs --wakaaka <와카아카 저장소> --node <comfyui-wakaaka 저장소>` — 프롬프트 와일드카드 엔진(`web/js/vendor/`)을 다시 만듭니다. 와카아카의 전개 규칙이 바뀌었을 때만 돌립니다. 공통 테스트 세트와 하나라도 다르면 쓰지 않습니다. 페이지 쪽 규칙은 `web/js/wildcard.js`(노드의 `text.py`와 같음)에 있습니다. 문법도 주석도 없는 프롬프트는 엔진을 거치지 않습니다(거치면 끝 쉼표 등이 정리되어 같은 시드의 그림이 달라짐).
 - `tools/ui-snapshot.mjs` — 화면 스냅샷. 스타일·마크업을 정리한 전후로 화면이 같은지 봅니다: 요소마다 계산 스타일 전부와 위치를 저장해 두고(`u.save("before")`), 고친 뒤 `u.diff("before")`로 바뀐 요소와 속성을 받습니다. `u.fixtures()`가 평소 비어 있는 요소(큐·썸네일·자동완성·대화상자)를 채워 그 규칙들도 비교에 들어가게 합니다. 화면 폭마다(넓은 화면, 900px 이하) 따로 잽니다. `css/app.css`는 변환 페이지도 쓰므로 그쪽도 함께 봅니다.
 - `tools/convert-tags-kr.py` — 한글 Danbooru 태그 CSV([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))를 자동완성 형식(`out/danbooru_tags_kr.csv`)으로 바꿉니다. 표준 라이브러리만 씁니다: `uv run tools/convert-tags-kr.py <원본.csv> <출력.csv>`.
 - `tools/profile.mjs` — 세션 프로파일링으로 커널별 GPU 시간.

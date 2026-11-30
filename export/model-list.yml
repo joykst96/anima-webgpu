@@ -50,6 +50,7 @@ selected: anima_turbo
 # 선택 항목 (없으면 기본값):
 # convert_url: https://convert.example.com/    # 변환 페이지 주소 (기본: 같은 도메인의 convert/)
 # tag_helper_url: https://tags.example.com/     # 긍정 프롬프트 옆 '태그 도우미' 배지 링크 (기본: 배지 숨김)
+# wakaaka_url: https://wakaaka.example.com      # 프롬프트 ${와일드카드}를 받아 올 와카아카 서버 (기본: ${} 참조를 쓰지 않음)
 # sources_title: "파인튜닝 모델 출처"            # 하단 출처 링크 묶음의 제목
 
 models:

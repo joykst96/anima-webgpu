@@ -11,6 +11,7 @@ import { initPresets } from "./presets.js";
 import { initLoraUI } from "./lora-ui.js";
 import { initSnaprefUI } from "./snapref-ui.js";
 import { initAutocomplete } from "./autocomplete.js";
+import { initWildcardUI } from "./wildcard-ui.js";
 import { renderSiteDefaults } from "./site.js";
 import { initAdvanced } from "./advanced.js";
 import { loadWithKernelCheck } from "./kernel-warn.js";
@@ -80,6 +81,7 @@ initLoraUI();
 initSnaprefUI();
 initModelUI();
 initAutocomplete();
+initWildcardUI();
 initAdvanced();
 initPageUI(); // 화면 틀 — 위 초기화가 채운 값(모델 목록·기본값)을 읽으므로 맨 뒤
 

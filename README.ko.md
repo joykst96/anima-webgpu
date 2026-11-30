@@ -40,6 +40,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 - 가중치 문법은 ComfyUI 규칙 그대로: `(태그:1.2)`(숫자는 바깥 괄호 가중치를 덮어씀), `(태그)` = 바깥 ×1.1, `\(` `\)`는 리터럴 괄호. 토큰화도 ComfyUI처럼 가중치 구간마다 따로 합니다.
 - **NegPip**: CFG 1(Turbo)에서는 부정 프롬프트가 원래 무시됩니다. 체크하면 부정 프롬프트를 음수 가중치로 긍정 프롬프트에 합쳐, 그 개념을 빼냅니다.
 - 태그 자동완성: Danbooru 태그 + 한글 별칭(약 15만 개, [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))을 브라우저 안에서 검색합니다(Web Worker, IndexedDB 캐시). 영어 접두어(`long_h`, `school u`)나 한글(`긴 머리`, `교복`)로 찾을 수 있습니다.
+- **와일드카드**: `{smile|grin}`, `{3*red|blue}`(3:1), [와카아카](https://github.com/joykst96/wakaaka)의 와일드카드 `${이름}`을 긍정·부정 프롬프트에 쓸 수 있습니다. 장마다 그 시드로 펼치므로 같은 시드면 같은 프롬프트이고, 텍스트·시드·와일드카드 버전이 같으면 ComfyUI 노드 [Wakaaka Text](https://github.com/joykst96/comfyui-wakaaka)와 글자까지 같습니다. `#`로 시작하는 줄은 주석이고, 글자로 쓰려면 `\{` `\}` `\$`로 적습니다. 펼친 프롬프트는 그림 아래에서 볼 수 있습니다. 펼치기는 브라우저 안에서 하고, 와카아카에는 유저 아이디와 와일드카드 ID만 보냅니다.
 
 **참조 이미지 (SnapRef)**
 - 그림 한 장을 올리면(파일 선택, 끌어다 놓기, 클립보드 붙여넣기) 그 그림의 캐릭터와 그림체를 따라 그립니다([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). '캐릭터 + 그림체' 또는 '캐릭터만'을 고르고, 장면은 프롬프트로 정합니다.
@@ -80,6 +81,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 - **Qwen3-0.6B-Base**: Apache 2.0.
 - **SnapRef**([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): 코드는 Apache 2.0, 어댑터 가중치는 Anima 파생물로 비상업 라이선스입니다. `export/snapref/`의 변환 코드는 원본 노드의 계산을 따라 새로 쓴 것입니다.
 - **태그 자동완성 데이터**([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)): 한글 번역·분류·키워드는 데이터셋 [LICENSE](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr/blob/main/LICENSE)에 따라 CC BY-SA 4.0입니다(데이터셋 카드에는 MIT로 표시). 안에 든 제3자 자료는 각자의 조건을 따릅니다. 페이지는 수정본을 씁니다: `tools/convert-tags-kr.py`가 키워드 표지(`<키워드>` → `키워드:`)만 바꾸고 끝의 마침표를 뗍니다. CSV는 이 레포에 들어 있지 않습니다.
+- **와일드카드 엔진**(`web/js/vendor/`): [wakaaka](https://github.com/joykst96/wakaaka)와 [comfyui-wakaaka](https://github.com/joykst96/comfyui-wakaaka), zod를 묶은 것입니다. 모두 MIT(`web/js/vendor/LICENSE.txt`).
 
 이 레포에는 모델 가중치가 **들어 있지 않습니다.** 공식 배포본에서 직접 변환하고, 결과물을 배포할 때 라이선스 의무를 지키세요.
 

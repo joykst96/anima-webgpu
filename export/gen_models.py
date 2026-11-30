@@ -14,10 +14,11 @@
 config.js 모드 (대상이 .js) — 배포별 차이는 이 파일 하나로 모인다:
   PATH_DEFAULTS:START..END     — PATHS 객체
   MODELS:START..END            — MODELS 맵 항목 (custom은 마커 밖이라 보존)
-  SITE_DEFAULTS:START..END     — SELECTED_MODEL, PROMPT_DEFAULTS, MODEL_SOURCES(+_TITLE), CONVERT_URL, TAG_HELPER_URL
+  SITE_DEFAULTS:START..END     — SELECTED_MODEL, PROMPT_DEFAULTS, MODEL_SOURCES(+_TITLE), CONVERT_URL, TAG_HELPER_URL, WAKAAKA_URL
                                  (드롭다운·프롬프트 기본값·출처 링크·변환 페이지 링크·태그 도우미 링크는 페이지가 이 데이터로 그린다.
                                   convert_url이 없으면 "" → 페이지 기본값 convert/,
                                   tag_helper_url이 없으면 "" → 태그 도우미 배지 숨김,
+                                  wakaaka_url이 없으면 "" → 프롬프트의 ${와일드카드} 참조를 쓰지 않음({a|b}만),
                                   sources_title이 없으면 "파인튜닝 모델 출처")
 
 레거시 html 모드 (대상이 .html, 모듈 분리 이전의 단일 index.html) 교체 대상:
@@ -172,6 +173,7 @@ def render_site_js(cfg, selected):
     lines.append(f"const MODEL_SOURCES_TITLE = {js_str(cfg.get('sources_title') or '파인튜닝 모델 출처')};")
     lines.append(f"const CONVERT_URL = {js_str(cfg.get('convert_url') or '')};")
     lines.append(f"const TAG_HELPER_URL = {js_str(cfg.get('tag_helper_url') or '')};")
+    lines.append(f"const WAKAAKA_URL = {js_str((cfg.get('wakaaka_url') or '').rstrip('/'))};")
     # 변형별 생성 기본값 — 사용자 설정 모델(변환 결과 묶음)도 같은 값을 쓴다 (js/custom-ui.js)
     lines.append("const VARIANT_DEFAULTS = {")
     for v, d in cfg.get("defaults", {}).items():

@@ -238,6 +238,29 @@
               </div>
             </details>
 
+            <!-- 와일드카드(와카아카): 프롬프트의 ${이름}·{a|b} (wildcard.js, wildcard-ui.js) -->
+            <details class="nx-fold" id="nxWildcard">
+              <summary><span>와일드카드</span><span class="nx-sum" id="nxWildcardSum"></span></summary>
+              <div class="nx-fold-body">
+                <div id="wcUserRow" class="wc-user" hidden>
+                  <label for="wcUser"><a id="wcLink" class="link" target="_blank" rel="noopener">와카아카</a> 유저 아이디</label>
+                  <input id="wcUser" type="text" maxlength="32" spellcheck="false" autocapitalize="off" autocomplete="off" />
+                  <div id="wcUserStat" class="text-xs text-muted" aria-live="polite"></div>
+                </div>
+                <ul class="wc-help text-xs text-muted">
+                  <li id="wcRefHelp" hidden>
+                    <code>${</code>를 치면 이 유저의 와일드카드가 뜹니다. 남의 것은 <code>${</code> 뒤에 ID나 주소를 붙여 넣습니다
+                  </li>
+                  <li><code>{smile|grin}</code>은 하나를 고릅니다. <code>{3*red|blue}</code>는 3:1입니다</li>
+                  <li>시드마다 다르게 펼치고, 같은 시드면 같습니다. <code>#</code>로 시작하는 줄은 주석입니다</li>
+                  <li>글자 그대로 쓰려면 <code>\{</code> <code>\}</code> <code>\$</code>로 적습니다</li>
+                </ul>
+                <div id="wcPrivacy" class="text-xs text-muted" hidden>
+                  펼치기는 이 브라우저에서 합니다. 와카아카에는 유저 아이디와 와일드카드 ID만 보냅니다.
+                </div>
+              </div>
+            </details>
+
             <details class="nx-fold" id="nxLora">
               <summary><span>LoRA</span><span class="nx-sum" id="nxLoraSum">없음</span></summary>
               <div class="nx-fold-body">
@@ -347,6 +370,15 @@
           <span id="nxGenText" aria-live="polite"></span>
           <span id="genStat"></span>
         </div>
+        <!-- 와일드카드를 쓴 그림에서만 보인다 (wildcard-ui.js) -->
+        <details id="wcResult" hidden>
+          <summary>펼친 프롬프트</summary>
+          <div class="wc-result-body">
+            <div id="wcResultPos"></div>
+            <div id="wcResultNegWrap"><span class="text-muted">부정:</span> <span id="wcResultNeg"></span></div>
+            <button id="btnWcCopy" class="btn-mini secondary" type="button">긍정 복사</button>
+          </div>
+        </details>
         <div id="gallery"></div>
       </section>
     </main>

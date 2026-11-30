@@ -934,6 +934,22 @@ a.link:hover {
   margin-top: var(--layout-gap);
 }
 
+/* 와일드카드 */
+.wc-user label {
+  margin-top: 0;
+}
+#wcUserStat {
+  min-height: var(--space-4);
+  margin-top: var(--space-1);
+}
+.wc-help {
+  margin: var(--space-1_5) 0;
+  padding-left: var(--space-4);
+}
+.wc-help code {
+  color: var(--color-fg);
+}
+
 /* LoRA */
 .lora-note {
   margin: 0 0 var(--space-1_5);
@@ -1632,6 +1648,30 @@ label.nx-inline {
 }
 .nx-busy #nxGenText {
   color: var(--color-fg);
+}
+
+/* 와일드카드를 펼친 프롬프트 (그림 정보 아래) */
+#wcResult {
+  flex: 0 0 auto;
+  font-size: var(--font-size-sm);
+}
+#wcResult > summary {
+  color: var(--color-fg-muted);
+  cursor: pointer;
+}
+.wc-result-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gap-sm);
+  max-height: 12rem;
+  overflow-y: auto;
+  padding-top: var(--space-1_5);
+}
+#wcResultPos,
+#wcResultNegWrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* 첫 그림 전 안내 — 한 번 생성하면 사라진다 */

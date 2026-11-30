@@ -11,6 +11,8 @@ import { previewLatent } from "./preview.js";
 import { lora, loraGraphScale } from "./lora.js";
 import { ditSessions, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, sess } from "./loader.js";
 import { encodePrompt, mergeNegPip } from "./prompt.js";
+import { getUser, hasSyntax, prepareWildcards } from "./wildcard.js";
+import { showExpanded } from "./wildcard-ui.js";
 import { decodeLatent } from "./vae.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { decodePixelHead } from "./pixel-head.js";
@@ -24,7 +26,8 @@ let jobSeq = 0;
 
 // '생성' = 현재 설정을 스냅샷해 큐에 추가. 비어있으면 러너가 즉시 시작.
 // 성공하면 true, 검증 실패로 큐에 넣지 못하면 false (배치 루프가 조기중단에 사용).
-function enqueueGenerate() {
+// expandFor: 와일드카드를 쓸 때만 — 이 장의 시드로 [긍정, 부정]을 전개하는 함수 (wildcard.js prepareWildcards)
+function enqueueGenerate(expandFor = null) {
   const pxW = +$("width").value,
     pxH = +$("height").value;
   if (pxW % 16 || pxH % 16) {
@@ -68,6 +71,19 @@ function enqueueGenerate() {
     }
   }
 
+  let prompt = $("prompt").value,
+    negative = $("negative").value,
+    expanded = null;
+  if (expandFor) {
+    try {
+      [prompt, negative] = expandFor(seed);
+    } catch (e) {
+      log(e.message, "err");
+      return false;
+    }
+    expanded = { prompt, negative };
+  }
+
   const job = {
     id: ++jobSeq,
     pxW,
@@ -77,8 +93,9 @@ function enqueueGenerate() {
     cfg: +$("cfg").value,
     sampler: $("sampler").value,
     scheduler: $("scheduler").value,
-    prompt: $("prompt").value,
-    negative: $("negative").value,
+    prompt,
+    negative,
+    expanded, // 와일드카드를 펼친 프롬프트(화면 표시용). 쓰지 않은 장은 null
     negpip: $("negpipChk").checked,
     negpipW: +$("negpipW").value,
     modelKey: $("modelSel").value,
@@ -228,6 +245,8 @@ async function runJob(job) {
     const useCfg = cfg > 1.0;
 
     log(`생성 시작 — seed ${seed} · ${pxW}x${pxH}`, "dim");
+    if (job.expanded) log(`와일드카드 — ${job.expanded.prompt}`, "dim");
+    showExpanded(job.expanded);
     const negpipOK = !!(
       sess.dit.inputNames && sess.dit.inputNames.includes("negpip_mask")
     );
@@ -569,29 +588,48 @@ async function runJob(job) {
       try {
         const blob = await canvasToBlob(cv);
         const name = await saveBlobToFolder(blob);
-        pushToGalleryFromBlob(blob, pxW, pxH, `${metaTxt} · ${name}`, name);
+        pushToGalleryFromBlob(blob, pxW, pxH, `${metaTxt} · ${name}`, name, job.expanded);
         log(`저장됨 — ${name}`, "ok");
       } catch (e) {
         // 쓰기 실패(권한 회수/용량 등): 세션 메모리로 폴백해 결과 유실 방지
         log(`폴더 저장 실패 — 세션 보관으로 폴백: ${e.message}`, "err");
-        pushToGallery(cv, metaTxt);
+        pushToGallery(cv, metaTxt, job.expanded);
       }
       // 폴더 모드에선 수동 저장 버튼은 계속 비활성(자동저장 안내 유지)
     } else {
       $("btnSave").disabled = false;
-      pushToGallery(cv, metaTxt); // 스택에 썸네일 추가 (최신이 앞)
+      pushToGallery(cv, metaTxt, job.expanded); // 스택에 썸네일 추가 (최신이 앞)
     }
   }
 }
 // 생성 버튼 = 배치. 클릭 시점(사용자 의도 지점)에서 장수를 읽어 enqueueGenerate를
 // 그만큼 반복 호출한다. enqueueGenerate는 '1장 확정' 단일 책임만 지므로, 시드(-1
-// 랜덤)·향후 와일드카드 등 '생성마다 달라지는' 로직이 매 호출마다 독립 적용된다.
-const runBatch = () => {
+// 랜덤)·와일드카드 전개 등 '생성마다 달라지는' 로직이 매 호출마다 독립 적용된다.
+// 와일드카드 묶음은 누를 때 한 번만 받는다. 문법이 없으면 기다리지 않고 바로 큐에 넣는다.
+let preparing = false;
+const runBatch = async () => {
   const raw = parseInt($("batch").value, 10);
   const n = Math.min(100, Math.max(1, isNaN(raw) ? 1 : raw));
+  const texts = [$("prompt").value, $("negative").value];
+  let expandFor = null;
+  if (texts.some(hasSyntax)) {
+    if (preparing) return; // 받는 중에 또 누름
+    preparing = true;
+    const notes = new Set();
+    try {
+      expandFor = await prepareWildcards(texts, getUser(), notes);
+    } catch (e) {
+      log(e.message, "err");
+      return;
+    } finally {
+      preparing = false;
+      for (const m of notes) log(m, "dim");
+    }
+    if ($("btnGen").disabled) return log("받는 사이에 모델이 바뀌어 생성하지 않음 — 다시 눌러 주세요", "err");
+  }
   // 검증 실패(해상도/SPEED)면 첫 호출에서 false → 즉시 중단(로그 N번 반복 방지)
   for (let i = 0; i < n; i++) {
-    if (!enqueueGenerate()) break;
+    if (!enqueueGenerate(expandFor)) break;
   }
 };
 

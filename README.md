@@ -40,6 +40,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 - Weighting follows ComfyUI's rules exactly: `(tag:1.2)` (an explicit number overrides the enclosing weight), `(tag)` = enclosing ×1.1, `\(` `\)` are literal parentheses. Tokenization also follows ComfyUI, one weighted span at a time.
 - **NegPip**: at CFG 1 (Turbo) the negative prompt is normally ignored. With NegPip checked, the negative prompt is merged into the positive one with negative weights, which subtracts the concept.
 - Tag autocomplete: Danbooru tags plus Korean aliases (about 150k tags, from [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)), searched entirely in the browser (Web Worker, IndexedDB cache). Search by English prefix (`long_h`, `school u`) or by Korean (`긴 머리`, `교복`).
+- **Wildcards**: `{smile|grin}`, `{3*red|blue}` (3:1) and `${name}` wildcards from [wakaaka](https://github.com/joykst96/wakaaka) work in both prompts. Each image expands them with its own seed, so the same seed gives the same prompt; with the same text, seed and wildcard versions the result matches the [Wakaaka Text](https://github.com/joykst96/comfyui-wakaaka) ComfyUI node character for character. Lines starting with `#` are comments; write `\{` `\}` `\$` for the literal characters. The expanded prompt is shown under the image. Expansion happens in the browser; only the user id and wildcard ids are sent to wakaaka.
 
 **Reference image (SnapRef)**
 - Upload one picture (file picker, drag and drop, or paste from the clipboard) and the page draws its character and art style ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). Pick "character + style" or "character only"; the scene comes from the prompt.
@@ -80,6 +81,7 @@ This repo contains code only, no model weights. To convert and host the models y
 - **Qwen3-0.6B-Base**: Apache 2.0.
 - **SnapRef** ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): the code is Apache 2.0; the adapter weights are an Anima derivative under a non-commercial licence. The conversion code in `export/snapref/` is a rewrite that follows the computation of the original node.
 - **Tag autocomplete data** ([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)): the Korean translations, classifications and keywords are CC BY-SA 4.0 per the dataset's [LICENSE](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr/blob/main/LICENSE) (the dataset card lists MIT); third-party material inside keeps its own terms. The page serves a modified copy: `tools/convert-tags-kr.py` only rewrites the keyword marker (`<키워드>` → `키워드:`) and drops the trailing period. The CSV is not in this repo.
+- **Wildcard engine** (`web/js/vendor/`): bundled from [wakaaka](https://github.com/joykst96/wakaaka), [comfyui-wakaaka](https://github.com/joykst96/comfyui-wakaaka) and zod, all MIT (`web/js/vendor/LICENSE.txt`).
 
 This repo **does not include** model weights. Convert them yourself from the official releases and keep the license obligations when you distribute the results.
 

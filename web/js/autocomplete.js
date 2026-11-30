@@ -1,5 +1,7 @@
 // 태그 자동완성 (Danbooru + 한글 alias, 전부 로컬)
 import { $, log } from "./dom.js";
+import { LIST_MESSAGES, extractId, fetchMeta, getUser, searchList, userList } from "./wildcard.js";
+import { escapeText, isComment, openRefBefore, tokenize } from "./vendor/wakaaka-text.js";
 
 // ═════════ 태그 자동완성 (Danbooru + 한글 alias, 전부 로컬) ═════════
 // 데이터: out/danbooru_tags_kr.csv (15.3만 행, mengod-hf/danbooru-tags-kr를 tools/convert-tags-kr.py로 변환). 프롬프트는 서버로 안 나감 — 검색은
@@ -195,6 +197,22 @@ function acCurrentToken(text, caret) {
   let start = text.lastIndexOf(",", caret - 1) + 1;
   let end = text.indexOf(",", caret);
   if (end < 0) end = text.length;
+  // 와일드카드 문법도 경계다: {a|b}의 { | }와 보기 가중치, ${참조}. 문법이 없으면 콤마만 본다.
+  let inChoice = false,
+    blocked = false; // 커서가 참조나 보기 가중치 안
+  if (/[{}]/.test(text)) {
+    let depth = 0;
+    const masked = text.replace(/^#.*$/gm, (m) => " ".repeat(m.length)); // 주석 줄은 문법으로 읽지 않는다
+    for (const t of tokenize(masked)) {
+      if (t.type === "foreign" || t.type === "escape" || t.type === "comment") continue;
+      if (t.to <= caret) {
+        start = Math.max(start, t.to);
+        if (t.type === "brace") depth = text[t.from] === "{" ? depth + 1 : Math.max(0, depth - 1);
+      } else if (t.from >= caret) end = Math.min(end, t.from);
+      else blocked = true;
+    }
+    inChoice = depth > 0;
+  }
   let seg = text.slice(start, end);
   // 가중치/괄호 문법 제거하여 검색어만: 앞쪽 '(' 들, 뒤쪽 ':1.2)' 들
   // 토큰 내부에서 실제 단어 부분의 오프셋을 추적.
@@ -220,7 +238,8 @@ function acCurrentToken(text, caret) {
     tokenEnd: end,
     wordStart,
     wordEnd,
-    query: inner,
+    query: blocked ? "" : inner,
+    inChoice,
   };
 }
 
@@ -232,8 +251,10 @@ function makeAutocomplete(taId, popId) {
   let active = -1; // 키보드 선택 인덱스
   let token = null; // 현재 토큰 위치
   let debounce = 0;
+  let seq = 0; // 와일드카드 목록은 받아 오느라 늦을 수 있다 — 그 사이 닫혔거나 더 쳤으면 버린다
 
   function close() {
+    seq++;
     pop.innerHTML = "";
     items = [];
     active = -1;
@@ -247,6 +268,14 @@ function makeAutocomplete(taId, popId) {
     const q = token ? token.query : "";
     const html = items
       .map((r, i) => {
+        if (r.ref)
+          return (
+            `<div class="ac-item${i === active ? " active" : ""}" data-i="${i}">` +
+            `<div class="ac-row1"><span class="ac-tag">${acHighlight(r.name, r.byId ? "" : q.trim())}</span></div>` +
+            `<div class="ac-row2"><span class="ac-badge ac-badge-cat">와일드카드</span>` +
+            `<span class="ac-alias">${acEscape(r.byId ? r.owner : r.description)}</span></div>` +
+            `</div>`
+          );
         const aliasHtml = r.alias
           ? `<span class="ac-alias">${acHighlight(r.alias, q)}</span>`
           : "";
@@ -286,13 +315,21 @@ function makeAutocomplete(taId, popId) {
   function choose(i) {
     const r = items[i];
     if (!r || !token) return close();
+    if (r.ref) {
+      const head = ta.value.slice(0, token.from) + (r.byId ? `\${w:${r.id}}` : `\${${r.name}}`);
+      ta.value = head + ta.value.slice(token.to).replace(/^[^{}$|\,\n]*\}/, ""); // 닫는 괄호를 먼저 쳐 두었거나 있던 참조를 고치는 경우
+      ta.setSelectionRange(head.length, head.length);
+      ta.focus();
+      return close();
+    }
     const before = ta.value.slice(0, token.wordStart);
     const after = ta.value.slice(token.wordEnd);
-    // 삽입 태그: 언더스코어→공백 (Anima/IllustriousXL 표기 규약)
-    const tagOut = r.tag.replace(/_/g, " ");
+    // 삽입 태그: 언더스코어→공백 (Anima/IllustriousXL 표기 규약). 와일드카드 문법으로 읽힐 글자는 이스케이프
+    const atLineStart = token.wordStart === 0 || ta.value[token.wordStart - 1] === "\n";
+    const tagOut = escapeText(r.tag.replace(/_/g, " "), token.inChoice, atLineStart);
     // 삽입 태그 뒤에 ", " 자동(이미 콤마가 뒤따르면 중복 안 함)
     const trimmedAfter = after.replace(/^\s*/, "");
-    const needsComma = !trimmedAfter.startsWith(",");
+    const needsComma = !token.inChoice && !trimmedAfter.startsWith(","); // {a|b} 안에서는 붙이지 않는다
     const insert = tagOut + (needsComma ? ", " : "");
     const newCaret = before.length + insert.length;
     ta.value = before + insert + after;
@@ -300,12 +337,38 @@ function makeAutocomplete(taId, popId) {
     ta.focus();
     close();
   }
+  // ${ 뒤: 유저의 와일드카드 목록. 붙여 넣은 ID나 주소면 그 와일드카드를 찾아 맨 위에 보인다
+  async function updateRef(ref) {
+    close();
+    const my = seq,
+      value = ta.value,
+      at = { from: ref.from, to: ta.selectionStart, query: ref.query };
+    const id = extractId(ref.query);
+    const [list, meta] = await Promise.all([userList(getUser()), id ? fetchMeta(id).catch(() => null) : null]);
+    if (my !== seq || ta.value !== value || ta.selectionStart !== at.to || document.activeElement !== ta) return;
+    const found = searchList(list.items, ref.query).map((w) => ({ ...w, ref: true }));
+    if (meta) found.unshift({ ...meta, ref: true, byId: true });
+    if (!found.length) {
+      const msg = id ? "그 ID의 와일드카드를 찾지 못했습니다" : (LIST_MESSAGES[list.state] ?? "맞는 와일드카드가 없습니다");
+      pop.innerHTML = `<div class="ac-status">${acEscape(msg)}</div>`;
+      return;
+    }
+    token = at;
+    items = found;
+    active = 0;
+    render();
+  }
   function update() {
+    const caret = ta.selectionStart;
+    const lineStart = ta.value.lastIndexOf("\n", caret - 1) + 1;
+    if (isComment(ta.value.slice(lineStart))) return close(); // 주석 줄
+    const ref = openRefBefore(ta.value.slice(lineStart, caret));
+    if (ref) return void updateRef({ from: lineStart + ref.from, query: ref.query });
     if (!ac.ready) {
+      close();
       acEnsureLoaded();
       return;
     }
-    const caret = ta.selectionStart;
     token = acCurrentToken(ta.value, caret);
     const q = token.query;
     if (!q || q.length < 1) {

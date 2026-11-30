@@ -192,7 +192,7 @@ function initStrip() {
 // ── 8. 접는 묶음의 펼침 상태 기억 ──
 function initFolds() {
   const KEY = "anima.ui.folds";
-  const ids = ["nxSampling", "nxLora"]; // 로그는 기억하지 않는다 (오류 때 알아서 펼쳐진다)
+  const ids = ["nxSampling", "nxWildcard", "nxLora"]; // 로그는 기억하지 않는다 (오류 때 알아서 펼쳐진다)
   let saved = {};
   try {
     saved = JSON.parse(localStorage.getItem(KEY) || "{}");
