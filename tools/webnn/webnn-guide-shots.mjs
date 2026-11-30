@@ -73,7 +73,8 @@ try {
     }
   } else {
     await evalJs(`new Promise((r) => { const w = () => (document.getElementById("btnAdvanced") ? r(1) : setTimeout(w, 200)); w(); })`);
-    await sleep(1500);
+    await sleep(3000);
+    await evalJs('document.getElementById("webnnDialog")?.close()'); // 방문 권유 모달(webnn-suggest.js)이 떠 있으면 닫는다
     console.log(JSON.stringify({ webnn: await evalJs('"ml" in navigator') }));
     await evalJs(`(() => { document.getElementById("btnAdvanced").click(); const r = document.querySelector('#advDialog input[name="precision"][value="webnn"]'); r.click(); })()`);
     await sleep(800);
