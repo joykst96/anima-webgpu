@@ -941,6 +941,10 @@ button.lora-del:hover {
   border-radius: var(--radius-md);
   background: var(--color-bg-sunken);
 }
+/* 눌러서 포커스하면 붙여넣기를 받는다 — 마우스로 눌렀을 때도(:focus-visible이 아니어도) 테두리로 알린다 */
+.snapref-row:focus {
+  border-color: var(--input-border-focus);
+}
 .snapref-thumb {
   grid-row: 1 / span 2;
   width: var(--thumb-size);
@@ -1601,7 +1605,8 @@ label.nx-inline {
 }
 
 /* 파일을 끌고 들어오면 놓을 곳을 알려 준다 */
-.nx-drop #nxLora {
+.nx-drop #nxLora,
+.nx-drop-ref #nxSnapref {
   outline: var(--border-width-thick) dashed var(--color-accent);
   outline-offset: var(--space-0_5);
   border-radius: var(--radius-md);

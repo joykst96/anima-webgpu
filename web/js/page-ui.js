@@ -1,5 +1,5 @@
 // 화면 틀의 동작: 모델 고르기(계열 + 베이스/Turbo), 접힌 묶음의 요약, 시드 버튼, 로그·진행·남은 시간 표시,
-// 받은 모델 자동 로드, 기기 정보, 자동완성 목록 자리, LoRA 끌어다 놓기, 단축키.
+// 받은 모델 자동 로드, 기기 정보, 자동완성 목록 자리, LoRA·참조 이미지 끌어다 놓기, 단축키.
 // 생성·로드·LoRA·갤러리 자체는 다른 모듈이 하고, 여기서는 화면 요소의 값·이벤트만 읽고 쓴다
 // (loader.js·queue.js와는 anima:load-progress / anima:gen-step 이벤트로 이어진다).
 // main.js가 다른 초기화를 모두 끝낸 뒤 initPageUI()를 부른다 — 모델 목록·기본값이 채워진 뒤여야 한다.
@@ -7,6 +7,7 @@ import { $, log } from "./dom.js";
 import { MODELS } from "./config.js";
 import { ditSessions, isDitCached } from "./loader.js";
 import { settings } from "./settings.js";
+import { isRefImage, pickSnaprefFile } from "./snapref-ui.js";
 
 const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
 
@@ -358,21 +359,26 @@ function initAcPopup() {
   addEventListener("resize", all);
 }
 
-// ── 14. LoRA 파일을 왼쪽 열에 끌어다 놓기 (.safetensors 여러 개 가능) ──
-function initLoraDrop() {
+// ── 14. 파일을 왼쪽 열에 끌어다 놓기: 이미지는 참조 이미지로(첫 장), .safetensors는 LoRA로(여러 개 가능) ──
+function initFileDrop() {
   const side = document.querySelector(".nx-side");
   const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
-  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file"; // 파일 칸에 직접 놓으면 브라우저가 넣는다
+  const refOn = () => !$("nxSnapref").hidden; // 참조 이미지를 쓰는 배포에서만
+  // 끄는 동안에는 파일 이름을 볼 수 없고 종류(MIME)만 보인다
+  const draggingImage = (e) => refOn() && [...(e.dataTransfer?.items ?? [])].some((i) => i.kind === "file" && isRefImage(i));
+  // LoRA 파일 칸에 직접 놓으면 브라우저가 넣는다 (참조 이미지 칸은 여기서 종류를 가려 넣는다)
+  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file" && e.target.id !== "snaprefFile";
   let depth = 0;
   const leave = () => {
     depth = 0;
-    document.body.classList.remove("nx-drop");
+    document.body.classList.remove("nx-drop", "nx-drop-ref");
   };
   side.addEventListener("dragenter", (e) => {
     if (!hasFiles(e)) return;
     if (++depth === 1) {
-      document.body.classList.add("nx-drop");
-      $("nxLora").open = true;
+      const ref = draggingImage(e);
+      document.body.classList.add(ref ? "nx-drop-ref" : "nx-drop");
+      $(ref ? "nxSnapref" : "nxLora").open = true;
     }
   });
   side.addEventListener("dragleave", () => {
@@ -383,10 +389,17 @@ function initLoraDrop() {
   });
   side.addEventListener("drop", (e) => {
     leave();
-    if (!hasFiles(e) || onInput(e)) return;
+    if (!hasFiles(e)) return;
+    if (refOn() && pickSnaprefFile(e.dataTransfer.files)) {
+      e.preventDefault();
+      $("nxSnapref").open = true;
+      return;
+    }
+    if (onInput(e)) return;
     e.preventDefault();
     const files = [...e.dataTransfer.files].filter((f) => /\.safetensors$/i.test(f.name));
-    if (!files.length) return log("LoRA는 .safetensors 파일만 넣을 수 있습니다", "err");
+    if (!files.length)
+      return log(refOn() ? "LoRA(.safetensors)나 참조 이미지(PNG · JPEG · WebP)만 넣을 수 있습니다" : "LoRA는 .safetensors 파일만 넣을 수 있습니다", "err");
     for (const f of files) {
       const inputs = () => [...$("loraList").querySelectorAll('input[type="file"]')];
       let input = inputs().find((i) => !i.files.length);
@@ -406,7 +419,7 @@ function initLoraDrop() {
 export function initPageUI() {
   for (const init of [
     initModelPicker, initSummaries, initSeed, initLog, initBusy, initShortcut, initStrip, initFolds,
-    initLoadText, initEta, initAutoLoad, initSys, initAcPopup, initLoraDrop,
+    initLoadText, initEta, initAutoLoad, initSys, initAcPopup, initFileDrop,
   ]) {
     try {
       init();

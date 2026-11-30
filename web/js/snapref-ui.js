@@ -1,4 +1,4 @@
-// 참조 이미지(SnapRef) 묶음의 화면 동작: 파일 고르기 · 모드 · 지우기 · 모델에 반영
+// 참조 이미지(SnapRef) 묶음의 화면 동작: 파일 고르기(선택 · 끌어다 놓기 · 붙여넣기) · 모드 · 지우기 · 모델에 반영
 // 참조를 켜고 끄면 DiT 그래프가 달라진다(타깃용 ↔ 원래 그래프) — LoRA처럼 모델을 다시 올려야 적용된다.
 // 한가할 때는 바로 다시 올리고, 생성 중이면 "모델에 반영" 버튼을 남겨 둔다.
 // WebNN으로 올린 모델은 다시 올릴 것이 없다 — 참조를 쓰는 장을 시작할 때 세션을 맞춰 만든다(snapref.js webnnSessionForJob).
@@ -59,6 +59,24 @@ async function onFile(e) {
   await applyIfIdle();
 }
 
+// 끌어다 놓거나 붙여넣은 것 중 첫 이미지를 파일 칸에 넣는다 — 그다음은 직접 고른 것과 같다(change → onFile). 이미지가 없으면 false.
+const isRefImage = (f) => ["image/png", "image/jpeg", "image/webp"].includes(f.type);
+function pickSnaprefFile(files) {
+  const f = [...files].find(isRefImage);
+  if (!f) return false;
+  const dt = new DataTransfer();
+  dt.items.add(f);
+  $("snaprefFile").files = dt.files;
+  $("snaprefFile").dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+
+// 묶음 안 어디든(상자 · 파일 칸 · 선택) 포커스가 있으면 붙여넣기를 받는다. 프롬프트 칸의 붙여넣기는 여기로 오지 않는다.
+function onPaste(e) {
+  e.preventDefault();
+  if (!pickSnaprefFile(e.clipboardData?.files ?? [])) log("참조 이미지: 클립보드에 PNG · JPEG · WebP 이미지가 없습니다", "err");
+}
+
 async function onClear() {
   await setSnaprefImage(null);
   snap.enabled = false;
@@ -75,6 +93,7 @@ function initSnaprefUI() {
   if (!snaprefAvailable()) return; // 이 배포에는 SnapRef 파일이 없다 — 묶음을 숨긴 채로 둔다
   $("nxSnapref").hidden = false;
   $("snaprefFile").addEventListener("change", onFile);
+  $("nxSnapref").addEventListener("paste", onPaste);
   $("snaprefMode").addEventListener("change", (e) => {
     snap.mode = e.target.value;
     refresh();
@@ -91,4 +110,4 @@ function initSnaprefUI() {
   refresh();
 }
 
-export { initSnaprefUI };
+export { initSnaprefUI, isRefImage, pickSnaprefFile };

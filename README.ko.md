@@ -42,7 +42,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 - 태그 자동완성: Danbooru 태그 + 한글 별칭(약 15만 개, [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))을 브라우저 안에서 검색합니다(Web Worker, IndexedDB 캐시). 영어 접두어(`long_h`, `school u`)나 한글(`긴 머리`, `교복`)로 찾을 수 있습니다.
 
 **참조 이미지 (SnapRef)**
-- 그림 한 장을 올리면 그 그림의 캐릭터와 그림체를 따라 그립니다([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). '캐릭터 + 그림체' 또는 '캐릭터만'을 고르고, 장면은 프롬프트로 정합니다.
+- 그림 한 장을 올리면(파일 선택, 끌어다 놓기, 클립보드 붙여넣기) 그 그림의 캐릭터와 그림체를 따라 그립니다([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). '캐릭터 + 그림체' 또는 '캐릭터만'을 고르고, 장면은 프롬프트로 정합니다.
 - 참조 이미지를 모델에 한 번 통과시켜 얻은 어텐션 정보를 생성 내내 다시 씁니다. 참조·해상도·모델을 바꾼 첫 장에서만 준비 시간이 들고(약 20~30초), 한 장은 약 1.5배 걸립니다(RTX 5070 Ti, Turbo 1024²: 11초 → 17초, WebNN 4초 → 6초).
 - 표준 커널('빠르게'·'표준')과 WebNN(fp16·int8)에서 동작하고, LoRA·CFG·Spectrum과 같이 쓸 수 있습니다. SPEED와는 같이 쓸 수 없습니다. 참조는 1장입니다.
 - 배포 구성에 SnapRef 파일이 있을 때만 화면에 나옵니다(`export/snapref/`). 어댑터 가중치는 비상업 라이선스입니다.

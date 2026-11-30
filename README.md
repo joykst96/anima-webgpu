@@ -42,7 +42,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 - Tag autocomplete: Danbooru tags plus Korean aliases (about 150k tags, from [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)), searched entirely in the browser (Web Worker, IndexedDB cache). Search by English prefix (`long_h`, `school u`) or by Korean (`긴 머리`, `교복`).
 
 **Reference image (SnapRef)**
-- Upload one picture and the page draws its character and art style ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). Pick "character + style" or "character only"; the scene comes from the prompt.
+- Upload one picture (file picker, drag and drop, or paste from the clipboard) and the page draws its character and art style ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). Pick "character + style" or "character only"; the scene comes from the prompt.
 - The reference goes through the model once and the attention data from that pass is reused for every step. Only the first image after changing the reference, the resolution or the model pays a preparation cost (about 20–30 s); an image takes about 1.5× as long (RTX 5070 Ti, Turbo 1024²: 11 s → 17 s, WebNN 4 s → 6 s).
 - Works on the standard kernel ("Fast" and "Standard") and on WebNN (fp16 and int8), together with LoRA, CFG and Spectrum. Not available with SPEED. One reference image.
 - Shown only when the deployment includes the SnapRef files (`export/snapref/`). The adapter weights are under a non-commercial licence.
