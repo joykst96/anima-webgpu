@@ -1683,6 +1683,53 @@ label.nx-inline {
   }
 }
 
+/* ───────── 넓은 화면: 고급 옵션을 두 열로 — 정밀도 | 속도 + 메모리, 모델 파일은 아래 한 줄 ───────── */
+@media (min-width: 901px) {
+  #advDialog {
+    width: min(var(--layout-max-width), calc(100vw - 2 * var(--layout-page-padding-x)));
+  }
+  /* display는 열렸을 때만 준다 (닫힌 dialog의 display: none을 덮지 않게) */
+  #advDialog[open] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto 1fr auto; /* 정밀도가 더 길면 남는 높이는 메모리가 가져간다 */
+    gap: var(--gap-lg);
+  }
+  #advDialog > *,
+  #advDialog > .adv-head {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  /* 상태 줄 옆에 [지금 적용] */
+  #advDialog > #advStatus:has(+ button:not([hidden])) {
+    grid-column: 1;
+    align-self: center;
+  }
+  #advDialog > #btnAdvApply {
+    grid-column: 2;
+    margin: 0;
+  }
+  #advDialog > #advPrecision {
+    grid-column: 1;
+    grid-row: 3 / span 2;
+  }
+  #advDialog > #advSpeed {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  #advDialog > #advMemory {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  #advDialog > #advStorage {
+    grid-row: 5;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)); /* fieldset에는 subgrid가 걸리지 않는다 */
+    column-gap: var(--gap-2xl);
+    align-items: start;
+  }
+}
+
 /* ───────── 중간 폭: 상단 줄을 줄인다 ───────── */
 @media (max-width: 1180px) {
   .nx-brand span {
