@@ -34,6 +34,7 @@ function saveSettings() {
   } catch {
     /* 저장 불가 — 이번 세션에서만 유지 */
   }
+  document.dispatchEvent(new CustomEvent("anima:settings")); // 설정을 보여 주는 화면이 따라오게 한다 (gpu-info.js)
 }
 
 // 정밀도 모드 표시 이름 (모달·로그·이미지 메타데이터 공용)

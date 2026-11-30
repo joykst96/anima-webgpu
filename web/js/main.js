@@ -2,7 +2,6 @@
 // transformers.js(tokenizer.js)를 ORT보다 먼저 평가 — 원본의 정적 import → ORT 동적 import 순서 유지
 import "./tokenizer.js";
 import { $ } from "./dom.js";
-import { HAS_JSPI } from "./ort.js";
 import { clearCache } from "./loader.js";
 import { applyModelSettings, initModelUI, onModelChange } from "./model-ui.js";
 import { initCustomUI } from "./custom-ui.js";
@@ -16,6 +15,7 @@ import { renderSiteDefaults } from "./site.js";
 import { initAdvanced } from "./advanced.js";
 import { loadWithKernelCheck } from "./kernel-warn.js";
 import { initPageUI } from "./page-ui.js";
+import { initGpuInfo } from "./gpu-info.js";
 import { suggestWebnn } from "./webnn-suggest.js";
 
 let gpuPreference = "high-performance"; // 고정 (GPU 선호도 UI 제거 — 대부분 환경서 무시됨)
@@ -52,19 +52,7 @@ initLightbox();
     return fail(
       "이 GPU/드라이버는 shader-f16을 지원하지 않아 모델 실행이 불가능합니다.",
     );
-  const bufGB = adapter.limits.maxBufferSize / 2 ** 30;
-  const warn =
-    bufGB < 2
-      ? ' · <span class="text-danger">maxBufferSize가 작아 DiT 로드가 실패할 수 있음</span>'
-      : "";
-  const engine = HAS_JSPI
-    ? '<span class="text-success">native EP (jspi)</span>'
-    : '<span class="text-warning">JSEP ⚠ — DP4A·FlashAttention 가속 불가 (Chrome/Edge 권장)</span>';
-  $("gpuInfo").innerHTML =
-    `WebGPU OK · shader-f16 <span class="text-success">지원</span>` +
-    ` · maxBufferSize ${bufGB.toFixed(1)}GB` +
-    ` · 엔진 ${engine}${warn}` +
-    `<br><span class="text-muted">권장: VRAM 8GB+ · 최초 로드 시 ~3.6GB 다운로드, 다른 모델은 ~2GB씩 추가 (이후 캐시)</span>`;
+  initGpuInfo(adapter).catch(console.error);
   suggestWebnn(adapter).catch(console.error); // 여기까지 왔으면 모델을 돌릴 수 있는 기기다. WebNN을 쓰지 않고 있으면 권한다
 })();
 

@@ -1,0 +1,72 @@
+// 기기 정보(#gpuInfo — 첫 안내와 상태 줄의 팝오버): 엔진 · 권장 VRAM · 다운로드 크기.
+// 표준 커널(WebGPU)과 WebNN은 엔진·가중치 크기·쓰는 GPU 메모리가 달라 나눠 적는다. 고른 모델이 올라와 있으면 실제로 올라간 쪽을,
+// 아니면 지금 설정으로 올릴 쪽을 보인다. WebNN이어도 텍스트 인코더·어댑터·픽셀 헤드는 WebGPU에서 돈다(shader-f16이 필요한 것은 같다).
+import { $ } from "./dom.js";
+import { MODELS } from "./config.js";
+import { ditSessions } from "./loader.js";
+import { HAS_JSPI, HAS_WEBNN } from "./ort.js";
+import { PRECISION_LABEL, settings } from "./settings.js";
+import { hasWebnnGraph } from "./webnn-support.js";
+
+// 처음 받는 크기(GB = 2^30, 2026-11-30 운영 파일): 공통 1.56(텍스트 인코더 1.12 + 어댑터 0.25 + VAE 0.10 + 픽셀 헤드 0.09)
+// + DiT 하나(표준 2.05 · WebNN fp16 3.65 · WebNN int8 2.06). 생성 중 GPU 메모리는 webnn-guide와 같은 값.
+const WEBNN_SIZE = {
+  fp16: { first: "5.2", more: "3.7", vram: "8" },
+  int8: { first: "3.6", more: "2.1", vram: "6.5" },
+};
+
+let bufGB = 0;
+
+const graphKnown = new Map(); // 모델 key → WebNN 그래프가 있는가
+async function webnnPlanned(key) {
+  if (settings.precision !== "webnn" || !HAS_WEBNN) return false;
+  if (key === "custom") return true; // 고른 파일에 달려 있다 — 올린 뒤에는 실제 값을 보인다
+  if (!graphKnown.has(key)) graphKnown.set(key, await hasWebnnGraph(key));
+  return graphKnown.get(key);
+}
+
+function standardHtml() {
+  const warn = bufGB < 2 ? ' · <span class="text-danger">maxBufferSize가 작아 DiT 로드가 실패할 수 있음</span>' : "";
+  const engine = HAS_JSPI
+    ? '<span class="text-success">native EP (jspi)</span>'
+    : '<span class="text-warning">JSEP ⚠ — DP4A·FlashAttention 가속 불가 (Chrome/Edge 권장)</span>';
+  return (
+    `WebGPU OK · shader-f16 <span class="text-success">지원</span> · maxBufferSize ${bufGB.toFixed(1)}GB · 엔진 ${engine}${warn}` +
+    `<br><span class="text-muted">권장: VRAM 8GB+ · 최초 로드 시 ~3.6GB 다운로드, 다른 모델은 ~2GB씩 추가 (이후 캐시)</span>`
+  );
+}
+
+function webnnHtml(weights, custom) {
+  const z = WEBNN_SIZE[weights] ?? WEBNN_SIZE.fp16;
+  const down = custom ? "" : ` · 최초 로드 시 ~${z.first}GB 다운로드, 다른 모델은 ~${z.more}GB씩 추가 (이후 캐시)`;
+  return (
+    `WebGPU OK · shader-f16 <span class="text-success">지원</span> · 엔진 <span class="text-success">WebNN (${weights} 가중치)</span> · 텍스트 인코더는 WebGPU` +
+    `<br><span class="text-muted">권장: VRAM 8GB 초과 (생성 중 약 ${z.vram}GB)${down}</span>`
+  );
+}
+
+let turn = 0;
+async function render() {
+  const mine = ++turn,
+    key = $("modelSel").value,
+    dit = ditSessions[key];
+  const webnn = dit ? dit.precision === "webnn" : await webnnPlanned(key);
+  if (mine !== turn) return; // 그래프를 확인하는 사이에 모델이나 설정이 또 바뀌었다
+  let html = webnn ? webnnHtml(dit?.weights ?? settings.webnnWeights, !MODELS[key]?.dit) : standardHtml();
+  const toWebnn = settings.precision === "webnn";
+  if (dit && (dit.requested !== settings.precision || (toWebnn && dit.requestedWeights !== settings.webnnWeights)))
+    html += `<br><span class="text-muted">지금 올라간 모델 기준입니다 — 다음 로드부터 ${PRECISION_LABEL[settings.precision]}${toWebnn ? " " + settings.webnnWeights : ""}</span>`;
+  else if (toWebnn && !webnn)
+    html += `<br><span class="text-warning">연산 정밀도가 WebNN이지만 ${HAS_WEBNN ? (dit ? "쓸 수 없어 표준으로 올라갔습니다 (이유는 로그)" : "이 모델에 WebNN 그래프가 없어 표준으로 로드됩니다") : "이 브라우저에 WebNN이 없어 표준으로 로드됩니다"}</span>`;
+  $("gpuInfo").innerHTML = html;
+}
+
+// adapter: main.js가 쓸 수 있다고 확인한 WebGPU 어댑터. 쓸 수 없는 기기에서는 부르지 않는다(오류 문구가 남는다).
+function initGpuInfo(adapter) {
+  bufGB = adapter.limits.maxBufferSize / 2 ** 30;
+  for (const ev of ["anima:settings", "anima:load-done"]) document.addEventListener(ev, render);
+  $("modelSel").addEventListener("change", render);
+  return render();
+}
+
+export { initGpuInfo };
