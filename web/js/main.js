@@ -3,16 +3,18 @@
 import "./tokenizer.js";
 import { $ } from "./dom.js";
 import { HAS_JSPI } from "./ort.js";
-import { clearCache, loadAll } from "./loader.js";
+import { clearCache } from "./loader.js";
 import { applyModelSettings, initModelUI, onModelChange } from "./model-ui.js";
 import { initCustomUI } from "./custom-ui.js";
 import { downloadAllZip, initFolderMode, initLightbox } from "./gallery.js";
 import { cancelCurrent, runBatch } from "./queue.js";
 import { initPresets } from "./presets.js";
 import { initLoraUI } from "./lora-ui.js";
+import { initSnaprefUI } from "./snapref-ui.js";
 import { initAutocomplete } from "./autocomplete.js";
 import { renderSiteDefaults } from "./site.js";
 import { initAdvanced } from "./advanced.js";
+import { loadWithKernelCheck } from "./kernel-warn.js";
 import { initPageUI } from "./page-ui.js";
 
 let gpuPreference = "high-performance"; // 고정 (GPU 선호도 UI 제거 — 대부분 환경서 무시됨)
@@ -64,7 +66,7 @@ initLightbox();
     `<br><span class="text-muted">권장: VRAM 8GB+ · 최초 로드 시 ~3.6GB 다운로드, 다른 모델은 ~2GB씩 추가 (이후 캐시)</span>`;
 })();
 
-$("btnLoad").onclick = loadAll;
+$("btnLoad").onclick = loadWithKernelCheck; // 베이스 모델 + 표준 커널이면 WebNN을 권하는 안내를 먼저 띄운다
 $("btnClearCache").onclick = clearCache;
 $("modelSel").onchange = onModelChange;
 applyModelSettings();
@@ -85,6 +87,7 @@ $("btnSave").onclick = () => {
 
 initCustomUI();
 initLoraUI();
+initSnaprefUI();
 initModelUI();
 initAutocomplete();
 initAdvanced();

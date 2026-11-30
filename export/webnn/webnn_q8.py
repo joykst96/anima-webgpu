@@ -22,10 +22,10 @@
 #
 # --like <ref.onnx>: 가중치 계산 없이 그래프만 바꾼다. 같은 가중치를 쓰는 다른 fp16 그래프(NegPip 입력·LoRA 슬롯을 넣은 것)를
 #   ref(이 스크립트로 만들고 샤딩한 int8 그래프)와 같은 노드로 바꾸고, 초기값은 ref의 것(샤드 위치)을 가리키게 한다. 회전·dq-cast 설정도 ref를 따른다.
-#   ref에 없는 초기값은 LoRA 슬롯의 .lora.bin 것과 그래프 안 상수만 허용한다(그대로 둔다). manifest는 ref 것을 복사한다.
+#   ref에 없는 초기값은 LoRA 슬롯의 .lora.bin 것, SnapRef 전용 LoRA 가중치(이름 snapref_*), 그래프 안 상수만 허용한다(그대로 둔다). manifest는 ref 것을 복사한다.
 #
 # 양자화하지 않는 것: fp16 2D가 아닌 것, K가 32의 배수가 아닌 것(x_embedder K=68), 작은 것(원소 64K 미만), MatMul의 B 말고도 쓰이는 것,
-#   LoRA 슬롯 가중치(.lora.bin에 있는 것 — 페이지가 채운다).
+#   LoRA 슬롯 가중치(.lora.bin에 있는 것 — 페이지가 채운다), SnapRef 전용 LoRA 가중치(이름 snapref_* — 어댑터 파일을 fp16 그래프와 같이 쓴다).
 import os
 import shutil
 import sys
@@ -66,7 +66,8 @@ for n in g.node:
 
 
 def lora_bin(t):
-    return any(e.key == "location" and e.value.endswith(".lora.bin") for e in t.external_data)
+    """모델 가중치가 아닌 곁가지 가중치 — 양자화하지 않고 자기 파일을 가리킨 채 둔다: LoRA 슬롯(.lora.bin), SnapRef 전용 LoRA(snapref_*)"""
+    return t.name.startswith("snapref_") or any(e.key == "location" and e.value.endswith(".lora.bin") for e in t.external_data)
 
 
 def hadamard_signs(G):

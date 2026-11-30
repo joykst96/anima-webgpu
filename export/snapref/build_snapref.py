@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""SnapRef(참조 이미지)용 그래프·자산 빌드 — 모델 변형 하나(베이스 또는 Turbo)의 것을 한 번에 만든다.
+
+ComfyUI portable(내보내기 환경) 루트에서, 운영 빌드(build_dit.bat · webnn/build_webnn.bat)와 같은 파이썬으로:
+
+  python_embeded\\python.exe <repo>\\export\\snapref\\build_snapref.py --ckpt ComfyUI\\models\\diffusion_models\\anima-base-v1.0.safetensors ^
+      --name animav10_dit_dyn32 --adapter <snapref_v2a.safetensors> --out out
+  (Turbo: --lora ComfyUI\\models\\loras\\anima-turbo-lora-v0.2.safetensors --name animav10_dit_turbo32)
+  (VAE 인코더도 같이: --encoder-vae ComfyUI\\models\\vae\\qwen_image_vae.safetensors — 한 번만 만들면 된다)
+
+--name은 운영 그래프와 같은 접두(<key>_dit_dyn32 / <key>_dit_turbo32)여야 한다 — 가중치 샤드를 운영 것과 같은 이름으로 참조한다.
+
+만드는 것 (<out> 아래, 전부 그래프와 작은 곁파일 — **가중치 샤드는 만들지 않고 이미 배포한 것을 쓴다**):
+  dit/<name>_q8a4f{ns,nLs}_srT.onnx · _srT_x.onnx · _srT_f16.onnx    표준 커널 타깃용(전용 LoRA 가지 + 참조 K/V 입력). _x = 패딩 압축, _f16 = '빠르게'
+  dit/<name>_q8a4f{ns,nLs}_srR.onnx                                  표준 커널 레퍼런스 패스용(ref 가지 + K/V 출력)
+  dit/<name>_q8a4f{ns,nLs}_wnnd{,r}{,n}_srT.onnx · _srTb.onnx · _srR.onnx · _srT_sp.onnx · _srTb_sp.onnx
+                                                                    WebNN용(fp16 · int8 ConvRot × NegPip 유무). _srTb = 참조 가림(CFG > 1), _sp = Spectrum 특징 출력
+  그래프마다 .manifest.json(샤드 목록) · .lora_manifest.json(슬롯 그래프) · .snapref_manifest.json(전용 LoRA 가중치 파일 이름)
+  snapref-assets/<adapter-name>.tgt.bin · .ref.bin · .json           전용 LoRA 가중치(fp16)와 어댑터 정보(모드 · ref_t · mode_embed) — 모델과 무관, 한 번만 올리면 된다
+  vae/qwen_image_vae_encoder_dyn32_2d_front.onnx · _back.onnx · .onnx.data   (--encoder-vae를 줬을 때)
+
+중간 산출물은 <work>(기본 <out>/snapref-work/<name>/, 변형당 약 15GB)에 둔다 — 남겨 두면 다시 돌릴 때 내보내기·양자화를 건너뛴다. 거기 생기는 <name>_q8a4fns.onnx · …_wnnd.onnx 등(접미사 _sr* 없는 것)은
+**운영 그래프가 아니다**(pos_off·mode_vec 입력이 늘어난 것) — 배포하지 않는다. 같은 폴더의 샤드(.N.bin)는 운영 샤드와 바이트까지 같아야 하고,
+끝에 <work>/shards.sha1에 해시를 적는다. 배포한 샤드와 다르면 그 모델의 SnapRef 그래프는 쓸 수 없다(내보내기 환경이나 체크포인트가 다르다).
+전용 LoRA 가중치(.tgt.bin · .ref.bin)는 어느 모델에서 만들어도 같은 파일이어야 한다(같은 어댑터) — 해시를 같이 적는다.
+"""
+import argparse
+import glob
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+EX = os.path.normpath(os.path.join(HERE, ".."))
+WN = os.path.join(EX, "webnn")
+
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("--comfyui", default="ComfyUI")
+ap.add_argument("--ckpt", required=True, help="DiT 체크포인트(.safetensors)")
+ap.add_argument("--lora", default=None, help="내보내기 전에 병합할 LoRA (Turbo 변형)")
+ap.add_argument("--name", required=True, help="운영 그래프와 같은 접두: <key>_dit_dyn32(베이스) / <key>_dit_turbo32(Turbo)")
+ap.add_argument("--adapter", required=True, help="SnapRef 어댑터(.safetensors, anima_ref_kv/1)")
+ap.add_argument("--adapter-name", default="snapref_v2a", dest="adapter_name", help="페이지가 쓰는 자산 이름(PATHS.snapref.adapter의 파일 이름 부분)")
+ap.add_argument("--out", default="out", help="산출물 폴더(그 아래 dit/ · snapref-assets/ · vae/)")
+ap.add_argument("--work", default=None, help="중간 산출물 폴더(기본 <out>/snapref-work/<name>)")
+ap.add_argument("--only", choices=["standard", "webnn"], default=None, help="한쪽 경로만 만든다")
+ap.add_argument("--encoder-vae", default=None, dest="encoder_vae", help="VAE 체크포인트를 주면 참조 이미지용 VAE 인코더도 만든다")
+a = ap.parse_args()
+
+PY = sys.executable
+OUT = os.path.abspath(a.out)
+WORK = os.path.abspath(a.work or os.path.join(OUT, "snapref-work", a.name))
+os.makedirs(WORK, exist_ok=True)
+AD, ADN = a.adapter, a.adapter_name
+T0 = time.time()
+
+
+def step(title):
+    print(f"=== {title}  (+{time.time() - T0:.0f}s)", flush=True)
+
+
+def run(script, *args, isolated=False):
+    """스크립트 하나를 돌린다. 실패하면 출력을 보여 주고 멈춘다."""
+    cmd = [PY] + (["-I"] if isolated else ["-u"]) + [script] + [str(x) for x in args]
+    env = dict(os.environ, PYTHONUTF8="1")
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    if r.returncode:
+        sys.exit(f"[실패] {os.path.basename(script)} {' '.join(str(x) for x in args)}\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
+    for line in r.stdout.splitlines():
+        if line.startswith(("[save]", "[identify]", "[insert]", "[webnn_q8", "[sanity]")):
+            print("   " + line[:200])
+    return r.stdout
+
+
+def side_files(src, dst):
+    for e in (".manifest.json", ".lora_manifest.json", ".snapref_manifest.json"):
+        if os.path.exists(src + e):
+            shutil.copyfile(src + e, dst + e)
+
+
+deliver = []      # (작업 폴더의 파일, <out>/dit 아래 이름)
+
+
+def deliver_graph(path):
+    deliver.append(path)
+    for e in (".manifest.json", ".lora_manifest.json", ".snapref_manifest.json"):
+        if os.path.exists(path + e):
+            deliver.append(path + e)
+
+
+SR_T = ["--adapter", AD, "--f16", "--streams", "tgt", "--no-kv-out", "--bin", ADN + ".tgt.bin"]
+SR_R = ["--adapter", AD, "--f16", "--streams", "ref,style", "--no-concat", "--bin", ADN + ".ref.bin"]
+ADD = os.path.join(HERE, "add_snapref.py")
+lora_opt = ["--lora", a.lora] if a.lora else []
+
+# ───────────────────────── 표준 커널 (WebGPU) ─────────────────────────
+if a.only != "webnn":
+    B = os.path.join(WORK, a.name)
+    fns, fnLs, meta = B + "_q8a4fns.onnx", B + "_q8a4fnLs.onnx", B + "_q8a4f.onnx.fuse_meta.json"
+    if not os.path.exists(fnLs):
+        step("표준: 내보내기 (pos_off·mode_vec 입력을 가진 그래프, fp32 활성)")
+        run(os.path.join(HERE, "export_snapref.py"), "--comfyui", a.comfyui, "--ckpt", a.ckpt, *lora_opt, "--adapter", AD,
+            "--no-lora", "--no-concat", "--no-kv-out", "--out", B + ".onnx")
+        step("표준: 운영과 같은 후처리 (quantize → fuse → negpip → shard → lora slots)")
+        run(os.path.join(EX, "quantize_dit.py"), "--src", B + ".onnx", "--out", B + "_q8a4.onnx", "--bits", 8, "--no-exclude", "--accuracy-level", 4, "--fp32-t-embed")
+        run(os.path.join(EX, "fuse_attention.py"), "--src", B + "_q8a4.onnx", "--out", B + "_q8a4f.onnx")
+        run(os.path.join(EX, "add_negpip.py"), "--src", B + "_q8a4f.onnx", "--out", B + "_q8a4fn.onnx")
+        run(os.path.join(EX, "shard_onnx_data.py"), "--src", B + "_q8a4fn.onnx", "--out", fns, "--shard-mb", 400)
+        run(os.path.join(EX, "add_lora_slots.py"), "--src", fns, "--out", fnLs, "--rank", 48, "--fuse-meta", meta)
+    step("표준: SnapRef 그래프 (타깃용 · 레퍼런스 패스용 · 패딩 압축 · 빠르게)")
+    M = ["--fuse-meta", meta, "--kv-f16"]
+    for g, extra in ((fns, []), (fnLs, ["--map-src", fns])):
+        stem = g[:-len(".onnx")]
+        run(ADD, "--src", g, "--out", stem + "_srT.onnx", *SR_T, *M, *extra)
+        run(ADD, "--src", g, "--out", stem + "_srR.onnx", *SR_R, *M, *extra)
+        run(os.path.join(EX, "xattn_compact.py"), stem + "_srT.onnx", stem + "_srT_x.onnx", isolated=True)
+        run(os.path.join(EX, "fp16_zones.py"), stem + "_srT_x.onnx", stem + "_srT_f16.onnx", "--fast", isolated=True)
+        for v in ("_x", "_f16"):
+            side_files(stem + "_srT.onnx", stem + f"_srT{v}.onnx")
+        for k in ("_srT", "_srT_x", "_srT_f16", "_srR"):
+            deliver_graph(stem + k + ".onnx")
+
+# ───────────────────────── WebNN ─────────────────────────
+if a.only != "standard":
+    B = os.path.join(WORK, a.name)
+    raw, fix, q8 = B + "_dyn_f16.onnx", B + "_dyn_f16w.onnx", B + "_dyn_q8r.onnx"
+    fp16, int8 = B + "_q8a4fns_wnnd.onnx", B + "_q8a4fns_wnndr.onnx"
+    if not os.path.exists(fp16):
+        step("WebNN: 내보내기 (fp16 로드) → webnn_fix → shard")
+        run(os.path.join(HERE, "export_snapref.py"), "--comfyui", a.comfyui, "--ckpt", a.ckpt, *lora_opt, "--adapter", AD,
+            "--no-lora", "--no-concat", "--no-kv-out", "--f16", "--size", 1024, "--out", raw)
+        run(os.path.join(WN, "webnn_fix.py"), raw, fix, isolated=True)
+        run(os.path.join(EX, "shard_onnx_data.py"), "--src", fix, "--out", fp16, "--shard-mb", 400)
+    step("WebNN: NegPip · LoRA 슬롯 그래프")
+    run(os.path.join(EX, "add_negpip.py"), "--graph-only", "--src", fp16, "--out", B + "_q8a4fns_wnndn.onnx")
+    run(os.path.join(EX, "add_lora_slots.py"), "--src", fp16, "--out", B + "_q8a4fnLs_wnnd.onnx", "--rank", 48)
+    run(os.path.join(EX, "add_lora_slots.py"), "--src", B + "_q8a4fns_wnndn.onnx", "--out", B + "_q8a4fnLs_wnndn.onnx", "--rank", 48)
+    if not os.path.exists(int8):
+        step("WebNN: int8 ConvRot 가중치 (webnn_q8 --dq-cast --rot 64 → shard)")
+        run(os.path.join(WN, "webnn_q8.py"), fp16, q8, "--dq-cast", "--rot", 64, isolated=True)
+        run(os.path.join(EX, "shard_onnx_data.py"), "--src", q8, "--out", int8, "--shard-mb", 400)
+        for f in (q8, q8 + ".data"):
+            if os.path.exists(f):
+                os.remove(f)
+    step("WebNN: SnapRef 그래프 (타깃용 · 타깃용 + 가림 · 레퍼런스 패스용, fp16 → int8은 --like)")
+    CONST = ["--const", "pos_off=0", "--const", "mode_vec=0", "--const", "lora_scale3=0,1,0"]
+    kinds = (("srT", [*SR_T, *CONST]), ("srTb", [*SR_T, *CONST, "--bias-rows", 16]), ("srR", SR_R))
+    for n in ("", "n"):
+        plain = B + f"_q8a4fns_wnnd{n}.onnx"
+        for g, extra in ((plain, []), (B + f"_q8a4fnLs_wnnd{n}.onnx", ["--map-src", plain])):
+            stem = g[:-len(".onnx")]
+            for k, opts in kinds:
+                f16g = f"{stem}_{k}.onnx"
+                run(ADD, "--webnn", "--src", g, "--out", f16g, *opts, *extra)
+                i8g = os.path.join(WORK, os.path.basename(f16g).replace(f"_wnnd{n}_", f"_wnndr{n}_"))
+                run(os.path.join(WN, "webnn_q8.py"), f16g, i8g, "--like", int8, isolated=True)
+                for e in (".lora_manifest.json", ".snapref_manifest.json"):
+                    if os.path.exists(f16g + e):
+                        shutil.copyfile(f16g + e, i8g + e)
+                for gg in (f16g, i8g):
+                    deliver_graph(gg)
+                    if k != "srR":      # Spectrum 특징 출력을 붙인 변형 — 머리는 운영 것을 그대로 쓴다
+                        run(os.path.join(WN, "spectrum_split.py"), gg, isolated=True)
+                        deliver.append(gg[:-len(".onnx")] + "_sp.onnx")
+
+# ───────────────────────── 배포할 파일 모으기 ─────────────────────────
+step("산출물 모으기")
+dit_dir = os.path.join(OUT, "dit")
+os.makedirs(dit_dir, exist_ok=True)
+for f in deliver:
+    shutil.copyfile(f, os.path.join(dit_dir, os.path.basename(f)))
+assets = os.path.join(OUT, "snapref-assets")
+os.makedirs(assets, exist_ok=True)
+for k in ("tgt", "ref"):
+    shutil.copyfile(os.path.join(WORK, f"{ADN}.{k}.bin"), os.path.join(assets, f"{ADN}.{k}.bin"))
+sys.path.insert(0, HERE)
+from snapref_wrapper import load_adapter  # noqa: E402
+
+ad = load_adapter(AD)
+with open(os.path.join(assets, ADN + ".json"), "w") as f:
+    json.dump(dict(format="anima_ref_kv/1", name=ADN, modes=ad["modes"], ref_t=ad["ref_t"], streams=sorted({s for v in ad["lora"].values() for s in v}),
+                   mode_embed=[[float(x) for x in row] for row in ad["mode_embed"]]), f)
+print(f"   그래프·곁파일 {len(deliver)}개 → {dit_dir}")
+print(f"   어댑터 자산 → {assets}  (모드 {ad['modes']}, ref_t {ad['ref_t']})")
+
+# ───────────────────────── VAE 인코더 (선택, 한 번만) ─────────────────────────
+if a.encoder_vae:
+    step("VAE 인코더 (참조 이미지 → latent): 내보내기 → front/back 분할")
+    enc = os.path.join(WORK, "qwen_image_vae_encoder_dyn32_2d.onnx")
+    run(os.path.join(HERE, "export_vae_encoder.py"), "--comfyui", a.comfyui, "--vae", a.encoder_vae, "--out", enc)
+    run(os.path.join(HERE, "split_vae_encoder.py"), "--src", enc)
+    vae_dir = os.path.join(OUT, "vae")
+    os.makedirs(vae_dir, exist_ok=True)
+    for sfx in ("_front.onnx", "_back.onnx", ".onnx.data"):
+        shutil.copyfile(enc[:-len(".onnx")] + sfx, os.path.join(vae_dir, "qwen_image_vae_encoder_dyn32_2d" + sfx))
+    print(f"   VAE 인코더 3개 → {vae_dir}")
+
+# ───────────────────────── 해시: 샤드는 배포한 것과, 전용 LoRA 가중치는 다른 모델에서 만든 것과 같아야 한다 ─────────────────────────
+step("해시")
+
+
+def sha1(path):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 24), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+lines = []
+for pat in (f"{a.name}_q8a4fns.onnx.*.bin", f"{a.name}_q8a4fns_wnnd.onnx.*.bin", f"{a.name}_q8a4fns_wnndr.onnx.*.bin"):
+    for f in sorted(glob.glob(os.path.join(WORK, pat)), key=lambda p: int(p.rsplit(".", 2)[1])):
+        lines.append(f"{sha1(f)}  {os.path.basename(f)}")
+for k in ("tgt", "ref"):
+    lines.append(f"{sha1(os.path.join(assets, f'{ADN}.{k}.bin'))}  {ADN}.{k}.bin")
+with open(os.path.join(WORK, "shards.sha1"), "w", newline="\n") as f:
+    f.write("\n".join(lines) + "\n")
+print("\n".join("   " + x for x in lines))
+print(f"   → {os.path.join(WORK, 'shards.sha1')}  (샤드 해시를 배포한 샤드와 대조할 것 — 다르면 이 모델의 SnapRef 그래프는 쓸 수 없다)")
+step("끝")

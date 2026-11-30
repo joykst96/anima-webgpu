@@ -144,6 +144,14 @@ def render_paths_js(paths, base=HTML_INDENT):
     for k, js in (("te", "te"), ("adapter", "adapter"), ("vae", "vae"), ("pixel_head", "pixelHead")):
         if k in paths:
             lines.append(f"{base}  {js}: {js_str(paths[k])},")
+    # snapref_adapter · snapref_encoder(선택, 둘 다 있어야 한다): 참조 이미지(SnapRef) — 어댑터 자산의 접두(<접두>.json / .tgt.bin / .ref.bin)와
+    # VAE 인코더의 접두(<접두>_front.onnx / _back.onnx / .onnx.data). export/snapref/build_snapref.py가 만든다. 없으면 페이지에 참조 이미지 묶음이 나오지 않는다.
+    sa, se = paths.get("snapref_adapter"), paths.get("snapref_encoder")
+    if bool(sa) != bool(se):
+        sys.exit("ERROR: paths.snapref_adapter와 paths.snapref_encoder는 둘 다 적거나 둘 다 빼야 합니다.")
+    if sa:
+        lines.append(f"{base}  // SnapRef(참조 이미지): 어댑터 자산(<adapter>.json / .tgt.bin / .ref.bin)과 VAE 인코더(<encoder>_front.onnx / _back.onnx / .onnx.data)")
+        lines.append(f"{base}  snapref: {{ adapter: {js_str(sa)}, encoder: {js_str(se)} }},")
     lines.append(f"{base}}};")
     return "\n".join(lines)
 

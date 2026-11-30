@@ -9,15 +9,15 @@ This repo contains the whole chain: ComfyUI/PyTorch → ONNX export, quantizatio
 
 ## At a glance
 
-On an RTX 5070 Ti (16 GB):
+On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the SPEED, larger-resolution, EasyCache and LoRA rows were measured with precision "Standard":
 
 | Task | Time |
 |---|---|
-| Turbo 1024² (8 steps, CFG 1) | **about 12.5 s** |
-| Turbo 1024², advanced option "Fast" | 11.1–11.5 s |
+| Turbo 1024² (8 steps, CFG 1) | **11.1–11.5 s** |
+| Turbo 1024², precision "Standard" | about 12.5 s |
 | Turbo 1024², SPEED | 6.7–6.9 s |
 | Turbo 1280² / 1536² | 24.4 s / about 45 s |
-| Base 1024² (er_sde 30 steps, CFG 5 = 60 DiT calls) | about 88 s |
+| Base 1024² (er_sde 30 steps, CFG 5 = 60 DiT calls) | about 78 s ("Standard": about 88 s; WebNN: about 26 s) |
 | Base + EasyCache / cfgpp_ud10_ab 20 steps | 60–66 s / 56–61 s |
 | With a LoRA | +1.5 s per image (7 s to apply) |
 | (experimental) WebNN, Turbo 1024² | about 3.4 s |
@@ -41,19 +41,25 @@ On an RTX 5070 Ti (16 GB):
 - **NegPip**: at CFG 1 (Turbo) the negative prompt is normally ignored. With NegPip checked, the negative prompt is merged into the positive one with negative weights, which subtracts the concept.
 - Tag autocomplete: Danbooru tags plus Korean aliases (about 150k tags, from [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)), searched entirely in the browser (Web Worker, IndexedDB cache). Search by English prefix (`long_h`, `school u`) or by Korean (`긴 머리`, `교복`).
 
+**Reference image (SnapRef)**
+- Upload one picture and the page draws its character and art style ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). Pick "character + style" or "character only"; the scene comes from the prompt.
+- The reference goes through the model once and the attention data from that pass is reused for every step. Only the first image after changing the reference, the resolution or the model pays a preparation cost (about 20–30 s); an image takes about 1.5× as long (RTX 5070 Ti, Turbo 1024²: 11 s → 17 s, WebNN 4 s → 6 s).
+- Works on the standard kernel ("Fast" and "Standard") and on WebNN (fp16 and int8), together with LoRA, CFG and Spectrum. Not available with SPEED. One reference image.
+- Shown only when the deployment includes the SnapRef files (`export/snapref/`). The adapter weights are under a non-commercial licence.
+
 **LoRA**
 - Attach several `.safetensors` LoRAs (kohya or `diffusion_model.` format), each with its own strength (dropping the files onto the page works too). They are injected into a rank-48 slot graph without re-exporting.
 - Multiple LoRAs are merged exactly via ΔW sum → SVD (in a Web Worker). With a single LoRA the strength slider applies on the next image without recompiling.
 - Keys that cannot be used (text-encoder LoRA, LoKr, …) are reported, not silently dropped.
 
-**Advanced options (gear icon)** — all off / standard by default; turning them off gives the same result as before.
-- Precision "Fast": the inside of each block in fp16 (norms, residuals and int8 inputs stay fp32). −10% per step; only fine details change.
-- Precision "WebNN (experimental)": runs the DiT and the VAE in fp16 through the browser's WebNN. A 1024² image takes about 3.4 s with Turbo and about 24 s with Base (30 steps) on an RTX 5070 Ti. Needs Chrome's WebNN flag and a model deployed with WebNN graphs. Any resolution works: changing it rebuilds the model for that size (about 8 s more for the first image, no download). SPEED is not available; NegPip and LoRA work. The weights are fp16 (default) or int8 with ConvRot (rotated, then quantized): int8 downloads its own weights (about 2.1 GB), uses about 1.6 GB less GPU memory and is about 20–25% slower. Loads as Standard where it is unavailable. The converter page can also write the WebNN files, so it works with models you convert yourself.
+**Advanced options (gear icon)** — the speed options are off by default. Precision defaults to "Fast" and pixel-head decode is on; a browser that has saved its settings before keeps the saved values.
+- Precision "Fast" (default): the inside of each block in fp16 (norms, residuals and int8 inputs stay fp32). −10% per step; only fine details change.
+- Precision "WebNN (experimental)": runs the DiT and the VAE in fp16 through the browser's WebNN. A 1024² image takes about 3.4 s with Turbo and about 24 s with Base (30 steps) on an RTX 5070 Ti. Needs Chrome's WebNN flag and a model deployed with WebNN graphs; the page has a step-by-step guide with screenshots for turning the flag on (`webnn-guide/`), and loading a Base model on the standard kernel first shows a prompt that offers to switch to WebNN. Any resolution works: changing it rebuilds the model for that size (about 8 s more for the first image, no download). SPEED is not available; NegPip and LoRA work. The weights are fp16 (default) or int8 with ConvRot (rotated, then quantized): int8 downloads its own weights (about 2.1 GB), uses about 1.6 GB less GPU memory and is about 20–25% slower. Loads as Standard where it is unavailable. The converter page can also write the WebNN files, so it works with models you convert yourself.
 - Spectrum (WebNN only): on some steps the transformer blocks are skipped; the feature is forecast from earlier steps and only the output layer runs ([Han et al.](https://arxiv.org/abs/2603.01623)). With Base at 30 steps only 17 steps are computed in full, about 24 s → 15 s, and only fine details change. Works with the euler and er_sde samplers.
 - Cross-attention padding compaction: replaces the 512-token padding with "one pad token + score bias ln(m)" (mathematically equivalent). −5.6% per step.
 - EasyCache: skips DiT calls on steps with little change and extrapolates from the previous result (port of the ComfyUI node). −25–29% for Base, 0–11% for Turbo.
 - Low-VRAM mode (for 8 GB-class GPUs): unloads the models from GPU memory right before the VAE decode and loads them back once the image is out. Without it, on a GPU that is short of memory the VAE's leftover buffers push the DiT out to system memory and every image after the first gets slower. With 8 GB simulated on a 16 GB card, Turbo 1024² went from 35–38 s to about 19 s per image (the image is identical). With enough memory it only adds the reload, about 4–6 s per image. Standard and Fast only (not WebNN).
-- Pixel-head decode (experimental): instead of the VAE, a small pixel head ([sorryhyun/anima-pixel-decoder](https://huggingface.co/sorryhyun/anima-pixel-decoder)) reads the image straight from the DiT's last-layer features. At 1024² the decode drops from about 0.9 s to 0.1 s and peak GPU memory while generating from about 10 GB to 6 GB (RTX 5070 Ti). Composition and colour match, but fine patterns such as lace, mesh and screentone come out softer than with the VAE. It also works with WebNN, where the VAE decode already takes 0.1 s, so the time stays about the same and peak GPU memory drops by about 3.6 GB. Available only where the head file is deployed (the head weights are under a non-commercial licence).
+- Pixel-head decode (experimental): instead of the VAE, a small pixel head ([sorryhyun/anima-pixel-decoder](https://huggingface.co/sorryhyun/anima-pixel-decoder)) reads the image straight from the DiT's last-layer features. At 1024² the decode drops from about 0.9 s to 0.1 s and peak GPU memory while generating from about 10 GB to 6 GB (RTX 5070 Ti). Composition and colour match, but fine patterns such as lace, mesh and screentone come out softer than with the VAE. It also works with WebNN, where the VAE decode already takes 0.1 s, so the time stays about the same and peak GPU memory drops by about 3.6 GB. Available only where the head file is deployed (the head weights are under a non-commercial licence). On by default; turn it off in the advanced options to decode with the VAE.
 
 **Results**
 - Gallery, lightbox, ZIP download. Each entry shows its generation settings (seed, size, time, options in use).
@@ -72,6 +78,7 @@ This repo contains code only, no model weights. To convert and host the models y
 - **Code in this repo**: MIT (`LICENSE`).
 - **The Anima model and every converted, quantized or merged derivative**: [CircleStone Labs Non-Commercial License](https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md). Non-commercial use only; distributing derivatives requires the specified notice, a "modified" statement, and not implying official endorsement (`web/index.html` includes the required notice). Generated images may be used commercially under the license. As a Cosmos derivative, the NVIDIA Open Model License also applies ("Built on NVIDIA Cosmos").
 - **Qwen3-0.6B-Base**: Apache 2.0.
+- **SnapRef** ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): the code is Apache 2.0; the adapter weights are an Anima derivative under a non-commercial licence. The conversion code in `export/snapref/` is a rewrite that follows the computation of the original node.
 - **Tag autocomplete data** ([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)): the Korean translations, classifications and keywords are CC BY-SA 4.0 per the dataset's [LICENSE](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr/blob/main/LICENSE) (the dataset card lists MIT); third-party material inside keeps its own terms. The page serves a modified copy: `tools/convert-tags-kr.py` only rewrites the keyword marker (`<키워드>` → `키워드:`) and drops the trailing period. The CSV is not in this repo.
 
 This repo **does not include** model weights. Convert them yourself from the official releases and keep the license obligations when you distribute the results.

@@ -1,0 +1,47 @@
+// SnapRef(참조 이미지) — 상태와, 로더·큐가 함께 쓰는 작은 도우미. 무거운 일(인코딩·레퍼런스 패스)은 snapref.js.
+//
+// SnapRef(ArcAnima/SnapRef, 코드 Apache-2.0 · 어댑터 가중치는 비상업)는 참조 이미지를 DiT에 한 번 통과시켜(σ = 0)
+// 블록 28개의 self-attention key/value를 받아 두고, 생성할 때 그 K/V를 타깃의 self-attention key/value 앞에 이어 붙인다.
+// 그래프는 둘이다(export 쪽 add_snapref.py, 가중치 샤드는 원래 그래프와 같은 파일):
+//   <dit>_srT.onnx  타깃용 — 입력 pos_off·mode_vec·lora_scale3·ref_k_i·ref_v_i가 늘고, tgt 전용 LoRA 가지가 붙는다
+//   <dit>_srR.onnx  레퍼런스 패스용 — ref 전용 LoRA 가지가 붙고, 출력 kv_k_i·kv_v_i가 늘어난다
+// 타깃용 그래프는 늘어난 입력을 전부 0(참조 길이 0)으로 주면 원래 그래프와 같은 값을 낸다.
+// WebNN(<dit>_wnnd…_srT.onnx / _srR.onnx)은 형상이 고정이라 참조 길이 0을 못 받는다 → 타깃용 그래프는 참조를 쓰는 장에서만 올리고
+// (참조 토큰 수까지 고정), pos_off·mode_vec·lora_scale3은 그래프에 상수로 굳혀 있다. K/V 레이아웃도 다르다(snapref.js의 WebNN 절).
+import { PATHS } from "./config.js";
+import { HAS_F16, ort } from "./ort.js";
+
+// image: { seq, name, width, height, data(Float32Array, [-1,1], CHW) } — 전처리가 끝난 참조 (snapref.js setSnaprefImage)
+// kv: 레퍼런스 패스 결과 — snapref.js ensureKv가 채운다
+const snap = { enabled: false, mode: "cs", image: null, info: null, latent: null, kv: null };
+
+// 이 배포에 SnapRef 파일이 있는가 (config의 PATHS.snapref = { adapter, encoder })
+const snaprefAvailable = () => !!(PATHS.snapref && PATHS.snapref.adapter && PATHS.snapref.encoder);
+// 타깃용 그래프로 올려야 하는가(표준 커널 — '표준'은 <dit>_srT_x.onnx, '빠르게'는 <dit>_srT_f16.onnx. 레퍼런스 패스는 둘 다 <dit>_srR.onnx로 돈다).
+// WebNN은 여기에 걸리지 않는다 — 원래 그래프로 올리고, 참조를 쓰는 장에서 세션을 타깃용 그래프로 고쳐 만든다(loader.js resizeWebnnDit).
+// WebNN을 골랐지만 못 올려 표준 커널로 내려간 경우에는 이 값대로 표준 커널의 타깃용 그래프를 쓴다.
+const snaprefWanted = () => snaprefAvailable() && snap.enabled;
+// 세션이 타깃용 그래프인가
+const hasSnaprefInputs = (s) => !!(s && s.inputNames && s.inputNames.includes("ref_k_0"));
+
+const emptyF16 = () => (HAS_F16 ? new Float16Array(0) : new Uint16Array(0));
+// 참조를 쓰지 않는 호출의 입력(전부 0, 참조 길이 0 — 원래 그래프와 같은 값). scale3 = 전용 LoRA 스케일 (ref, tgt, style).
+// 반환 { feed, own } — own은 호출한 쪽이 다 쓴 뒤 놓는다.
+function idleSnaprefFeed(s, scale3 = [0, 0, 0]) {
+  const feed = {},
+    own = [];
+  if (!hasSnaprefInputs(s)) return { feed, own };
+  const t = (type, data, dims) => {
+    const x = new ort.Tensor(type, data, dims);
+    own.push(x);
+    return x;
+  };
+  feed.pos_off = t("float32", new Float32Array(3), [3]);
+  feed.mode_vec = t("float32", new Float32Array(2048), [1, 1, 2048]);
+  feed.lora_scale3 = t("float32", Float32Array.from(scale3), [3]);
+  const empty = t("float16", emptyF16(), [1, 0, 2048]);
+  for (const n of s.inputNames) if (n.startsWith("ref_k_") || n.startsWith("ref_v_")) feed[n] = empty;
+  return { feed, own };
+}
+
+export { hasSnaprefInputs, idleSnaprefFeed, snap, snaprefAvailable, snaprefWanted };

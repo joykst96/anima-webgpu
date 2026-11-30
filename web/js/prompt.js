@@ -4,6 +4,8 @@ import { CTX_DIM, CTX_LEN } from "./constants.js";
 import { HAS_F16, disposeRun, disposeTensor, f16ToF32, f32ToF16, makeF16Tensor, ort } from "./ort.js";
 import { sess, tok } from "./loader.js";
 
+const QWEN_PAD_ID = 151643n; // Qwen3 패딩 토큰 (ComfyUI text_encoders/anima.py Qwen3Tokenizer의 pad_token)
+
 // ───────── 추론 ─────────
 // ───────── 프롬프트 가중치 ─────────
 // ComfyUI comfy/sd1_clip.py escape_important / parse_parentheses / token_weights 포팅 (규칙 그대로):
@@ -87,9 +89,10 @@ async function encodePrompt(text, negpipOK) {
     }
     mask = new BigInt64Array(nIds).fill(1n);
   } else {
-    const q = tok.qwen(""); // 빈 프롬프트는 종전대로
-    ids = q.input_ids.data;
-    mask = q.attention_mask.data;
+    // 빈 프롬프트: ComfyUI는 Qwen 토큰을 최소 1개로 채우고(min_length = 1, 패딩 토큰 151643), 맨 앞의 패딩 토큰은
+    // 어텐션 마스크가 0이다(sd1_clip.process_tokens의 left_pad). 토크나이저가 주는 길이 0 입력은 텍스트 인코더가 받지 못한다(Reshape 오류).
+    ids = BigInt64Array.of(QWEN_PAD_ID);
+    mask = BigInt64Array.of(0n);
   }
   const teIdsT = new ort.Tensor("int64", ids, [1, ids.length]);
   const teMaskT = new ort.Tensor("int64", mask, [1, mask.length]);

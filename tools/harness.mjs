@@ -363,6 +363,7 @@ export async function saveGolden(cur = window.__golden, { note = "", force = fal
     date: new Date().toISOString().slice(0, 10),
     env: navigator.userAgent,
     note,
+    pixelHead: await decodeMode(),
     results: cur.results.map(({ name, wh, sha, ms, dit, ditCalls, vae }) => ({ name, wh, sha, ms, dit, ditCalls, vae })),
     ac: cur.ac,
   };
@@ -372,8 +373,18 @@ export async function saveGolden(cur = window.__golden, { note = "", force = fal
 }
 
 // 결과 비교: 골든과 현재 결과의 sha/ac 일치 여부
+// 디코드 방식(VAE / 픽셀 헤드)이 기준과 다르면 해시는 전부 다르다 — 코드가 깨진 것으로 읽히지 않게 먼저 막는다.
+// pixelHead 필드가 없는 기준은 VAE로 만든 것(픽셀 헤드 기본값이 꺼짐이던 때).
 export async function compareToGolden(cur = window.__golden) {
-  return compare(await loadGolden(), cur);
+  const golden = await loadGolden();
+  const now = await decodeMode();
+  if (!!golden.pixelHead !== now)
+    throw new Error(`기준은 ${golden.pixelHead ? "픽셀 헤드" : "VAE"} 디코드, 지금 설정은 ${now ? "픽셀 헤드" : "VAE"} — 고급 옵션 '픽셀 헤드 디코드'를 맞추고 모델을 다시 로드한 뒤 실행하세요`);
+  return compare(golden, cur);
+}
+// 페이지와 같은 모듈 인스턴스의 설정값 (고급 옵션 '픽셀 헤드 디코드')
+async function decodeMode() {
+  return !!(await import("/js/settings.js")).settings.pixelHead;
 }
 export function compare(golden, cur) {
   const rows = golden.results.map((g) => {

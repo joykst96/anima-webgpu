@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>WebNN 켜는 방법 — Anima</title>
+    <link rel="stylesheet" href="../css/tokens.css" />
+    <link rel="stylesheet" href="../css/app.css" />
+    <style>
+      .wrap {
+        max-width: var(--layout-max-width-narrow);
+      }
+      .back {
+        display: inline-block;
+        margin-bottom: var(--space-3);
+        font-size: var(--font-size-sm);
+      }
+      /* 단계 제목은 읽는 문장이다 — 패널 제목의 대문자·자간 처리를 끈다(화면의 "Enabled"를 "ENABLED"로 보이게 하지 않는다) */
+      .panel h2 {
+        font-size: var(--font-size-lg);
+        text-transform: none;
+        letter-spacing: normal;
+        color: var(--color-fg);
+      }
+      .panel p,
+      .panel li {
+        font-size: var(--font-size-base);
+      }
+      .panel p {
+        margin: var(--space-2) 0 0;
+      }
+      .panel ul {
+        margin: var(--space-2) 0 0;
+        padding-inline-start: var(--space-5);
+      }
+      .panel li + li {
+        margin-top: var(--space-1);
+      }
+      .note {
+        font-size: var(--font-size-sm);
+        color: var(--color-fg-muted);
+        margin: var(--space-2) 0 0;
+      }
+      .step-no {
+        color: var(--color-accent);
+      }
+      .addr {
+        display: flex;
+        align-items: center;
+        gap: var(--gap-md);
+        margin-top: var(--space-2);
+      }
+      .addr code {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        padding: var(--space-2) var(--space-2_5);
+        background: var(--color-bg-sunken);
+        border: var(--border-width-thin) solid var(--color-border);
+        border-radius: var(--radius-md);
+        font-size: var(--font-size-sm);
+      }
+      .addr button {
+        width: auto;
+        padding-inline: var(--space-3);
+      }
+      figure {
+        margin: var(--space-3) 0 0;
+      }
+      figure img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        border: var(--border-width-thin) solid var(--color-border);
+        border-radius: var(--radius-md);
+      }
+      figcaption {
+        margin-top: var(--space-1);
+        font-size: var(--font-size-sm);
+        color: var(--color-fg-muted);
+      }
+      table {
+        width: 100%;
+        margin-top: var(--space-2);
+        border-collapse: collapse;
+        font-size: var(--font-size-sm);
+      }
+      th,
+      td {
+        padding: var(--space-1_5) var(--space-2);
+        border-bottom: var(--border-width-thin) solid var(--color-border);
+        text-align: start;
+      }
+      th {
+        color: var(--color-fg-muted);
+        font-weight: var(--font-weight-semibold);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <a class="link back" href="../">← 생성 페이지로</a>
+      <h1>WebNN 켜는 방법</h1>
+      <div class="sub">
+        WebNN은 브라우저가 신경망 계산을 GPU에 직접 맡기는 기능입니다. 이 페이지의 모델을 WebNN으로 돌리면 같은 그림을 3배쯤 빨리 만듭니다.
+        Chrome에서는 아직 실험 기능이라 한 번 켜 줘야 합니다. 켜는 데 1분, 브라우저를 한 번 다시 시작합니다.
+      </div>
+
+      <div class="panel">
+        <h2>얼마나 빨라지나</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>모델 (1024×1024 한 장)</th>
+              <th>표준 커널</th>
+              <th>WebNN</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>베이스 · 30스텝 · CFG 5</td>
+              <td>78초</td>
+              <td>26초</td>
+            </tr>
+            <tr>
+              <td>Turbo · 8스텝 · CFG 1</td>
+              <td>11초</td>
+              <td>4초</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="note">RTX 5070 Ti · Chrome 158에서 잰 값입니다(표준 커널은 연산 정밀도 '빠르게'(기본값), WebNN은 fp16 가중치). 기기에 따라 다릅니다.</div>
+      </div>
+
+      <div class="panel">
+        <h2>준비</h2>
+        <ul>
+          <li><b>Windows의 Chrome.</b> 이 안내는 Chrome 158에서 확인했습니다. Edge에도 같은 항목이 있지만(<code>edge://flags</code>) 확인하지는 않았습니다.</li>
+          <li><b>GPU 메모리 8GB 초과.</b> WebNN은 생성 중 약 8GB를 씁니다(int8 가중치는 약 6.5GB). 8GB 이하 그래픽카드에서는 권하지 않습니다.</li>
+          <li><b>추가 다운로드.</b> WebNN 전용 가중치를 처음 한 번 따로 받습니다 — fp16 약 3.7GB, int8 약 2GB. 받은 뒤에는 브라우저에 남습니다.</li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <h2><span class="step-no">1</span> · Chrome의 실험 기능 화면을 엽니다</h2>
+        <p>아래 주소를 복사해 <b>주소창에 붙여 넣고</b> Enter를 누릅니다. (이 주소는 링크로 눌러서는 열리지 않습니다.)</p>
+        <div class="addr">
+          <code id="flagUrl">chrome://flags/#web-machine-learning-neural-network</code>
+          <button type="button" id="btnCopy" class="secondary">복사</button>
+        </div>
+        <p>화면이 열리면 <b>Enables WebNN API</b> 항목이 노란색으로 표시됩니다.</p>
+        <figure>
+          <img src="img/flags-1.png" width="1000" height="560" loading="lazy" alt="chrome://flags 화면. 'Enables WebNN API' 항목이 노란색으로 강조되어 있고 오른쪽 선택 상자는 Default로 되어 있다." />
+          <figcaption>처음에는 오른쪽 선택 상자가 Default(꺼짐)입니다.</figcaption>
+        </figure>
+      </div>
+
+      <div class="panel">
+        <h2><span class="step-no">2</span> · Enabled로 바꾸고 다시 시작합니다</h2>
+        <p>
+          <b>Enables WebNN API</b> 오른쪽 선택 상자를 <b>Enabled</b>로 바꿉니다. 화면 아래에 뜨는 <b>다시 시작</b> 버튼을 누르면 Chrome이 닫혔다가 열려 있던 탭과 함께 다시 켜집니다.
+        </p>
+        <figure>
+          <img src="img/flags-2.png" width="1000" height="560" loading="lazy" alt="같은 화면에서 선택 상자를 Enabled로 바꾼 모습. 화면 아래에 '변경사항은 다음에 Chrome을 다시 시작할 때 적용됩니다'와 '다시 시작' 버튼이 보인다." />
+          <figcaption>바꾸는 것은 이 한 항목뿐입니다. 아래의 다른 WebNN 항목은 그대로 둡니다.</figcaption>
+        </figure>
+        <div class="note">생성 중인 그림이 있으면 끝난 뒤에 다시 시작하세요. 받아 둔 모델은 지워지지 않습니다.</div>
+      </div>
+
+      <div class="panel">
+        <h2><span class="step-no">3</span> · 생성 페이지에서 WebNN을 고릅니다</h2>
+        <p>
+          생성 페이지 오른쪽 위의 <b>톱니바퀴(고급 옵션)</b>를 누르고, 연산 정밀도에서 <b>WebNN (실험)</b>을 고릅니다. 그 아래에서 가중치를 고릅니다 —
+          GPU 메모리가 넉넉하면 <b>fp16</b>, 아끼려면 <b>int8</b>입니다.
+        </p>
+        <figure>
+          <img src="img/app-1.png" width="1100" height="760" loading="lazy" alt="생성 페이지의 고급 옵션 창. 연산 정밀도에서 'WebNN (실험)'이 선택되어 있고 그 아래 fp16 가중치가 선택되어 있다." />
+          <figcaption>WebNN을 켜지 않은 브라우저에서는 이 항목이 회색으로 잠겨 있습니다.</figcaption>
+        </figure>
+        <p>창을 닫고 <b>모델 로드</b>를 누릅니다. 이미 모델이 올라와 있으면 창 위쪽의 <b>지금 적용</b>을 누르면 됩니다.</p>
+      </div>
+
+      <div class="panel">
+        <h2><span class="step-no">4</span> · 됐는지 확인합니다</h2>
+        <ul>
+          <li>로드가 끝나면 로그에 <code>OK (WebNN · fp16 · …)</code>이 찍힙니다.</li>
+          <li>만든 그림 아래의 정보 줄(시드 · 크기 · 스텝 …)에 <code>WebNN</code>이 들어갑니다.</li>
+          <li>WebNN으로 올리지 못하면 표준 커널로 대신 올리고, 이유를 로그에 적습니다.</li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <h2>알아 둘 것</h2>
+        <ul>
+          <li>해상도를 바꾸면 그 크기로 모델을 다시 준비하느라 첫 장이 8초쯤 더 걸립니다.</li>
+          <li>참조 이미지를 쓰면 참조를 처음 쓰는 장에서 30초쯤 준비 시간이 듭니다. 같은 참조로 이어서 만드는 장은 바로 시작합니다.</li>
+          <li>되돌리려면 고급 옵션에서 연산 정밀도를 <b>빠르게</b>로 바꾸면 됩니다. Chrome의 설정을 끄려면 같은 화면에서 Default로 돌리고 다시 시작합니다.</li>
+        </ul>
+      </div>
+    </div>
+    <script type="module">
+      const btn = document.getElementById("btnCopy");
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(document.getElementById("flagUrl").textContent);
+          btn.textContent = "복사됨";
+        } catch {
+          btn.textContent = "직접 복사하세요";
+        }
+        setTimeout(() => (btn.textContent = "복사"), 2000);
+      });
+    </script>
+  </body>
+</html>

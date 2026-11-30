@@ -704,8 +704,9 @@ button.icon-btn:focus-visible {
   color: var(--icon-button-fg-hover);
   border-color: var(--icon-button-border-hover);
 }
-/* 고급 옵션 모달 */
-#advDialog {
+/* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널, kernel-warn.js) — 틀과 머리 줄은 같다 */
+#advDialog,
+#kernelDialog {
   width: min(var(--dialog-width), calc(100vw - 2 * var(--layout-page-padding-x)));
   padding: var(--dialog-padding);
   background: var(--dialog-bg);
@@ -713,20 +714,21 @@ button.icon-btn:focus-visible {
   border: var(--border-width-thin) solid var(--dialog-border);
   border-radius: var(--dialog-radius);
 }
-#advDialog::backdrop {
+#advDialog::backdrop,
+#kernelDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-#advDialog .adv-head {
+:is(#advDialog, #kernelDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-#advDialog .adv-head h2 {
+:is(#advDialog, #kernelDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-#advDialog .adv-head .icon-btn {
+:is(#advDialog, #kernelDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -777,6 +779,45 @@ label.adv-choice small {
   font-size: var(--font-size-sm);
   color: var(--color-fg-muted);
   margin: var(--space-2_5) 0 0;
+}
+/* 안내 모달의 본문 · '다시 보지 않기' · 동작 줄 */
+#kernelDialog p:not(.adv-note) {
+  margin: var(--space-2_5) 0 0;
+  font-size: var(--font-size-base);
+}
+.kernel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-md);
+  margin-top: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+.kernel-skip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1_5);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-fg-muted);
+  cursor: pointer;
+}
+.kernel-skip input {
+  width: auto;
+  margin: 0;
+}
+.kernel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gap-md);
+  margin-top: var(--action-gap);
+}
+.kernel-actions button {
+  width: auto;
+  padding-inline: var(--space-3);
 }
 
 /* ───────── 작은 조각들 ─────────
@@ -887,6 +928,65 @@ button.lora-del:hover {
   color: var(--color-danger);
   border-color: var(--color-danger-border);
   filter: none;
+}
+
+/* 참조 이미지(SnapRef): 상자 하나 — 왼쪽 미리보기, 오른쪽 윗줄 파일 · 아랫줄 "따라 할 것" + 선택 (snapref-ui.js) */
+.snapref-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1_5) var(--gap-md);
+  padding: var(--inset-sm);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+.snapref-thumb {
+  grid-row: 1 / span 2;
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  border: var(--border-width-thin) solid var(--thumb-border);
+  border-radius: var(--thumb-radius);
+  object-fit: cover;
+}
+.snapref-row input[type="file"] {
+  grid-column: 2 / -1;
+  min-width: 0;
+  padding: var(--space-1);
+  border-style: dashed;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.snapref-row input[type="file"]::file-selector-button {
+  margin-right: var(--gap-md);
+  padding: var(--space-1) var(--space-2_5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--button-secondary-bg);
+  color: var(--button-secondary-fg);
+  font: inherit;
+  cursor: pointer;
+}
+.snapref-row label {
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-muted);
+  white-space: nowrap;
+}
+.snapref-row select {
+  grid-column: 3;
+  min-width: 0;
+}
+.snapref-thumb[hidden] ~ input[type="file"],
+.snapref-thumb[hidden] ~ label {
+  grid-column-start: 1;
+}
+.snapref-thumb[hidden] ~ select {
+  grid-column: 2 / -1;
+}
+#snaprefStat {
+  flex: 1;
 }
 
 .check-label {

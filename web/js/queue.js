@@ -8,13 +8,14 @@ import { sampleSpeed } from "./speed.js";
 import { createEasyCache } from "./easycache.js";
 import { createSpectrum, predictedSteps } from "./spectrum.js";
 import { previewLatent } from "./preview.js";
-import { lora } from "./lora.js";
-import { ditSessions, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, resizeWebnnDit, sess } from "./loader.js";
+import { lora, loraGraphScale } from "./lora.js";
+import { ditSessions, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, sess } from "./loader.js";
 import { encodePrompt, mergeNegPip } from "./prompt.js";
 import { decodeLatent } from "./vae.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { decodePixelHead } from "./pixel-head.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
+import { snaprefForJob, snapshotSnapref, webnnSessionForJob } from "./snapref.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
 
 // ───────── 생성 큐 + 러너 ─────────
@@ -88,6 +89,7 @@ function enqueueGenerate() {
     easyCache: settings.easyCache,
     spectrum: settings.spectrum,
     pixelHead: settings.pixelHead,
+    snapref: snapshotSnapref(), // 참조 이미지(SnapRef): { image, mode } 또는 null
     // LoRA는 현재 반영 상태를 그대로 씀(스냅샷 시점 lora.bin) — 별도 복사 불필요.
   };
   genQueue.push(job);
@@ -195,8 +197,8 @@ async function runJob(job) {
   }
   // 정적 그래프(WebNN)는 한 해상도만 받는다. SPEED는 도중에 해상도가 바뀌어 쓸 수 없다.
   // 동적 그래프(loader.js loadWebnnDit)면 해상도가 다를 때 세션을 그 크기로 다시 만든다(약 8초, 다운로드 없음).
-  const sl0 = sess.dit.staticLat;
-  if (sl0 && sess.dit.wnnDyn && !job.speed && (job.pxH / 8 !== sl0.h || job.pxW / 8 !== sl0.w)) await resizeWebnnDit(job.modelKey, job.pxH / 8, job.pxW / 8);
+  // 참조 이미지(SnapRef)를 쓰는 장이면 여기서 레퍼런스 패스를 돌고 타깃용 그래프의 세션으로 바꾼다(snapref.js webnnSessionForJob).
+  if (sess.dit.staticLat && sess.dit.wnnDyn && !job.speed) await webnnSessionForJob(job);
   const sl = sess.dit.staticLat;
   if (sl && (job.speed || job.pxH / 8 !== sl.h || job.pxW / 8 !== sl.w)) {
     log(
@@ -232,9 +234,7 @@ async function runJob(job) {
     // 멀티 LoRA는 강도를 변환 단계(scale)에서 반영하므로 그래프 스칼라는 1.0 고정.
     // 단일 LoRA: 강도를 그래프 lora_scale로 전달(재컴파일 없이 슬라이더 즉시 반영).
     // 멀티 LoRA: 강도는 SVD 병합 단계에 흡수됐으므로 1.0 고정.
-    const activeLoras = lora.items.filter((i) => i.src);
-    const loraScale =
-      activeLoras.length === 1 ? Math.max(0, activeLoras[0].weight) : 1;
+    const loraScale = loraGraphScale();
     const loraFeed = sess.dit.inputNames.includes("lora_scale")
       ? {
           lora_scale: new ort.Tensor(
@@ -274,6 +274,8 @@ async function runJob(job) {
     const xPos = crossFeed(ctxPos, job.xattnCompact),
       xNeg = ctxNeg ? crossFeed(ctxNeg, job.xattnCompact) : null;
     const disposeCross = () => [...xPos.own, ...(xNeg ? xNeg.own : [])].forEach(disposeTensor);
+    // 참조 이미지(SnapRef): 타깃용 그래프의 늘어난 입력. 참조 K/V가 없으면 여기서 레퍼런스 패스를 한 번 돈다(snapref.js).
+    const sr = await snaprefForJob(job, H, W);
 
     const x = new Float32Array(LAT_N);
     gaussianFill(x, rand); // σ_max = 1.0
@@ -368,7 +370,7 @@ async function runJob(job) {
       } else {
         lat = makeF16Tensor(xf32, [1, LAT_C, 1, curH, curW]);
         t = new ort.Tensor("float32", new Float32Array([sigma]), [1]); // t = σ
-        const feedPos = { latent: lat, timesteps: t, ...xPos.feed, ...loraFeed };
+        const feedPos = { latent: lat, timesteps: t, ...xPos.feed, ...loraFeed, ...sr.pos };
         // 마지막 모델 호출(샘플러가 알려 준다, 최종 해상도)이면 픽셀 헤드가 읽을 특징도 받는다
         const wantFeat = !!pix && last && curH === H && curW === W;
         // (Spectrum을 쓰는 WebNN 세션이면 그 특징 출력도 그대로 받는다 — 아래에서 이력에 저장한다)
@@ -381,7 +383,7 @@ async function runJob(job) {
           pixKeep(o1, "fc");
         }
         // 무조건 갈래를 먼저 보내 두고, GPU가 그것을 계산하는 동안 조건 갈래의 특징을 저장한다(특징 누적은 CPU에서 수십 ms)
-        const feedNeg = useCfg ? { latent: lat, timesteps: t, ...xNeg.feed, ...loraFeed } : null;
+        const feedNeg = useCfg ? { latent: lat, timesteps: t, ...xNeg.feed, ...loraFeed, ...sr.neg } : null;
         const p2 = feedNeg ? (fetches ? sess.dit.run(feedNeg, fetches) : sess.dit.run(feedNeg)) : null;
         if (hk) spKeep("cond", o1);
         else if (sp) {
@@ -469,6 +471,7 @@ async function runJob(job) {
     if (xf === null) {
       // 중단됨 — VAE 디코드 스킵
       disposeCross();
+      sr.dispose();
       disposeTensor(ctxPos.ctx);
       disposeTensor(ctxPos.mask);
       if (ctxNeg) {
@@ -540,6 +543,7 @@ async function runJob(job) {
     // (img는 VAE 출력 버퍼 참조일 수 있으므로 반드시 판독 후에 놓는다)
     dec.release();
     disposeCross();
+    sr.dispose();
     disposeTensor(ctxPos.ctx);
     disposeTensor(ctxPos.mask);
     if (ctxNeg) {
@@ -557,7 +561,8 @@ async function runJob(job) {
       (xPos.compacted ? " · 패딩 압축" : "") +
       (ec ? " · EasyCache" : "") +
       (sp ? " · Spectrum" : "") +
-      (pixelDecoded ? " · 픽셀 헤드" : "");
+      (pixelDecoded ? " · 픽셀 헤드" : "") +
+      (sr.used ? ` · 참조(${job.snapref.mode})` : "");
     $("genStat").textContent = metaTxt;
     if (folderMode.active) {
       // 폴더 자동저장: 디스크에 쓰고 objectURL 썸네일. dataURL 미보관.

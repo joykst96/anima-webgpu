@@ -1,0 +1,84 @@
+# export/snapref — 참조 이미지(SnapRef)용 그래프 빌드
+
+생성 페이지의 '참조 이미지' 묶음이 쓰는 그래프와 자산을 만든다. SnapRef([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef), 코드 Apache-2.0)는
+참조 이미지 한 장을 DiT에 한 번 통과시켜(σ = 0) 블록마다 self-attention의 key/value를 받아 두고, 생성할 때 그 K/V를 타깃의 self-attention key/value 앞에 이어 붙인다.
+**어댑터 가중치(Hugging Face `0ppxnhximxr/snapref-v2a`)는 Anima 파생물로 비상업 라이선스다 — 배포 전에 모델 카드의 조건을 직접 확인할 것.**
+
+**가중치는 새로 만들지 않는다.** SnapRef용 그래프는 이미 배포한 DiT 샤드(표준 · WebNN fp16 · WebNN int8)를 그대로 가리키는 그래프 파일(4~8MB)이고,
+모델과 무관한 자산은 어댑터 가중치(364MiB)와 VAE 인코더(77MB)뿐이다.
+
+| 파일 | 용도 |
+|---|---|
+| `build_snapref.py` | 진입점. 모델 변형 하나의 그래프·자산을 한 번에 만든다(아래 '빌드') |
+| `snapref_wrapper.py` | 내보낼 그래프의 모양을 PyTorch로 적은 것(`SnapRefDit`)과 어댑터 파일 읽기(`load_adapter`). 원본 노드와 대조해 맞춘 기준 구현 |
+| `export_snapref.py` | DiT를 `pos_off`(RoPE 위치 오프셋) · `mode_vec` 입력을 더해 내보낸다. `--f16` = WebNN용(fp16 로드). 전용 LoRA·참조 K/V는 트레이스에 넣지 않는다 |
+| `add_snapref.py` | 그래프 수술. 전용 LoRA 가지, 참조 K/V 입력(타깃용), K/V 출력(레퍼런스 패스용)을 붙인다. `--webnn` = WebNN용 fp16 그래프, `--bias-rows` = 참조 가림, `--const` = 입력을 상수로 |
+| `export_vae_encoder.py` · `split_vae_encoder.py` | 참조 이미지를 latent로 바꾸는 VAE 인코더(디코더의 거울)와, 띠 단위로 돌리기 위한 front/back 분할 |
+| `check_export.py` · `check_export_wnn.py` | 만든 그래프를 PyTorch 래퍼와 ORT CPU에서 대조한다(표준 / WebNN) |
+
+## 빌드
+
+ComfyUI portable 루트에서(운영 빌드와 같은 환경). 변형 하나에 약 10분, 중간 산출물 약 15GB.
+
+```bat
+python_embeded\python.exe <repo>\export\snapref\build_snapref.py ^
+  --ckpt ComfyUI\models\diffusion_models\anima-base-v1.0.safetensors ^
+  --name animav10_dit_dyn32 --adapter <snapref_v2a.safetensors> --out out ^
+  --encoder-vae ComfyUI\models\vae\qwen_image_vae.safetensors
+
+python_embeded\python.exe <repo>\export\snapref\build_snapref.py ^
+  --ckpt ComfyUI\models\diffusion_models\anima-base-v1.0.safetensors --lora ComfyUI\models\loras\anima-turbo-lora-v0.2.safetensors ^
+  --name animav10_dit_turbo32 --adapter <snapref_v2a.safetensors> --out out
+```
+
+- `--name`은 **운영 그래프와 같은 접두**(`<key>_dit_dyn32` = 베이스, `<key>_dit_turbo32` = Turbo)여야 한다. 그래프가 샤드를 그 이름으로 가리킨다.
+- `--encoder-vae`는 한 번만 주면 된다(VAE 인코더는 모델과 무관). `--only standard|webnn`으로 한쪽 경로만 만들 수 있다.
+- 끝에 찍히는 **샤드 해시(`<work>/shards.sha1`)가 배포한 샤드와 같아야 한다.** 다르면 내보내기 환경이나 체크포인트가 배포 때와 다른 것이고, 그 모델의 SnapRef 그래프는 쓸 수 없다.
+- 중간 산출물 폴더(`<out>/snapref-work/<name>/`)의 `<name>_q8a4fns.onnx` · `…_wnnd.onnx` 등(접미사 `_sr*`가 없는 것)은 **운영 그래프가 아니다**(입력이 늘어난 것). 배포하지 않는다.
+
+| 산출물 (`<out>` 아래) | 페이지가 쓰는 곳 |
+|---|---|
+| `dit/<name>_q8a4f{ns,nLs}_srT.onnx` · `_srT_x.onnx` · `_srT_f16.onnx` | 표준 커널의 타깃용 그래프. 참조를 켜면 `<DiT 그래프>_srT.onnx`를 찾고, 정밀도에 따라 `_x`('표준') · `_f16`('빠르게')을 쓴다 |
+| `dit/<name>_q8a4f{ns,nLs}_srR.onnx` | 표준 커널의 레퍼런스 패스용. 참조·해상도·모델이 바뀔 때 한 번 돌고 내린다('빠르게'에서도 이 그래프) |
+| `dit/<name>_q8a4f{ns,nLs}_wnnd{,r}{,n}_srT.onnx` · `_srTb.onnx` · `_srR.onnx` | WebNN용(fp16 · int8 ConvRot × NegPip 유무). `_srTb`는 무조건 호출(CFG > 1)에서 참조를 가리는 변형 |
+| `dit/…_srT_sp.onnx` · `_srTb_sp.onnx` | 위 타깃용에 Spectrum 특징 출력을 붙인 것(머리는 운영 것을 그대로 쓴다) |
+| 그래프마다 `.manifest.json` · `.lora_manifest.json`(슬롯) · `.snapref_manifest.json` | 샤드 목록 · LoRA 슬롯 목록 · 전용 LoRA 가중치 파일 이름 |
+| `snapref-assets/<adapter-name>.tgt.bin`(56MiB) · `.ref.bin`(308MiB) · `.json` | 전용 LoRA 가중치(fp16)와 어댑터 정보. 모델과 무관 — `paths.snapref_adapter`가 접두를 가리킨다 |
+| `vae/qwen_image_vae_encoder_dyn32_2d_front.onnx` · `_back.onnx` · `.onnx.data` | VAE 인코더 — `paths.snapref_encoder`가 접두를 가리킨다 |
+
+변형 하나에 그래프 48개(표준 8 + WebNN 40)와 곁파일, 합쳐 약 330MB다.
+
+## 페이지에 켜기
+
+모델 목록(yml)의 `paths:`에 두 줄을 적고 `gen_models.py`를 다시 돌린다. 둘 다 없으면 페이지에 '참조 이미지' 묶음이 나오지 않는다.
+
+```yaml
+paths:
+  snapref_adapter: out/snapref-assets/snapref_v2a
+  snapref_encoder: out/vae/qwen_image_vae_encoder_dyn32_2d
+```
+
+SnapRef용 그래프가 없는 모델은 안내를 남기고 참조 없이 생성한다. 따라서 모델을 하나씩 추가해도 된다.
+
+## 그래프 규약 (요약)
+
+- 트레이스에는 `pos_off` (3,) · `mode_vec` (1,1,2048)만 넣는다. 전용 LoRA 가지를 트레이스에 넣으면 운영 후처리(fuse · lora slots)의 구조 식별이 깨진다 → 수술로 붙인다.
+- 전용 LoRA 가지: `y' = y + Σ_s scale[s] · MatMul(MatMul(x, A_s), B_s)`, s = (ref, tgt, style). 타깃용 그래프에는 tgt만, 레퍼런스 패스용에는 ref(+style)만 둔다(한 그래프에 다 두면 스텝이 20% 느려진다).
+- 표준 커널: 참조 K/V는 `(1, 토큰, 2048)` fp16. 참조를 쓰지 않는 호출(무조건 호출 포함)은 **길이 0**을 준다 — 새 입력을 전부 0으로 주면 원래 그래프와 같은 값이다.
+- WebNN: 형상이 고정이라 길이 0이 없다. 타깃용 그래프는 참조를 쓰는 장에서만 올리고(`ref_n` 고정), `pos_off` · `mode_vec` · 전용 LoRA 스케일은 상수로 굳힌다.
+  K/V는 MatMul 피연산자 레이아웃 그대로 — K `(1,16,128,토큰)` · V `(1,16,토큰,128)`. 무조건 호출은 `_srTb`로 가린다: q·k에 16칸을 덧붙이고(q 쪽 1, 타깃 key 쪽 0),
+  참조 key 입력(144행)의 덧붙인 행에 b/16을 넣으면 그 key의 점수에 b가 더해진다(조건 0, 무조건 −30000). 스텝 시간은 같고 GPU 메모리를 약 2.4GB 더 쓴다.
+- int8 ConvRot: fp16 그래프를 `webnn_q8.py --like`로 그래프만 바꾼다. 전용 LoRA 가중치(이름 `snapref_*`)는 양자화하지 않는다.
+
+## 대조
+
+```bat
+python_embeded\python.exe <repo>\export\snapref\check_export.py --comfyui ComfyUI ^
+  --onnx <work>\<name>_q8a4fns_srT_x.onnx --ref-onnx <work>\<name>_q8a4fns_srR.onnx --io <work>\<name>.onnx.io.json
+
+python_embeded\python.exe <repo>\export\snapref\check_export_wnn.py --comfyui ComfyUI ^
+  --ref-onnx <work>\<name>_q8a4fns_wnnd_srR.onnx --tgt-onnx <work>\<name>_q8a4fns_wnnd_srT.onnx --io <work>\<name>_dyn_f16.onnx.io.json
+```
+
+PyTorch 래퍼 대비 상대 오차를 찍는다. Anima Turbo 기준: 표준(int8) 타깃 1.2% · 레퍼런스 패스 K 1.6% / V 2.9%, WebNN fp16 타깃 0.06% · K 0.09% / V 0.12%,
+WebNN int8 타깃 0.6% · K 1.0% / V 1.7%. 참조가 출력을 바꾸는 정도는 2~4%다.
