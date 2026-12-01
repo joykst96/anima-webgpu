@@ -1032,10 +1032,13 @@ button.lora-del:hover {
   filter: none;
 }
 
-/* 참조 이미지(SnapRef): 상자 하나 — 왼쪽 미리보기, 오른쪽 윗줄 파일 · 아랫줄 "따라 할 것" + 선택 (snapref-ui.js) */
+/* 참조 이미지(SnapRef): 칸마다 상자 하나 — 왼쪽 미리보기, 오른쪽 윗줄 파일 · 아랫줄 "따라 할 것" + 선택 + 지우기 (snapref-ui.js) */
+.snapref-row + .snapref-row {
+  margin-top: var(--space-1_5);
+}
 .snapref-row {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1_5) var(--gap-md);
   padding: var(--inset-sm);
@@ -1093,6 +1096,16 @@ button.lora-del:hover {
 }
 #snaprefStat {
   flex: 1;
+}
+/* 참조 크기 · 단색 배경 빼기 */
+.snapref-opts {
+  margin-top: var(--space-1_5);
+  flex-wrap: wrap;
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.snapref-opts select {
+  width: auto;
 }
 
 .check-label {

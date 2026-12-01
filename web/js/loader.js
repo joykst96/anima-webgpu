@@ -662,7 +662,7 @@ async function loadSession(name, url, onProgress) {
   }
   let graph = await cachedFetch(graphUrl, (f) => onProgress(f * 0.05));
   // SnapRef 그래프(_srT 타깃용 / _srR 레퍼런스 패스용 — snapref-state.js). 레퍼런스 패스용에는 픽셀 헤드 출력을 붙이지 않는다(v_pred를 쓰지 않는다).
-  const srKind = name.startsWith("dit:") ? (/_srT\.onnx$/.test(url) ? "target" : /_srR\.onnx$/.test(url) ? "ref" : null) : null;
+  const srKind = name.startsWith("dit:") ? (/_srT\.onnx$/.test(url) ? "target" : /_srRs?\.onnx$/.test(url) ? "ref" : null) : null; // _srRs = style 가지가 붙은 레퍼런스 패스용
   if (name.startsWith("dit:") && srKind !== "ref") graph = withPixelTap(name, graph);
 
   // 샤드 manifest는 DiT와 te(text_encoder) 산출물에 존재.
@@ -726,10 +726,11 @@ async function loadSession(name, url, onProgress) {
   // SnapRef 전용 LoRA 가중치: 그래프 옆의 .snapref_manifest.json이 파일 이름(bin)을 알려 주고, 파일은 어댑터 폴더(PATHS.snapref.adapter)에 있다.
   if (srKind) {
     const sm = await (await fetch(url + ".snapref_manifest.json")).json();
-    const binUrl = PATHS.snapref.adapter.slice(0, PATHS.snapref.adapter.lastIndexOf("/") + 1) + sm.bin;
-    log(`${name} 참조 어댑터 가중치 (${sm.bin})...`, "dim");
-    const data = await cachedFetch(binUrl, () => {});
-    ext.push({ path: sm.bin, data, get: () => cachedFetch(binUrl, () => {}, true) });
+    for (const bin of snaprefBins(sm)) {
+      log(`${name} 참조 어댑터 가중치 (${bin.path})...`, "dim");
+      const data = await cachedFetch(bin.url, () => {});
+      ext.push({ path: bin.path, data, get: () => cachedFetch(bin.url, () => {}, true) });
+    }
   }
   log(`${name} 컴파일 (셰이더 빌드)...`, "dim");
   const s = await createSession(graph, opts, ext);
@@ -912,10 +913,17 @@ function ditUrlFor(key) {
   const hasLora = lora.items.some((i) => i.src);
   return hasLora && MODELS[key].ditLora ? MODELS[key].ditLora : MODELS[key].dit;
 }
+// .snapref_manifest.json이 가리키는 전용 LoRA 가중치 파일들 [{ path(그래프가 부르는 이름), url }] — 어댑터 폴더(PATHS.snapref.adapter)에 있다.
+// 가지가 붙은 그래프(_srRs)는 bins에 둘(ref 가중치 + 가지 가중치), 나머지는 bin 하나.
+function snaprefBins(sm) {
+  const dir = PATHS.snapref.adapter.slice(0, PATHS.snapref.adapter.lastIndexOf("/") + 1);
+  return (sm.bins ?? [sm.bin]).map((path) => ({ path, url: dir + path }));
+}
 // SnapRef 레퍼런스 패스용 세션을 만든다(snapref.js가 한 번 돌리고 내린다). 가중치 샤드는 캐시에서 다시 읽는다. 그래프가 없으면 null.
-async function loadSnaprefRefSession(key, onProgress = () => {}) {
+// branch = 모드 전용 가지(style)가 붙은 그래프(<그래프>_srRs.onnx)로 — 그 가지의 가중치 파일을 더 받는다.
+async function loadSnaprefRefSession(key, onProgress = () => {}, branch = false) {
   if (key === "custom") return null;
-  const url = ditUrlFor(key).replace(/\.onnx$/, "_srR.onnx");
+  const url = ditUrlFor(key).replace(/\.onnx$/, branch ? "_srRs.onnx" : "_srR.onnx");
   if (!(await headOk(url))) return null;
   return loadSession(`dit:${key}:참조`, url, onProgress);
 }
@@ -1261,7 +1269,7 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false) {
     refN = 0;
   if (sr) {
     try {
-      sr.ext = { path: sr.bin, data: await cachedFetch(sr.binUrl, () => {}) };
+      sr.ext = { path: sr.bins[0].path, data: await cachedFetch(sr.bins[0].url, () => {}) };
       s = await withTimeout(createTapped(sr.graph, refTokens), WEBNN_CREATE_TIMEOUT_MS, "세션 생성 시간 초과 (브라우저가 그래프를 거부했을 수 있음)");
       refN = refTokens;
     } catch (e) {
@@ -1333,8 +1341,8 @@ async function webnnSnaprefFiles(d, kind) {
   if (await d.io.has(url)) {
     const sm = await d.io.json(url + ".snapref_manifest.json");
     const spUrl = url.replace(/\.onnx$/, "_sp.onnx"),
-      sp = kind !== "R" && d.useSp && (await d.io.has(spUrl));
-    if (sm) r = { graph: await d.io.bytes(sp ? spUrl : url), sp, bin: sm.bin, binUrl: PATHS.snapref.adapter.slice(0, PATHS.snapref.adapter.lastIndexOf("/") + 1) + sm.bin };
+      sp = !kind.startsWith("R") && d.useSp && (await d.io.has(spUrl));
+    if (sm) r = { graph: await d.io.bytes(sp ? spUrl : url), sp, bins: snaprefBins(sm) };
   }
   return (d.sr[kind] = r);
 }
@@ -1345,14 +1353,14 @@ async function webnnSnaprefAvailable(key, mask = false) {
 }
 // 레퍼런스 패스용 WebNN 세션을 참조 이미지의 latent 크기로 만든다. WebNN은 세션끼리 가중치를 나누지 않으므로 생성용 세션을 먼저 내린다 —
 // 돌린 뒤 호출한 쪽이 이 세션을 내리고 resizeWebnnDit로 생성용 세션을 다시 만든다(snapref.js). K/V 출력은 CPU로 받는다.
-async function createWebnnRefSession(key, h, w) {
+async function createWebnnRefSession(key, h, w, branch = false) {
   const d = ditSessions[key].wnnDyn,
-    sr = await webnnSnaprefFiles(d, "R");
+    sr = await webnnSnaprefFiles(d, branch ? "Rs" : "R"); // Rs = style 가지가 붙은 그래프
   if (!sr) return null;
   await releaseWebnnGen(key);
   const ext = await Promise.all(d.shards.map(async (p) => ({ path: p, data: await d.io.bytes(d.dir + p) })));
   if (d.lman) ext.push(await wnnLoraExternal(d));
-  ext.push({ path: sr.bin, data: await cachedFetch(sr.binUrl, () => {}) });
+  for (const bin of sr.bins) ext.push({ path: bin.path, data: await cachedFetch(bin.url, () => {}) });
   const ortW = await loadOrtWebnn();
   return withTimeout(
     ortW.InferenceSession.create(sr.graph, { executionProviders: [d.ep], externalData: ext, freeDimensionOverrides: { lat_h: h, lat_w: w } }),

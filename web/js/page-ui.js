@@ -372,7 +372,7 @@ function initFileDrop() {
     return { ref, lora: !ref || items.some((i) => !isRefImage(i)) };
   };
   // LoRA 파일 칸에 직접 놓으면 브라우저가 넣는다 (참조 이미지 칸은 여기서 종류를 가려 넣는다)
-  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file" && e.target.id !== "snaprefFile";
+  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file" && !e.target.id.startsWith("snaprefFile");
   let depth = 0;
   const leave = () => {
     depth = 0;
@@ -424,7 +424,8 @@ function initFileDrop() {
       $("nxLora").open = true;
       await loraReadsDone();
     }
-    pickSnaprefFile(dropped);
+    const row = e.target.closest?.(".snapref-row"); // 참조 칸 위에 놓았으면 그 칸부터 채운다
+    pickSnaprefFile(dropped, row ? Number(row.dataset.slot) : null);
   });
   // 왼쪽 열 밖에 놓으면 브라우저가 그 파일을 연다(Chrome은 새 탭) — 막는다.
   // 왼쪽 열과 파일 칸(고급 옵션 등)은 각자 받으므로 건드리지 않는다

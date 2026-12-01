@@ -17,7 +17,7 @@ import { decodeLatent } from "./vae.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { decodePixelHead } from "./pixel-head.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
-import { snaprefForJob, snapshotSnapref, webnnSessionForJob } from "./snapref.js";
+import { snaprefForJob, snaprefLabel, snapshotSnapref, webnnSessionForJob } from "./snapref.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
 
 // ───────── 생성 큐 + 러너 ─────────
@@ -106,7 +106,7 @@ function enqueueGenerate(expandFor = null) {
     easyCache: settings.easyCache,
     spectrum: settings.spectrum,
     pixelHead: settings.pixelHead,
-    snapref: snapshotSnapref(), // 참조 이미지(SnapRef): { image, mode } 또는 null
+    snapref: snapshotSnapref(), // 참조 이미지(SnapRef): { refs: [{ image, mode }, …] } 또는 null
     // LoRA는 현재 반영 상태를 그대로 씀(스냅샷 시점 lora.bin) — 별도 복사 불필요.
   };
   genQueue.push(job);
@@ -581,7 +581,7 @@ async function runJob(job) {
       (ec ? " · EasyCache" : "") +
       (sp ? " · Spectrum" : "") +
       (pixelDecoded ? " · 픽셀 헤드" : "") +
-      (sr.used ? ` · 참조(${job.snapref.mode})` : "");
+      (sr.used ? ` · 참조(${snaprefLabel(job.snapref)})` : "");
     $("genStat").textContent = metaTxt;
     if (folderMode.active) {
       // 폴더 자동저장: 디스크에 쓰고 objectURL 썸네일. dataURL 미보관.

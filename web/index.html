@@ -278,20 +278,43 @@
             <details class="nx-fold" id="nxSnapref" hidden>
               <summary><span>참조 이미지</span><span class="nx-sum" id="nxSnaprefSum">없음</span></summary>
               <div class="nx-fold-body">
-                <div class="text-xs text-muted lora-note">그림 한 장의 캐릭터와 그림체를 따라 그립니다 (SnapRef) · SPEED와 같이 쓸 수 없음 · 생성이 느려집니다</div>
+                <div class="text-xs text-muted lora-note">그림의 캐릭터나 그림체를 따라 그립니다 (SnapRef) · 두 장까지 · SPEED와 같이 쓸 수 없음 · 장수만큼 생성이 느려집니다</div>
                 <div class="text-xs text-muted lora-note">파일을 끌어다 놓거나, 아래 상자를 누르고 Ctrl+V로 붙여넣을 수 있습니다</div>
-                <div class="snapref-row" tabindex="0" role="group" aria-label="참조 이미지 — 붙여넣기 가능">
-                  <img id="snaprefThumb" class="snapref-thumb" alt="참조 이미지 미리보기" hidden />
-                  <input id="snaprefFile" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 파일" />
-                  <label for="snaprefMode">따라 할 것</label>
-                  <select id="snaprefMode">
+                <!-- 칸 둘 — 따라 할 것의 선택지는 어댑터에 있는 모드로 snapref-ui.js가 채운다 -->
+                <div class="snapref-row" data-slot="0" tabindex="0" role="group" aria-label="참조 이미지 1 — 붙여넣기 가능">
+                  <img id="snaprefThumb0" class="snapref-thumb" alt="참조 이미지 1 미리보기" hidden />
+                  <input id="snaprefFile0" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 1 파일" />
+                  <label for="snaprefMode0">따라 할 것</label>
+                  <select id="snaprefMode0">
                     <option value="cs">캐릭터 + 그림체</option>
                     <option value="char">캐릭터</option>
                   </select>
+                  <button id="btnSnaprefClear0" class="btn-mini secondary" type="button" hidden>지우기</button>
+                </div>
+                <div class="snapref-row" data-slot="1" tabindex="0" role="group" aria-label="참조 이미지 2 — 붙여넣기 가능">
+                  <img id="snaprefThumb1" class="snapref-thumb" alt="참조 이미지 2 미리보기" hidden />
+                  <input id="snaprefFile1" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 2 파일" />
+                  <label for="snaprefMode1">따라 할 것</label>
+                  <select id="snaprefMode1">
+                    <option value="cs">캐릭터 + 그림체</option>
+                    <option value="char">캐릭터</option>
+                  </select>
+                  <button id="btnSnaprefClear1" class="btn-mini secondary" type="button" hidden>지우기</button>
+                </div>
+                <!-- 참조를 읽는 비용 줄이기: 비용은 참조 토큰 수에 비례한다 (snapref.js) -->
+                <div class="hstack snapref-opts">
+                  <label for="snaprefMp" class="nx-inline">참조 크기</label>
+                  <select id="snaprefMp" title="참조를 이 넓이 이하로 줄여 씁니다. 작게 하면 그만큼 빨라지고 GPU 메모리를 덜 씁니다 (세부는 덜 따라옵니다)">
+                    <option value="1">1MP (기본)</option>
+                    <option value="0.5">0.5MP (빠름)</option>
+                  </select>
+                  <span class="check-label" title="참조의 배경이 단색이면 그 부분은 읽지 않습니다 — 빨라지고 GPU 메모리를 덜 씁니다">
+                    <input id="snaprefTrim" type="checkbox" />
+                    <label for="snaprefTrim" class="nx-inline">단색 배경 빼기</label>
+                  </span>
                 </div>
                 <div class="hstack lora-actions">
                   <button id="btnSnaprefApply" class="btn-mini" type="button" disabled>모델에 반영</button>
-                  <button id="btnSnaprefClear" class="btn-mini secondary" type="button" disabled>지우기</button>
                   <div id="snaprefStat" class="text-xs text-muted"></div>
                 </div>
               </div>

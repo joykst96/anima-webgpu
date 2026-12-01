@@ -5,15 +5,28 @@
 // 그래프는 둘이다(export 쪽 add_snapref.py, 가중치 샤드는 원래 그래프와 같은 파일):
 //   <dit>_srT.onnx  타깃용 — 입력 pos_off·mode_vec·lora_scale3·ref_k_i·ref_v_i가 늘고, tgt 전용 LoRA 가지가 붙는다
 //   <dit>_srR.onnx  레퍼런스 패스용 — ref 전용 LoRA 가지가 붙고, 출력 kv_k_i·kv_v_i가 늘어난다
+//   <dit>_srRs.onnx 레퍼런스 패스용 + style 가지(v2s 어댑터, add_style_branch.py) — style 모드의 참조만 이 그래프로 돈다(가중치 <adapter>.style.bin을 더 받는다)
 // 타깃용 그래프는 늘어난 입력을 전부 0(참조 길이 0)으로 주면 원래 그래프와 같은 값을 낸다.
 // WebNN(<dit>_wnnd…_srT.onnx / _srR.onnx)은 형상이 고정이라 참조 길이 0을 못 받는다 → 타깃용 그래프는 참조를 쓰는 장에서만 올리고
 // (참조 토큰 수까지 고정), pos_off·mode_vec·lora_scale3은 그래프에 상수로 굳혀 있다. K/V 레이아웃도 다르다(snapref.js의 WebNN 절).
 import { PATHS } from "./config.js";
 import { HAS_F16, ort } from "./ort.js";
 
-// image: { seq, name, width, height, data(Float32Array, [-1,1], CHW) } — 전처리가 끝난 참조 (snapref.js setSnaprefImage)
-// kv: 레퍼런스 패스 결과 — snapref.js ensureKv가 채운다
-const snap = { enabled: false, mode: "cs", image: null, info: null, latent: null, kv: null };
+// slots: 참조 칸 둘 — { image, mode }. image = { seq, name, width, height, data(Float32Array, [-1,1], CHW) } — 전처리가 끝난 참조 (snapref.js setSnaprefImage), 비었으면 null
+// enabled: 채운 칸이 있다 · info: 어댑터 정보(<adapter>.json — 모드 · mode_embed · 가지) · latents: 인코딩한 잠재(image.seq → 잠재)
+// kv: 지금 GPU에 올려 쓰는 K/V 묶음 · kvCache: 받아 둔 K/V 조각(참조·모드·출력 해상도별) — snapref.js의 "K/V 보관" 절
+const SNAPREF_SLOTS = 2;
+const snap = {
+  enabled: false,
+  slots: Array.from({ length: SNAPREF_SLOTS }, () => ({ image: null, mode: "cs" })),
+  // 참조를 읽는 비용(시간 · GPU 메모리는 참조 토큰 수에 비례한다)을 줄이는 설정 — snapref.js의 "비용 줄이기" 절
+  megapixels: 1.0, // 참조를 줄일 넓이(원본 노드의 ref_megapixels, 기본 1.0). 다음에 고르는 참조부터
+  trimBg: false, // 단색 배경의 토큰을 뺀다
+  info: null,
+  latents: new Map(),
+  kv: null,
+  kvCache: { base: "", sizes: [], parts: new Map() },
+};
 
 // 이 배포에 SnapRef 파일이 있는가 (config의 PATHS.snapref = { adapter, encoder })
 const snaprefAvailable = () => !!(PATHS.snapref && PATHS.snapref.adapter && PATHS.snapref.encoder);
@@ -44,4 +57,4 @@ function idleSnaprefFeed(s, scale3 = [0, 0, 0]) {
   return { feed, own };
 }
 
-export { hasSnaprefInputs, idleSnaprefFeed, snap, snaprefAvailable, snaprefWanted };
+export { SNAPREF_SLOTS, hasSnaprefInputs, idleSnaprefFeed, snap, snaprefAvailable, snaprefWanted };

@@ -4,9 +4,12 @@
 //   1) 참조 이미지를 원본 노드와 같은 규칙으로 줄인다(1MP 이하, 각 변 16의 배수, lanczos) — 고를 때 한 번 (setSnaprefImage)
 //   2) VAE 인코더로 잠재를 만든다 — 이미지마다 한 번
 //   3) 레퍼런스 패스: 그 잠재를 σ = 0, 위치 오프셋·모드 벡터·ref 전용 LoRA와 함께 레퍼런스용 그래프에 한 번 통과시켜
-//      블록마다 self-attention K/V를 받는다 — (이미지, 모드, 출력 해상도, 모델·LoRA)가 바뀔 때만
+//      블록마다 self-attention K/V를 받는다 — (이미지, 모드, 출력 해상도, 모델·LoRA)가 바뀔 때만. 출력 해상도는 최근 두 가지 것을 들고 있다("K/V 보관" 절)
 //   4) K/V를 GPU 버퍼로 올려 두고, 조건 호출의 ref_k_i·ref_v_i에 준다. 무조건 호출은 참조 길이 0(tgt 전용 LoRA는 양쪽 다 켠다).
 // 출력 해상도가 조건인 이유: 참조 토큰의 위치(RoPE)를 타깃 가운데에 맞춰 옮기는데, 그 오프셋이 타깃 크기에 달렸다.
+// 참조는 두 장까지(snap.slots): 2)·3)을 장마다 따로 돌고 K/V를 토큰 축으로 이어 붙인다(원본 노드의 image_2와 같다). 모드는 장마다 고른다 —
+// 원본은 노드 하나에 모드 하나이고 "캐릭터 참조와 그림체 참조를 함께 쓰는 것은 학습한 적이 없다"고 적는다(장마다 다른 모드는 kludge 노드의 mode_2와 같은 실험 기능).
+// style 모드는 가지가 있는 어댑터(snapref_v2s_pre1)에서만: 레퍼런스 패스를 가지가 붙은 그래프(<그래프>_srRs.onnx)로 돈다.
 // WebNN으로 올린 모델은 3)·4)가 다르다 — 이 파일의 "WebNN 경로" 절.
 import { $, log } from "./dom.js";
 import { PATHS } from "./config.js";
@@ -129,7 +132,7 @@ const U8_ROUNDTRIP = Uint8Array.from({ length: 256 }, (_, v) => Math.trunc(Math.
 
 // 이미지 파일(또는 Blob) → 참조 { seq, name, width, height, data: Float32Array CHW [-1, 1] }. 알파는 흰 배경에 합성한다.
 let imageSeq = 0;
-async function prepareReference(file) {
+async function prepareReference(file, megapixels = snap.megapixels) {
   const bmp = await createImageBitmap(file, { colorSpaceConversion: "none" });
   const w = bmp.width,
     h = bmp.height;
@@ -146,17 +149,122 @@ async function prepareReference(file) {
     rgb[j + 1] = U8_ROUNDTRIP[rgba[i + 1]];
     rgb[j + 2] = U8_ROUNDTRIP[rgba[i + 2]];
   }
-  const [dw, dh] = refSize(w, h);
+  const [dw, dh] = refSize(w, h, megapixels);
   const out = resizeLanczos(rgb, w, h, dw, dh),
     n = dw * dh,
     data = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) data[c * n + i] = Math.fround(out[i * 3 + c] / 255) * 2 - 1;
   return { seq: ++imageSeq, name: file.name ?? "", srcWidth: w, srcHeight: h, width: dw, height: dh, data };
 }
-// 참조 이미지를 바꾼다(null이면 지움). 받아 둔 잠재·K/V는 다음 생성 때 새로 만든다.
-async function setSnaprefImage(file) {
-  snap.image = file ? await prepareReference(file) : null;
-  return snap.image;
+// slot번 칸의 참조 이미지를 바꾼다(null이면 지움). 받아 둔 잠재·K/V는 다음 생성 때 새로 만든다.
+async function setSnaprefImage(file, slot = 0) {
+  const img = file ? await prepareReference(file) : null;
+  snap.slots[slot].image = img;
+  snap.enabled = snap.slots.some((s) => s.image);
+  return img;
+}
+
+// ───────── 비용 줄이기: 단색 배경의 토큰 빼기 ─────────
+// 참조를 읽는 비용은 참조 토큰 수에 비례한다(self-attention의 key가 그만큼 늘어난다). 캐릭터 설정화처럼 배경이 단색이면 토큰의 절반 넘게가 배경이다 —
+// 레퍼런스 패스는 그림 전체로 돌고(값이 달라지지 않게), 받아 둔 K/V에서 배경 토큰만 뺀다. 토큰 하나 = 그림의 16×16 조각, 행 우선.
+// 돌려주는 값: 조각마다 1(남김) / 0(뺌)인 Uint8Array. 배경이 단색이 아니거나 뺄 것이 적으면 null(그대로 쓴다).
+const BG_TOL = 0.1; // 배경색에서 이만큼([-1, 1] 눈금, 약 13/255) 안이면 배경으로 본다
+function foregroundTokens(img) {
+  if (img.fg !== undefined) return img.fg;
+  const W = img.width,
+    H = img.height,
+    wp = W / 16,
+    hp = H / 16,
+    n = W * H,
+    d = img.data;
+  // 조각의 채널별 평균 [r, g, b]
+  const mean = (py, px) => {
+    const s = [0, 0, 0];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) for (let c = 0; c < 3; c++) s[c] += d[c * n + (py * 16 + y) * W + px * 16 + x];
+    return s.map((v) => v / 256);
+  };
+  // 조각의 모든 화소가 색 col에서 BG_TOL 안인가
+  const flat = (py, px, col) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) for (let c = 0; c < 3; c++) if (Math.abs(d[c * n + (py * 16 + y) * W + px * 16 + x] - col[c]) > BG_TOL) return false;
+    return true;
+  };
+  // 배경색 = 네 귀퉁이 조각의 평균. 귀퉁이가 저마다 단색이고 서로 같은 색일 때만 단색 배경으로 본다
+  const corners = [
+    [0, 0],
+    [0, wp - 1],
+    [hp - 1, 0],
+    [hp - 1, wp - 1],
+  ];
+  const bg = corners.map(([y, x]) => mean(y, x)).reduce((a, m) => a.map((v, c) => v + m[c] / 4), [0, 0, 0]);
+  img.fg = null;
+  if (!corners.every(([y, x]) => flat(y, x, bg))) return null;
+  // 배경 = 배경색 단색인 조각 가운데 그림 가장자리에서 이어진 것만(4방향). 인물 안쪽의 같은 색 면(흰 배경 위의 흰 옷 등)은 윤곽에 막혀 남는다
+  const fgRaw = new Uint8Array(hp * wp).fill(1),
+    stack = [];
+  const visit = (y, x) => {
+    if (y < 0 || y >= hp || x < 0 || x >= wp || !fgRaw[y * wp + x] || !flat(y, x, bg)) return;
+    fgRaw[y * wp + x] = 0;
+    stack.push(y, x);
+  };
+  for (let x = 0; x < wp; x++) visit(0, x), visit(hp - 1, x);
+  for (let y = 0; y < hp; y++) visit(y, 0), visit(y, wp - 1);
+  while (stack.length) {
+    const x = stack.pop(),
+      y = stack.pop();
+    visit(y - 1, x), visit(y + 1, x), visit(y, x - 1), visit(y, x + 1);
+  }
+  // 윤곽 바깥 한 칸까지 남긴다(가장자리의 문맥)
+  const keep = new Uint8Array(hp * wp);
+  let kept = 0;
+  for (let y = 0; y < hp; y++)
+    for (let x = 0; x < wp; x++) {
+      let k = 0;
+      for (let dy = -1; dy <= 1 && !k; dy++) for (let dx = -1; dx <= 1 && !k; dx++) k = y + dy >= 0 && y + dy < hp && x + dx >= 0 && x + dx < wp ? fgRaw[(y + dy) * wp + x + dx] : 0;
+      keep[y * wp + x] = k;
+      kept += k;
+    }
+  if (kept === 0 || kept > 0.85 * hp * wp) return null;
+  // 남기는 수를 TOKEN_ALIGN의 배수로 올린다 — 남긴 것 바로 옆의 배경 조각을 더 남긴다(아래 TOKEN_ALIGN 설명)
+  for (let i = 0; kept % TOKEN_ALIGN && i < hp * wp; i++) {
+    const y = (i / wp) | 0,
+      x = i % wp;
+    if (keep[i] || !((x > 0 && keep[i - 1]) || (x < wp - 1 && keep[i + 1]) || (y > 0 && keep[i - wp]) || (y < hp - 1 && keep[i + wp]))) continue;
+    keep[i] = 1;
+    kept++;
+  }
+  img.fg = keep;
+  return keep;
+}
+// WebNN(DirectML)은 참조 토큰 수가 8의 배수가 아니면 느린 경로를 탄다 — 2026-12-01 실측(Turbo fp16 1024², 한 장): 토큰 1760개 4.5초 · 4056개 5.6초인데
+// 1980개(4의 배수)와 939개(홀수)는 6.0초였다. 그래서 토큰 수를 8의 배수로 맞춘다: 배경을 뺄 때는 배경 조각을 몇 개 더 남기고(위),
+// 빼지 않는 WebNN 참조는 끝의 몇 개(7개 이하, 그림의 오른쪽 아래 구석)를 뺀다(referencePass).
+const TOKEN_ALIGN = 8;
+// 이 참조에서 읽게 될 토큰 수(화면 안내용 — snapref-ui.js). WebNN이 끝에서 몇 개 더 빼는 것은 세지 않는다.
+function referenceTokens(img, trim = snap.trimBg) {
+  const keep = trim ? foregroundTokens(img) : null;
+  return keep ? keep.reduce((a, b) => a + b, 0) : (img.width / 16) * (img.height / 16);
+}
+// K/V 하나에서 keep인 토큰만 남긴다. 표준 (1, T, 2048) — 행을 고른다 / WebNN K (1,16,128,T) — 열을 고른다 · V (1,16,T,128) — 헤드마다 행을 고른다
+function pickTokens({ data, dims }, keep, kept) {
+  const T = keep.length,
+    idx = [];
+  for (let i = 0; i < T; i++) if (keep[i]) idx.push(i);
+  if (dims.length === 3) {
+    const w = dims[2],
+      out = new data.constructor(kept * w);
+    idx.forEach((t, j) => out.set(data.subarray(t * w, (t + 1) * w), j * w));
+    return { data: out, dims: [1, kept, w] };
+  }
+  if (dims[3] === T) {
+    const rows = dims[1] * dims[2],
+      out = new data.constructor(rows * kept);
+    for (let r = 0; r < rows; r++) for (let j = 0; j < kept; j++) out[r * kept + j] = data[r * T + idx[j]];
+    return { data: out, dims: [1, dims[1], dims[2], kept] };
+  }
+  const w = dims[3],
+    out = new data.constructor(dims[1] * kept * w);
+  for (let h = 0; h < dims[1]; h++) idx.forEach((t, j) => out.set(data.subarray((h * T + t) * w, (h * T + t + 1) * w), (h * kept + j) * w));
+  return { data: out, dims: [1, dims[1], kept, w] };
 }
 
 // ───────── 2) VAE 인코딩 ─────────
@@ -228,63 +336,84 @@ async function adapterInfo() {
   return snap.info;
 }
 const f16 = (f32) => (HAS_F16 ? new Float16Array(f32) : f32ToF16(f32));
+// 그 모드가 타는 어댑터의 전용 가지(v2s의 style). 가지를 타는 모드는 가지가 붙은 레퍼런스 패스용 그래프(<그래프>_srRs.onnx)로 돈다. 없으면 null.
+const branchOf = (info, mode) => Object.keys(info.branches ?? {}).find((b) => info.branches[b].modes.includes(mode)) ?? null;
+const sayRef = (m) => {
+  $("genStat").textContent = m;
+  log(m, "dim");
+};
+// 아직 잠재가 없는 참조를 인코딩한다 (snap.latents: 이미지 seq → 잠재)
+async function ensureLatents(refs) {
+  for (const { image: img } of refs) {
+    if (snap.latents.has(img.seq)) continue;
+    const t0 = performance.now();
+    sayRef(`참조 이미지 인코딩 (${img.width}×${img.height})...`);
+    snap.latents.set(img.seq, await encodeReference(img));
+    log(`참조 이미지 인코딩 끝 (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "dim");
+  }
+}
+function checkModes(info, todo) {
+  for (const { ref } of todo) if (!info.modes.includes(ref.mode)) throw new Error(`이 어댑터에는 "${ref.mode}" 모드가 없음 (있는 모드: ${info.modes.join(", ")})`);
+}
 
-// (이미지, 모드, 타깃 latent 크기, 지금 올라간 가중치)에 대한 K/V를 만든다 → { key, tokens, cpu: { ref_k_i / ref_v_i: { data(fp16 배열), dims } }, gpu: null }
-async function runReferencePass(job, latH, latW, key) {
-  const info = await adapterInfo(),
-    img = job.snapref.image,
-    mode = job.snapref.mode,
-    mi = info.modes.indexOf(mode);
-  if (mi < 0) throw new Error(`이 어댑터에는 '${mode}' 모드가 없음 (있는 모드: ${info.modes.join(", ")})`);
-  const say = (m) => {
-    $("genStat").textContent = m;
-    log(m, "dim");
-  };
-  const t0 = performance.now();
+// todo([{ ref: { image, mode } }])의 K/V 조각을 만든다 → [{ tokens, cpu: { ref_k_i / ref_v_i: { data(fp16 배열), dims } } }] (todo 순서).
+// 참조마다 따로 돈다(원본 노드와 같다 — 장마다 자기 크기로 타깃 가운데에 놓인다). 모드도 장마다 다를 수 있다.
+async function runReferencePasses(job, latH, latW, todo) {
+  const info = await adapterInfo();
+  checkModes(info, todo);
   // 참조 쪽 문맥은 빈 캡션(원본 노드의 기본값). 텍스트 인코더가 올라와 있는 지금 만들어 둔다
   const ctx = await encodePrompt("", false);
   // 생성용 세션을 전부 내리고(GPU를 비우고) 인코딩과 레퍼런스 패스를 돈 뒤 다시 올린다. 못 내리면 겹쳐서 돈다(GPU를 더 쓴다).
   const parked = await parkForSnapref(job.modelKey);
   if (!parked) log("참조 이미지 — 생성용 모델을 올려 둔 채로 준비합니다(모델 캐시를 쓸 수 없어 내렸다 올리지 못함 — GPU 메모리를 더 씁니다)", "dim");
   try {
-    return await referencePassBody(job, latH, latW, key, info, img, mode, mi, ctx, say, t0, () => loadSnaprefRefSession(job.modelKey));
+    await ensureLatents(todo.map((t) => t.ref));
+    const open = (lat, branch) => loadSnaprefRefSession(job.modelKey, undefined, branch);
+    return await referencePasses(latH, latW, todo, info, ctx, open, (lat, branch) => (branch ? "s" : ""));
   } finally {
+    disposeTensor(ctx.ctx);
     if (parked) {
-      say("참조 이미지 — 생성용 모델 다시 올리는 중...");
+      sayRef("참조 이미지 — 생성용 모델 다시 올리는 중...");
       await lowVramRestore();
     }
   }
 }
-// openRef(lat) = 레퍼런스 패스용 세션을 만든다(표준: _srR 그래프의 WebGPU 세션 / WebNN: 참조 크기로 고정한 WebNN 세션). 없으면 null.
-// K/V는 그래프가 낸 레이아웃 그대로 받아 둔다: 표준 (1, 토큰, 2048) / WebNN K (1,16,128,토큰) · V (1,16,토큰,128).
-async function referencePassBody(job, latH, latW, key, info, img, mode, mi, ctx, say, t0, openRef) {
-  let lat = snap.latent;
-  try {
-    if (!lat || lat.seq !== img.seq) {
-      say(`참조 이미지 인코딩 (${img.width}×${img.height})...`);
-      lat = snap.latent = await encodeReference(img);
-    }
-  } catch (e) {
-    disposeTensor(ctx.ctx);
-    throw e;
-  }
-  const tEnc = performance.now();
-  say("참조 이미지 — 레퍼런스 패스용 모델 올리는 중...");
-  const ref = await openRef(lat).catch((e) => {
-    disposeTensor(ctx.ctx);
-    throw e;
+// 세션 하나로 돌 수 있는 참조끼리 묶어 돈다 — sessionKey(lat, branch)가 같은 것끼리: 가지 유무(그래프가 다르다), WebNN이면 참조 크기도(형상 고정).
+// openRef(lat, branch) = 레퍼런스 패스용 세션을 만든다(표준: _srR / _srRs 그래프의 WebGPU 세션 · WebNN: 참조 크기로 고정한 WebNN 세션). 없으면 null.
+async function referencePasses(latH, latW, todo, info, ctx, openRef, sessionKey) {
+  const out = new Array(todo.length),
+    groups = new Map();
+  todo.forEach((t, i) => {
+    const k = sessionKey(snap.latents.get(t.ref.image.seq), !!branchOf(info, t.ref.mode));
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
   });
-  if (!ref) {
-    disposeTensor(ctx.ctx);
-    throw new Error("이 모델에는 SnapRef 레퍼런스 패스용 그래프가 없음");
+  for (const idx of groups.values()) {
+    const first = todo[idx[0]].ref,
+      branch = !!branchOf(info, first.mode);
+    sayRef("참조 이미지 — 레퍼런스 패스용 모델 올리는 중...");
+    const ref = await openRef(snap.latents.get(first.image.seq), branch);
+    if (!ref) throw new Error(branch ? `이 모델에는 "${first.mode}" 모드의 레퍼런스 패스용 그래프가 없음` : "이 모델에는 SnapRef 레퍼런스 패스용 그래프가 없음");
+    try {
+      for (const i of idx) out[i] = await referencePass(ref, todo[i].ref, latH, latW, info, ctx);
+    } finally {
+      await ref.release().catch(() => {});
+    }
   }
-  const own = [ctx.ctx];
+  return out;
+}
+// 참조 하나를 레퍼런스용 세션에 한 번 통과시킨다. K/V는 그래프가 낸 레이아웃 그대로 받아 둔다: 표준 (1, 토큰, 2048) / WebNN K (1,16,128,토큰) · V (1,16,토큰,128).
+async function referencePass(ref, { image: img, mode, trim }, latH, latW, info, ctx) {
+  const lat = snap.latents.get(img.seq),
+    mi = info.modes.indexOf(mode),
+    own = [];
   const t = (type, data, dims) => {
     const x = new ort.Tensor(type, data, dims);
     own.push(x);
     return x;
   };
   let out = null;
+  const t0 = performance.now();
   try {
     const feed = {
       latent: t("float16", lat.data, [1, LAT_C, 1, lat.h, lat.w]),
@@ -292,27 +421,36 @@ async function referencePassBody(job, latH, latW, key, info, img, mode, mi, ctx,
       context: ctx.ctx,
       pos_off: t("float32", Float32Array.from(refOffsets(info, latH, latW, lat.h, lat.w)), [3]),
       mode_vec: t("float32", Float32Array.from(info.mode_embed[mi]), [1, 1, HIDDEN]),
-      lora_scale3: t("float32", Float32Array.of(1, 0, mode === "style" ? 1 : 0), [3]), // (ref, tgt, style)
+      lora_scale3: t("float32", Float32Array.of(1, 0, branchOf(info, mode) ? 1 : 0), [3]), // (ref, tgt, style 가지)
     };
     if (ref.inputNames.includes("negpip_mask")) feed.negpip_mask = t("float16", f16(new Float32Array(CTX_LEN).fill(1)), [1, CTX_LEN, 1]);
     if (ref.inputNames.includes("lora_scale")) feed.lora_scale = t("float32", Float32Array.of(loraGraphScale()), [1]); // 사용자 LoRA는 레퍼런스 패스에도 같은 강도로
     const names = ref.outputNames.filter((n) => n.startsWith("kv_"));
-    say("참조 이미지 — 레퍼런스 패스...");
+    sayRef("참조 이미지 — 레퍼런스 패스...");
     out = await ref.run(feed, names);
     const cpu = {};
     for (const n of names) cpu[n.replace("kv_", "ref_")] = { data: out[n].data.slice(), dims: out[n].dims.slice() };
     const vd = out[names.find((n) => n.startsWith("kv_v_"))].dims; // V: 표준 (1, 토큰, 2048) / WebNN (1, 16, 토큰, 128)
-    const tokens = vd[vd.length - 2];
-    log(
-      `참조 준비 끝 — ${img.width}×${img.height}, 토큰 ${tokens}, 모드 ${mode} ` +
-        `(인코딩 ${((tEnc - t0) / 1000).toFixed(1)}s + 레퍼런스 패스 ${((performance.now() - tEnc) / 1000).toFixed(1)}s)`,
-      "ok",
-    );
-    return { key, tokens, cpu, gpu: null };
+    let tokens = vd[vd.length - 2],
+      note = "";
+    let keep = trim ? foregroundTokens(img) : null; // 단색 배경의 토큰을 뺀다("비용 줄이기" 절). 배경이 단색이 아니면 그대로
+    if (keep && keep.length === tokens) note = "배경";
+    else {
+      // WebNN 레이아웃(4차원)이고 토큰 수가 TOKEN_ALIGN의 배수가 아니면 끝의 몇 개를 뺀다(느린 경로를 피한다 — TOKEN_ALIGN 설명)
+      keep = vd.length === 4 && tokens % TOKEN_ALIGN ? new Uint8Array(tokens).fill(1).fill(0, tokens - (tokens % TOKEN_ALIGN)) : null;
+      note = "끝";
+    }
+    if (keep) {
+      const kept = keep.reduce((a, b) => a + b, 0);
+      for (const n of Object.keys(cpu)) cpu[n] = pickTokens(cpu[n], keep, kept);
+      note = ` (${note} ${tokens - kept}개 뺌)`;
+      tokens = kept;
+    } else note = "";
+    log(`참조 준비 끝 — ${img.width}×${img.height}, 토큰 ${tokens}${note}, 모드 ${mode} (레퍼런스 패스 ${((performance.now() - t0) / 1000).toFixed(1)}s)`, "ok");
+    return { tokens, cpu };
   } finally {
     disposeRun(out);
     own.forEach(disposeTensor);
-    await ref.release().catch(() => {});
   }
 }
 
@@ -327,32 +465,109 @@ function dropGpu(kv) {
   }
   kv.gpu = null;
 }
+// 조각들을 토큰 축으로 이어 붙여 올린다. 표준 레이아웃 (1, 토큰, 2048)은 조각을 차례로 쓰면 그대로 이어 붙인 것이다 — CPU에서 합친 사본을 만들지 않는다.
 async function uploadKv(kv) {
   const device = await ort.env.webgpu.device;
   if (kv.gpu && kv.gpu.device === device) return kv.gpu.feed;
   dropGpu(kv);
   const bufs = [],
     feed = {};
-  for (const [name, { data, dims }] of Object.entries(kv.cpu)) {
-    const buf = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(buf, 0, data);
+  for (const name of Object.keys(kv.parts[0].cpu)) {
+    const size = kv.parts.reduce((n, p) => n + p.cpu[name].data.byteLength, 0);
+    const buf = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    let off = 0;
+    for (const p of kv.parts) {
+      device.queue.writeBuffer(buf, off, p.cpu[name].data);
+      off += p.cpu[name].data.byteLength;
+    }
     bufs.push(buf);
-    feed[name] = ort.Tensor.fromGpuBuffer(buf, { dataType: "float16", dims });
+    feed[name] = ort.Tensor.fromGpuBuffer(buf, { dataType: "float16", dims: [1, kv.tokens, HIDDEN] });
   }
   kv.gpu = { device, bufs, feed };
   return feed;
 }
 
-// 받아 둔 잠재·K/V를 버린다 (참조를 지울 때)
-function clearSnaprefCache() {
+// ───────── K/V 보관 ─────────
+// K/V 조각 하나 = (참조 이미지, 모드, 출력 해상도)의 레퍼런스 패스 결과. 출력 해상도마다 다르다(위치 오프셋).
+// 지금 고른 참조들의 조각을 최근 두 해상도까지 CPU에 들고 있어, 해상도를 번갈아 쓰거나 참조 하나만 바꿀 때 레퍼런스 패스(세션을 내렸다 올리는 것까지 수십 초)를
+// 다시 돌지 않는다 — 원본 노드(68f635b)의 캐시 2칸과 같은 생각. 조각 하나가 RAM 약 0.9GB(참조 1MP, fp16) → 참조 2장 × 해상도 2가지면 약 3.7GB.
+// snap.kvCache = { base, sizes, parts }: base = 조각들이 함께 따르는 조건(모델·가중치 세대, WebNN이면 레이아웃도) — 바뀌면 전부 버린다.
+//   sizes = 최근에 쓴 출력 해상도("HxW" latent, 최근 것이 앞), parts = Map("<seq>|<모드>@<HxW>" → { sig, size, tokens, cpu }).
+// snap.kv = 지금 쓰는 묶음 { id, size, tokens(합), parts(참조 순서), gpu, layout } — GPU에는 이것만 올려 둔다.
+const KV_SIZES = 2;
+const refSig = (r) => `${r.image.seq}|${r.mode}${r.trim ? "|trim" : ""}`;
+function clearKv() {
   dropGpu(snap.kv);
   snap.kv = null;
-  snap.latent = null;
+  snap.kvCache.parts.clear();
+  snap.kvCache.sizes = [];
+  snap.kvCache.base = "";
+}
+// 묶음 하나를 버린다 (올리다 실패했을 때 — 다음 장에서 다시 만든다)
+function forgetKv(kv) {
+  if (!kv) return;
+  dropGpu(kv);
+  for (const p of kv.parts) snap.kvCache.parts.delete(`${p.sig}@${p.size}`);
+  if (snap.kv === kv) snap.kv = null;
+}
+// refs([{ image, mode }])의 size 해상도 묶음을 지금 쓰는 묶음으로 만든다. 받아 둔 조각이 없는 참조만 make(todo)로 만든다(레퍼런스 패스).
+async function ensureKv(base, size, refs, make, layout) {
+  const c = snap.kvCache;
+  if (c.base !== base) {
+    clearKv();
+    c.base = base;
+  }
+  c.sizes = [size, ...c.sizes.filter((s) => s !== size)].slice(0, KV_SIZES);
+  const sigs = refs.map(refSig),
+    seqs = refs.map((r) => r.image.seq);
+  // 지금 고른 참조의, 최근 두 해상도의 조각만 남긴다. 잠재도 지금 고른 참조 것만.
+  for (const [k, p] of c.parts) if (!c.sizes.includes(p.size) || !sigs.includes(p.sig)) c.parts.delete(k);
+  for (const seq of [...snap.latents.keys()]) if (!seqs.includes(seq)) snap.latents.delete(seq);
+  const id = `${size}#${sigs.join(",")}`;
+  if (snap.kv && snap.kv.id === id) return snap.kv;
+  dropGpu(snap.kv); // 다른 묶음의 GPU 사본을 놓는다 — 레퍼런스 패스가 돌 때도 GPU가 비어 있게
+  snap.kv = null;
+  const todo = refs.map((ref, i) => ({ ref, sig: sigs[i] })).filter((t, i, a) => !c.parts.has(`${t.sig}@${size}`) && a.findIndex((o) => o.sig === t.sig) === i);
+  const px = size
+    .split("x")
+    .reverse()
+    .map((n) => n * 8)
+    .join("×");
+  if (todo.length) {
+    const made = await make(todo);
+    todo.forEach((t, i) => c.parts.set(`${t.sig}@${size}`, { sig: t.sig, size, ...made[i] }));
+    if (todo.length < new Set(sigs).size) log(`참조 이미지 — 나머지는 받아 둔 K/V를 다시 씀 (${px})`, "dim");
+  } else log(`참조 이미지 — 받아 둔 K/V를 다시 씀 (${px})`, "dim");
+  const parts = sigs.map((s) => c.parts.get(`${s}@${size}`));
+  snap.kv = { id, size, tokens: parts.reduce((n, p) => n + p.tokens, 0), parts, gpu: null, layout };
+  return snap.kv;
+}
+
+// 받아 둔 잠재·K/V 가운데 지금 칸에 없는 참조의 것을 버린다 (참조를 지우거나 바꿀 때). 칸이 다 비면 전부 버린다.
+function clearSnaprefCache() {
+  const seqs = snap.slots.filter((s) => s.image).map((s) => s.image.seq);
+  if (!seqs.length) {
+    clearKv();
+    snap.latents.clear();
+    return;
+  }
+  const keep = (sig) => seqs.includes(Number(sig.split("|")[0]));
+  if (snap.kv && !snap.kv.parts.every((p) => keep(p.sig))) {
+    dropGpu(snap.kv);
+    snap.kv = null;
+  }
+  for (const [k, p] of snap.kvCache.parts) if (!keep(p.sig)) snap.kvCache.parts.delete(k);
+  for (const seq of [...snap.latents.keys()]) if (!seqs.includes(seq)) snap.latents.delete(seq);
 }
 
 // ───────── 생성 한 장의 입력 ─────────
-// 큐에 넣을 때의 참조 상태 (queue.js enqueueGenerate). 참조를 쓰지 않으면 null.
-const snapshotSnapref = () => (snap.enabled && snap.image ? { image: snap.image, mode: snap.mode } : null);
+// 큐에 넣을 때의 참조 상태 (queue.js enqueueGenerate): { refs: [{ image, mode, trim }, …] } — 칸 순서대로, 채운 칸만. 참조를 쓰지 않으면 null.
+function snapshotSnapref() {
+  const refs = snap.slots.filter((s) => s.image).map((s) => ({ image: s.image, mode: s.mode, trim: !!snap.trimBg }));
+  return snap.enabled && refs.length ? { refs } : null;
+}
+// 생성 정보에 적을 말: "cs" / "char+style"
+const snaprefLabel = (sr) => sr.refs.map((r) => r.mode).join("+");
 
 // 이 장의 DiT 호출에 더할 입력 { pos, neg, used, dispose }. pos = 조건 호출, neg = 무조건 호출(참조 길이 0).
 // 타깃용 그래프가 아니면 빈 입력, 참조를 쓰지 않는 장이면 전부 0(원래 그래프와 같은 값).
@@ -379,13 +594,9 @@ async function snaprefForJob(job, latH, latW) {
     return off;
   }
   try {
-    const key = [job.snapref.image.seq, job.snapref.mode, latH, latW, job.modelKey, loadState.ditGen].join("|");
-    if (!snap.kv || snap.kv.key !== key) {
-      dropGpu(snap.kv);
-      snap.kv = null;
-      snap.kv = await runReferencePass(job, latH, latW, key);
-    }
-    const refFeed = await uploadKv(snap.kv);
+    const base = [job.modelKey, loadState.ditGen].join("|");
+    const kv = await ensureKv(base, `${latH}x${latW}`, job.snapref.refs, (todo) => runReferencePasses(job, latH, latW, todo));
+    const refFeed = await uploadKv(kv);
     idle.own.forEach(disposeTensor);
     const on = idleSnaprefFeed(sess.dit, [0, 1, 0]); // tgt 전용 LoRA는 참조를 쓰는 장의 모든 호출에 켠다
     return { pos: { ...on.feed, ...refFeed }, neg: on.feed, used: true, dispose: () => on.own.forEach(disposeTensor) };
@@ -401,6 +612,7 @@ async function snaprefForJob(job, latH, latW) {
 //   참조를 쓰는 장   생성용 세션 내림 → 인코딩(WebGPU) → 레퍼런스 패스용 세션(<그래프>_srR, 참조 크기) → K/V를 CPU로 → 내림
 //                    → 타깃용 세션(<그래프>_srT, 타깃 크기 + 참조 토큰 수 고정) → K/V를 GPU 텐서(MLTensor)로 올림
 //   참조를 안 쓰는 장 원래 그래프의 세션(해상도만 맞춘다)
+// 참조가 두 장이면 레퍼런스 패스용 세션을 참조 크기마다 만든다(크기가 같으면 한 번). 타깃용 세션의 참조 토큰 수는 두 장의 합이다.
 // K/V는 그래프의 MatMul 피연산자 레이아웃 그대로다: ref_k_i (1,16,128,토큰) · ref_v_i (1,16,토큰,128), fp16.
 // 타깃용 그래프에는 pos_off·mode_vec·tgt 전용 LoRA 스케일이 상수로 굳혀 있어 입력은 참조 K/V뿐이다.
 // 무조건 호출(CFG > 1)은 참조를 읽지 않아야 하는데 참조 길이를 0으로 줄 수 없다 → 가림 변형(<그래프>_srTb)을 쓴다:
@@ -423,63 +635,64 @@ async function webnnSessionForJob(job) {
     return plain();
   }
   try {
-    // K/V는 가림 여부와 무관하다(레퍼런스 패스는 같다). 올려 둔 텐서의 모양만 다르다 → 가림 여부가 바뀌면 다시 만든다(CPU 사본을 놓았으므로)
-    const kvKey = ["webnn", mask ? "mask" : "", job.snapref.image.seq, job.snapref.mode, H, W, key, loadState.ditGen].join("|");
-    if (!snap.kv || snap.kv.key !== kvKey) {
-      dropGpu(snap.kv);
-      snap.kv = null;
-      snap.kv = await runReferencePassWebnn(job, H, W, kvKey);
-    }
-    if (!fits(snap.kv.tokens) && !(await resizeWebnnDit(key, H, W, snap.kv.tokens, mask))) throw new Error("타깃용 세션을 만들지 못함");
+    // K/V는 가림 여부와 무관하다(레퍼런스 패스는 같다). 올려 둔 텐서의 모양만 다르다 → 가림 여부가 바뀌면 CPU 사본에서 다시 올린다(uploadKvWebnn)
+    const base = ["webnn", key, loadState.ditGen].join("|");
+    const kv = await ensureKv(base, `${H}x${W}`, job.snapref.refs, (todo) => runReferencePassesWebnn(job, H, W, todo), "webnn");
+    if (!fits(kv.tokens) && !(await resizeWebnnDit(key, H, W, kv.tokens, mask))) throw new Error("타깃용 세션을 만들지 못함");
   } catch (e) {
     console.error(e);
     log(`참조 이미지를 쓰지 못함 — ${e.message}. 참조 없이 생성`, "err");
     await plain();
   }
 }
-async function runReferencePassWebnn(job, latH, latW, key) {
-  const info = await adapterInfo(),
-    img = job.snapref.image,
-    mode = job.snapref.mode,
-    mi = info.modes.indexOf(mode);
-  if (mi < 0) throw new Error(`이 어댑터에는 '${mode}' 모드가 없음 (있는 모드: ${info.modes.join(", ")})`);
-  const say = (m) => {
-    $("genStat").textContent = m;
-    log(m, "dim");
-  };
-  const t0 = performance.now();
+async function runReferencePassesWebnn(job, latH, latW, todo) {
+  const info = await adapterInfo();
+  checkModes(info, todo);
   const ctx = await encodePrompt("", false); // 참조 쪽 문맥은 빈 캡션
   // 생성용 WebNN 세션을 먼저 내려 GPU를 비운다(인코딩은 WebGPU에서 돈다). 다시 올리는 것은 webnnSessionForJob의 몫이다.
   try {
     await releaseWebnnGen(job.modelKey);
     // 인코딩은 WebGPU에서 돈다 — 남아 있는 WebGPU 세션(TE·어댑터·VAE·픽셀 헤드)을 내렸다가 인코딩 뒤 다시 올려야 인코더의 실행 버퍼가 GPU에 남지 않는다
-    if (!snap.latent || snap.latent.seq !== img.seq) {
+    if (todo.some((t) => !snap.latents.has(t.ref.image.seq))) {
       const parked = await parkWebgpuShared();
       try {
-        say(`참조 이미지 인코딩 (${img.width}×${img.height})...`);
-        snap.latent = await encodeReference(img);
+        await ensureLatents(todo.map((t) => t.ref));
       } finally {
         if (parked) await restoreWebgpuShared(parked);
       }
     }
-  } catch (e) {
+    const open = (lat, branch) => createWebnnRefSession(job.modelKey, lat.h, lat.w, branch);
+    return await referencePasses(latH, latW, todo, info, ctx, open, (lat, branch) => `${branch ? "s" : ""}|${lat.h}x${lat.w}`);
+  } finally {
     disposeTensor(ctx.ctx);
-    throw e;
   }
-  const kv = await referencePassBody(job, latH, latW, key, info, img, mode, mi, ctx, say, t0, (lat) => createWebnnRefSession(job.modelKey, lat.h, lat.w));
-  return { ...kv, layout: "webnn" };
 }
-// K/V를 MLTensor로 올려 둔다(세션과 같은 MLContext). 올린 뒤에는 CPU 사본을 놓는다 — 컨텍스트는 모델을 다시 로드할 때만 바뀌고, 그때는 K/V도 새로 만든다.
+// K/V를 MLTensor로 올려 둔다(세션과 같은 MLContext). CPU 사본은 그대로 둔다 — 해상도나 가림 여부가 바뀌면 거기서 다시 올린다("K/V 보관" 절).
 // 컨텍스트를 못 만든 브라우저에서는 CPU 텐서를 그대로 넘긴다(스텝마다 올라가 느리다).
 // 가림 변형 세션(s.refPad = P)이면 K를 128 + P행으로 올리고(덧붙인 행 0), 무조건 호출용 입력(feedNeg)도 만든다.
 const MASK_BIAS = -30000; // 참조 key의 점수에 더할 값 (fp16 범위 안에서 softmax 가중치가 0이 된다)
 const F16 = HAS_F16 ? Float16Array : null;
+// 조각들을 토큰 축으로 이어 붙인 텐서 하나의 데이터: K (1,16,128 + P,R) — 행마다 조각을 차례로 / V (1,16,R,128) — 헤드마다 조각을 차례로. R = 토큰 합
+function joinWebnn(parts, name, R, P) {
+  const isK = name.startsWith("ref_k_");
+  if (parts.length === 1 && !(isK && P)) return parts[0].cpu[name].data;
+  const rows = 128 + P,
+    out = new parts[0].cpu[name].data.constructor(isK ? 16 * rows * R : 16 * R * 128);
+  let off = 0;
+  for (const p of parts) {
+    const d = p.cpu[name].data,
+      r = p.tokens;
+    if (isK) for (let h = 0; h < 16; h++) for (let i = 0; i < 128; i++) out.set(d.subarray((h * 128 + i) * r, (h * 128 + i + 1) * r), (h * rows + i) * R + off);
+    else for (let h = 0; h < 16; h++) out.set(d.subarray(h * r * 128, (h + 1) * r * 128), (h * R + off) * 128);
+    off += r;
+  }
+  return out;
+}
 async function uploadKvWebnn(kv, s) {
   const mlctx = s.wnnDyn.ctx,
     ortW = await loadOrtWebnn(),
     P = s.refPad || 0;
   if (kv.gpu && kv.gpu.ctx === mlctx && kv.gpu.pad === P) return kv.gpu;
-  if (!kv.cpu) throw new Error("참조 K/V가 다른 세션 구성에 올라가 있음 — 다음 장에서 다시 만듭니다");
   if (P && !F16) throw new Error("이 브라우저에는 Float16Array가 없어 무조건 호출용 가림 입력을 만들 수 없음");
   dropGpu(kv);
   const mls = [];
@@ -493,12 +706,9 @@ async function uploadKvWebnn(kv, s) {
   const feed = {},
     R = kv.tokens,
     rows = 128 + P;
-  for (const [name, { data, dims }] of Object.entries(kv.cpu)) {
-    if (P && name.startsWith("ref_k_")) {
-      const k = new F16(16 * rows * R); // (1,16,128,R) → (1,16,128 + P,R): 헤드마다 0행 P개를 덧붙인다
-      for (let h = 0; h < 16; h++) k.set(data.subarray(h * 128 * R, (h + 1) * 128 * R), h * rows * R);
-      feed[name] = await put(k, [1, 16, rows, R]);
-    } else feed[name] = await put(data, dims);
+  for (const name of Object.keys(kv.parts[0].cpu)) {
+    const isK = name.startsWith("ref_k_");
+    feed[name] = await put(joinWebnn(kv.parts, name, R, P), isK ? [1, 16, rows, R] : [1, 16, R, 128]); // K의 덧붙인 P행은 0
   }
   let feedNeg = feed;
   if (P) {
@@ -509,7 +719,6 @@ async function uploadKvWebnn(kv, s) {
     for (const name of Object.keys(feed)) if (name.startsWith("ref_k_")) feedNeg[name] = mt;
   }
   kv.gpu = { ctx: mlctx, mls, feed, feedNeg, pad: P };
-  if (mlctx) kv.cpu = null;
   return kv.gpu;
 }
 async function snaprefFeedWebnn(job, none) {
@@ -523,19 +732,16 @@ async function snaprefFeedWebnn(job, none) {
     return { pos: g.feed, neg: g.feedNeg, used: true, dispose() {} };
   } catch (e) {
     // 타깃용 세션은 참조 입력 없이 돌 수 없다 — 이 장은 실패로 끝나고(큐가 알린다), 받아 둔 K/V를 버려 다음 장에서 다시 만든다
-    dropGpu(snap.kv);
-    snap.kv = null;
+    forgetKv(snap.kv);
     throw e;
   }
 }
-// 모델을 다시 로드하면(다른 모델·LoRA 반영·옵션 변경) WebNN 컨텍스트가 바뀐다 — 옛 컨텍스트에 올려 둔 K/V를 놓는다(GPU 약 1GB)
+// 모델을 다시 로드하면(다른 모델·LoRA 반영·옵션 변경) WebNN 컨텍스트가 바뀐다 — 옛 컨텍스트에 올려 둔 K/V를 놓는다(GPU 약 1GB).
+// CPU 사본은 남지만 다시 로드하면 가중치 세대(loadState.ditGen)가 달라져, 다음에 참조를 쓰는 장에서 전부 버리고 새로 만든다.
 if (typeof document !== "undefined")
   document.addEventListener("anima:load-done", () => {
     const g = snap.kv && snap.kv.gpu;
-    if (g && "mls" in g && !(sess.dit && sess.dit.wnnDyn && sess.dit.wnnDyn.ctx === g.ctx)) {
-      dropGpu(snap.kv);
-      snap.kv = null;
-    }
+    if (g && "mls" in g && !(sess.dit && sess.dit.wnnDyn && sess.dit.wnnDyn.ctx === g.ctx)) dropGpu(snap.kv);
   });
 
-export { clearSnaprefCache, prepareReference, refOffsets, refSize, resizeLanczos, setSnaprefImage, snaprefForJob, snapshotSnapref, webnnSessionForJob };
+export { adapterInfo, clearSnaprefCache, prepareReference, referenceTokens, refOffsets, refSize, resizeLanczos, setSnaprefImage, snaprefForJob, snaprefLabel, snapshotSnapref, webnnSessionForJob };
