@@ -202,6 +202,7 @@ function crossFeed(c) {
 }
 
 async function runJob(job) {
+  $("genBar").style.width = "0%"; // 앞 그림의 100%가 준비하는 동안 남지 않게
   await loadState.warmup; // 로드 직후 셰이더 워밍업이 아직 돌고 있으면 끝난 뒤에 시작
   // job은 큐에 넣을 때의 모델로만 돈다. 그 사이 상주 DiT가 바뀌었으면(정상 흐름에선 잠금으로 불가) 건너뛴다.
   if (!sess.dit || sess.dit !== ditSessions[job.modelKey]) {

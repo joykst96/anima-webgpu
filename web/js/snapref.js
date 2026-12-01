@@ -11,13 +11,14 @@
 // 원본은 노드 하나에 모드 하나이고 "캐릭터 참조와 그림체 참조를 함께 쓰는 것은 학습한 적이 없다"고 적는다(장마다 다른 모드는 kludge 노드의 mode_2와 같은 실험 기능).
 // style 모드는 가지가 있는 어댑터(snapref_v2s_pre1)에서만: 레퍼런스 패스를 가지가 붙은 그래프(<그래프>_srRs.onnx)로 돈다.
 // WebNN으로 올린 모델은 3)·4)가 다르다 — 이 파일의 "WebNN 경로" 절.
-import { $, log } from "./dom.js";
+import { log } from "./dom.js";
 import { PATHS } from "./config.js";
 import { CTX_LEN, LAT_C } from "./constants.js";
 import { HAS_F16, disposeRun, disposeTensor, f32ToF16, loadOrtWebnn, ort } from "./ort.js";
-import { cachedFetch, createSession, createWebnnRefSession, loadSnaprefRefSession, loadState, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseWebnnGen, resizeWebnnDit, restoreWebgpuShared, sess, webnnSnaprefAvailable } from "./loader.js";
+import { cachedFetch, cacheTally, createSession, createWebnnRefSession, loadSnaprefRefSession, loadState, logTally, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseWebnnGen, resizeWebnnDit, restoreWebgpuShared, sess, webnnSnaprefAvailable } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
 import { encodePrompt } from "./prompt.js";
+import { beginPrep, endPrep, prepProgress, prepStep } from "./snapref-prep.js";
 import { hasSnaprefInputs, idleSnaprefFeed, inBlocks, snap } from "./snapref-state.js";
 
 const REF_MEGAPIXELS = 1.0; // 원본 노드의 기본값 (참조를 이 넓이 이하로 줄인다 — 키우지는 않는다)
@@ -271,16 +272,19 @@ function pickTokens({ data, dims }, keep, kept) {
 // 인코더는 앞부분(conv·정규화만 — 가로 띠로 나눠 돌린다)과 뒷부분(어텐션 + 뒤쪽 conv, latent 해상도)으로 나뉘어 있다.
 // 한 번에 돌리면 실행 순간 GPU가 약 9GB까지 오르고, 띠로 나누면 약 5GB다. 결과는 같다(겹침이 수용영역보다 넓다).
 // 출력은 Wan21 정규화까지 끝난 잠재(fp16) — DiT의 latent 입력에 그대로 넣는다.
-async function encodeReference(img) {
+// onProgress: (비율, 하는 일)
+async function encodeReference(img, onProgress = () => {}) {
   const base = PATHS.snapref.encoder,
     dataUrl = base + ".onnx.data",
     opts = { executionProviders: ["webgpu"] };
-  const data = await cachedFetch(dataUrl, () => {});
+  const hits = cacheTally();
+  const data = await cachedFetch(dataUrl, (f) => onProgress(f * 0.3), hits);
   const ext = () => [{ path: dataUrl.split("/").pop(), data, get: () => cachedFetch(dataUrl, () => {}, true) }];
-  const front = await createSession(await cachedFetch(base + "_front.onnx", () => {}), opts, ext());
+  const front = await createSession(await cachedFetch(base + "_front.onnx", () => {}, hits), opts, ext());
   let back = null;
   try {
-    back = await createSession(await cachedFetch(base + "_back.onnx", () => {}), opts, ext());
+    back = await createSession(await cachedFetch(base + "_back.onnx", () => {}, hits), opts, ext());
+    logTally("참조 이미지 인코더", hits);
     const IH = img.height,
       IW = img.width,
       H = IH / 8,
@@ -302,6 +306,7 @@ async function encodeReference(img) {
       for (let c = 0; c < ENC_FEAT; c++) feat.set(f.subarray(c * fh * W + (s0 - i0) * W, c * fh * W + (s1 - i0) * W), c * H * W + s0 * W);
       disposeTensor(st);
       disposeRun(o);
+      onProgress(0.3 + 0.6 * (s1 / H));
     }
     // 뒷부분은 image를 모양으로만 쓴다(값은 읽지 않는다) — 같은 크기의 0 텐서를 넘긴다
     const ft = new ort.Tensor("float32", feat, [1, ENC_FEAT, 1, H, W]),
@@ -338,17 +343,14 @@ async function adapterInfo() {
 const f16 = (f32) => (HAS_F16 ? new Float16Array(f32) : f32ToF16(f32));
 // 그 모드가 타는 어댑터의 전용 가지(v2s의 style). 가지를 타는 모드는 가지가 붙은 레퍼런스 패스용 그래프(<그래프>_srRs.onnx)로 돈다. 없으면 null.
 const branchOf = (info, mode) => Object.keys(info.branches ?? {}).find((b) => info.branches[b].modes.includes(mode)) ?? null;
-const sayRef = (m) => {
-  $("genStat").textContent = m;
-  log(m, "dim");
-};
+const sayRef = (m) => log(m, "dim"); // 화면 표시는 prepStep(snapref-prep.js)이 한다
 // 아직 잠재가 없는 참조를 인코딩한다 (snap.latents: 이미지 seq → 잠재)
 async function ensureLatents(refs) {
-  for (const { image: img } of refs) {
-    if (snap.latents.has(img.seq)) continue;
+  const todo = refs.filter((r, i) => !snap.latents.has(r.image.seq) && refs.findIndex((o) => o.image.seq === r.image.seq) === i);
+  for (const [n, { image: img }] of todo.entries()) {
     const t0 = performance.now();
     sayRef(`참조 이미지 인코딩 (${img.width}×${img.height})...`);
-    snap.latents.set(img.seq, await encodeReference(img));
+    snap.latents.set(img.seq, await encodeReference(img, (f) => prepProgress((n + f) / todo.length)));
     log(`참조 이미지 인코딩 끝 (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "dim");
   }
 }
@@ -365,38 +367,60 @@ async function runReferencePasses(job, latH, latW, todo) {
   // 참조 쪽 문맥은 빈 캡션(원본 노드의 기본값). 텍스트 인코더가 올라와 있는 지금 만들어 둔다
   const ctx = await encodePrompt("", false);
   // 생성용 세션을 전부 내리고(GPU를 비우고) 인코딩과 레퍼런스 패스를 돈 뒤 다시 올린다. 못 내리면 겹쳐서 돈다(GPU를 더 쓴다).
+  const groups = groupRefs(todo, info, stdKey);
   const parked = await parkForSnapref(job.modelKey);
+  beginPrep(prepSteps(todo, groups, parked));
   if (!parked) log("참조 이미지 — 생성용 모델을 올려 둔 채로 준비합니다(모델 캐시를 쓸 수 없어 내렸다 올리지 못함 — GPU 메모리를 더 씁니다)", "dim");
   try {
+    await prepStep("encode");
     await ensureLatents(todo.map((t) => t.ref));
-    const open = (lat, branch) => loadSnaprefRefSession(job.modelKey, undefined, branch);
-    return await referencePasses(latH, latW, todo, info, ctx, open, (lat, branch) => (branch ? "s" : ""));
+    const open = (lat, branch) => loadSnaprefRefSession(job.modelKey, prepProgress, branch);
+    return await referencePasses(latH, latW, todo, info, ctx, open, groups);
   } finally {
     disposeTensor(ctx.ctx);
     if (parked) {
       sayRef("참조 이미지 — 생성용 모델 다시 올리는 중...");
-      await lowVramRestore();
+      await prepStep("restore");
+      await lowVramRestore(prepProgress);
     }
+    endPrep();
   }
 }
-// 세션 하나로 돌 수 있는 참조끼리 묶어 돈다 — sessionKey(lat, branch)가 같은 것끼리: 가지 유무(그래프가 다르다), WebNN이면 참조 크기도(형상 고정).
+// 세션 하나로 돌 수 있는 참조끼리 묶어 돈다(groupRefs) — sessionKey(lat, branch)가 같은 것끼리: 가지 유무(그래프가 다르다), WebNN이면 참조 크기도(형상 고정).
 // openRef(lat, branch) = 레퍼런스 패스용 세션을 만든다(표준: _srR / _srRs 그래프의 WebGPU 세션 · WebNN: 참조 크기로 고정한 WebNN 세션). 없으면 null.
-async function referencePasses(latH, latW, todo, info, ctx, openRef, sessionKey) {
-  const out = new Array(todo.length),
-    groups = new Map();
+function groupRefs(todo, info, sessionKey) {
+  const groups = new Map();
   todo.forEach((t, i) => {
-    const k = sessionKey(snap.latents.get(t.ref.image.seq), !!branchOf(info, t.ref.mode));
+    const { image } = t.ref,
+      k = sessionKey({ h: image.height / 8, w: image.width / 8 }, !!branchOf(info, t.ref.mode)); // 잠재의 크기 = 참조 크기 / 8 (encodeReference)
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(i);
   });
-  for (const idx of groups.values()) {
+  return [...groups.values()];
+}
+const stdKey = (lat, branch) => (branch ? "s" : "");
+const wnnKey = (lat, branch) => `${branch ? "s" : ""}|${lat.h}x${lat.w}`;
+// 화면에 보일 준비 단계 (snapref-prep.js): 인코딩(할 것이 있으면) → 묶음마다 세션 올리기 · 패스 → 생성용 세션 되돌리기
+const prepSteps = (todo, groups, restore) => [
+  ...(todo.some((t) => !snap.latents.has(t.ref.image.seq)) ? ["encode"] : []),
+  ...groups.flatMap(() => ["load", "pass"]),
+  ...(restore ? ["restore"] : []),
+];
+async function referencePasses(latH, latW, todo, info, ctx, openRef, groups) {
+  const out = new Array(todo.length);
+  for (const idx of groups) {
     const first = todo[idx[0]].ref,
       branch = !!branchOf(info, first.mode);
     sayRef("참조 이미지 — 레퍼런스 패스용 모델 올리는 중...");
+    await prepStep("load");
     const ref = await openRef(snap.latents.get(first.image.seq), branch);
     if (!ref) throw new Error(branch ? `이 모델에는 "${first.mode}" 모드의 레퍼런스 패스용 그래프가 없음` : "이 모델에는 SnapRef 레퍼런스 패스용 그래프가 없음");
     try {
-      for (const i of idx) out[i] = await referencePass(ref, todo[i].ref, latH, latW, info, ctx);
+      await prepStep("pass");
+      for (const [n, i] of idx.entries()) {
+        out[i] = await referencePass(ref, todo[i].ref, latH, latW, info, ctx);
+        prepProgress((n + 1) / idx.length);
+      }
     } finally {
       await ref.release().catch(() => {});
     }
@@ -636,8 +660,16 @@ async function webnnSessionForJob(job) {
   const mask = job.cfg > 1; // 무조건 호출이 있는 장
   const fits = (refN, tag = "") =>
     !sess.dit.released && (sess.dit.refN || 0) === refN && (!refN || (!!sess.dit.refPad === mask && (sess.dit.refTag || "") === tag)) && sess.dit.staticLat.h === H && sess.dit.staticLat.w === W;
+  // 해상도가 바뀌었거나 참조를 지운 장 — 세션을 다시 만드는 10초 안팎도 준비로 보인다
   const plain = async () => {
-    if (!fits(0)) await resizeWebnnDit(key, H, W);
+    if (fits(0)) return;
+    beginPrep(["restore"], "모델 준비");
+    try {
+      await prepStep("restore");
+      await resizeWebnnDit(key, H, W, 0, false, "", prepProgress);
+    } finally {
+      endPrep();
+    }
   };
   if (!job.snapref) return plain();
   if (!(await webnnSnaprefAvailable(key, mask))) {
@@ -655,22 +687,31 @@ async function webnnSessionForJob(job) {
     if (!tag) refs = withBlocks(job.snapref.refs, true);
     const kv = await ensureKv(base, `${H}x${W}`, refs, (todo) => runReferencePassesWebnn(job, H, W, todo), "webnn");
     kv.tag = tag;
-    if (!fits(kv.tokens, tag) && !(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag))) throw new Error("타깃용 세션을 만들지 못함");
+    if (!fits(kv.tokens, tag)) {
+      beginPrep(["restore"]); // 받아 둔 K/V를 쓰는 장은 여기서 시작한다
+      await prepStep("restore");
+      if (!(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag, prepProgress))) throw new Error("타깃용 세션을 만들지 못함");
+    }
   } catch (e) {
     console.error(e);
     log(`참조 이미지를 쓰지 못함 — ${e.message}. 참조 없이 생성`, "err");
     await plain();
+  } finally {
+    endPrep();
   }
 }
 async function runReferencePassesWebnn(job, latH, latW, todo) {
   const info = await adapterInfo();
   checkModes(info, todo);
   const ctx = await encodePrompt("", false); // 참조 쪽 문맥은 빈 캡션
+  const groups = groupRefs(todo, info, wnnKey);
+  beginPrep(prepSteps(todo, groups, true)); // 끝은 webnnSessionForJob (타깃용 세션까지 만든 뒤)
   // 생성용 WebNN 세션을 먼저 내려 GPU를 비운다(인코딩은 WebGPU에서 돈다). 다시 올리는 것은 webnnSessionForJob의 몫이다.
   try {
     await releaseWebnnGen(job.modelKey);
     // 인코딩은 WebGPU에서 돈다 — 남아 있는 WebGPU 세션(TE·어댑터·VAE·픽셀 헤드)을 내렸다가 인코딩 뒤 다시 올려야 인코더의 실행 버퍼가 GPU에 남지 않는다
     if (todo.some((t) => !snap.latents.has(t.ref.image.seq))) {
+      await prepStep("encode");
       const parked = await parkWebgpuShared();
       try {
         await ensureLatents(todo.map((t) => t.ref));
@@ -678,8 +719,8 @@ async function runReferencePassesWebnn(job, latH, latW, todo) {
         if (parked) await restoreWebgpuShared(parked);
       }
     }
-    const open = (lat, branch) => createWebnnRefSession(job.modelKey, lat.h, lat.w, branch);
-    return await referencePasses(latH, latW, todo, info, ctx, open, (lat, branch) => `${branch ? "s" : ""}|${lat.h}x${lat.w}`);
+    const open = (lat, branch) => createWebnnRefSession(job.modelKey, lat.h, lat.w, branch, prepProgress);
+    return await referencePasses(latH, latW, todo, info, ctx, open, groups);
   } finally {
     disposeTensor(ctx.ctx);
   }

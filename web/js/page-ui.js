@@ -1,7 +1,7 @@
 // 화면 틀의 동작: 모델 고르기(계열 + 베이스/Turbo), 접힌 묶음의 요약, 시드 버튼, 로그·진행·남은 시간 표시,
 // 받은 모델 자동 로드, 기기 정보, 자동완성 목록 자리, LoRA·참조 이미지 끌어다 놓기, 단축키.
 // 생성·로드·LoRA·갤러리 자체는 다른 모듈이 하고, 여기서는 화면 요소의 값·이벤트만 읽고 쓴다
-// (loader.js·queue.js와는 anima:load-progress / anima:gen-step 이벤트로 이어진다).
+// (loader.js·queue.js·snapref-prep.js와는 anima:load-progress / anima:load-reason / anima:gen-step / anima:snapref-prep 이벤트로 이어진다).
 // main.js가 다른 초기화를 모두 끝낸 뒤 initPageUI()를 부른다 — 모델 목록·기본값이 채워진 뒤여야 한다.
 import { $, log } from "./dom.js";
 import { MODELS } from "./config.js";
@@ -215,10 +215,21 @@ function initLoadText() {
   const out = $("nxLoadText");
   const NAMES = { te: "텍스트 인코더", adapter: "어댑터", vae: "이미지 변환기(VAE)" };
   let samples = []; // [시각, 받은 바이트] — 최근 3초로 속도를 잰다
+  let reason = ""; // 다시 올리는 까닭 ("참조 이미지 적용 중") — 진행 문구 앞에 붙는다
+  const bar = document.querySelector(".nx-loadbar");
+  document.addEventListener("anima:load-reason", (e) => {
+    reason = e.detail.text + " · ";
+    out.textContent = `${reason}모델 내리는 중`;
+  });
   document.addEventListener("anima:load-progress", (e) => {
     const d = e.detail,
       now = performance.now();
     const label = d.name.startsWith("dit:") ? "모델 본체" : (NAMES[d.name] ?? d.name);
+    bar.classList.toggle("nx-flow", !!d.stage); // 비율을 알 수 없는 일(셰이더 준비 등) — 바 위로 빛이 흐른다
+    if (d.stage) {
+      out.textContent = `${reason}${label} · ${d.stage} (${d.index + 1}/${d.count})`;
+      return;
+    }
     samples.push([now, d.downloaded]);
     while (samples.length > 2 && now - samples[0][0] > 3000) samples.shift();
     let tail = " · 브라우저 캐시에서 읽는 중";
@@ -227,12 +238,13 @@ function initLoadText() {
       const speed = now > t0 ? (d.downloaded - b0) / ((now - t0) / 1000) : 0;
       tail = ` · ${fmtBytes(d.downloaded)} 받음` + (speed > 2 ** 20 ? ` · 초당 ${fmtBytes(speed)}` : "");
     }
-    out.textContent = `${label} ${Math.floor(d.fraction * 100)}% (${d.index + 1}/${d.count})${tail}`;
+    out.textContent = `${reason}${label} ${Math.floor(d.fraction * 100)}% (${d.index + 1}/${d.count})${tail}`;
   });
   // 로드가 끝나면(버튼이 다시 켜지면) 원래 문구("… 준비됨")에 자리를 돌려준다
   new MutationObserver(() => {
     if ($("btnLoad").disabled) return;
-    out.textContent = "";
+    out.textContent = reason = "";
+    bar.classList.remove("nx-flow");
     samples = [];
   }).observe($("btnLoad"), { attributes: true, attributeFilter: ["disabled"] });
 }
@@ -263,6 +275,38 @@ function initEta() {
     }
     const left = ((steps - step) * (lastGap ?? elapsed) + tail) / 1000;
     out.textContent = `${step}/${steps} 스텝 · 약 ${Math.max(1, Math.round(left))}초 남음${waiting()}`;
+  });
+  // 참조 이미지를 준비하는 동안(수십 초, 아직 스텝이 없다): 그림 아래 바·문구에 단계를 보이고 상단에는 짧게 (snapref-prep.js)
+  // 퍼센트·초는 자주 바뀌어 화면 낭독기가 읽지 않는 칸(nxPrepTail)에 따로 쓴다.
+  const tailOut = $("nxPrepTail"),
+    genBar = document.querySelector(".nx-genbar");
+  let prep = null,
+    timer = 0;
+  const drawTail = () => {
+    const sec = Math.floor((performance.now() - prep.startedAt) / 1000),
+      doing = prep.note || (prep.sub > 0 && prep.sub < 1 ? `${Math.floor(prep.sub * 100)}%` : "");
+    tailOut.textContent = [doing, `${sec}초째`, prep.title === "참조 준비" ? "화면이 잠깐 멈출 수 있음(같은 참조·해상도면 처음 한 번만)" : "화면이 잠깐 멈출 수 있음"].filter(Boolean).map((s) => ` · ${s}`).join("");
+  };
+  document.addEventListener("anima:snapref-prep", (e) => {
+    const was = prep;
+    prep = e.detail;
+    document.body.classList.toggle("nx-prep", !!prep);
+    genBar.classList.toggle("nx-flow", !!prep);
+    if (!prep) {
+      clearInterval(timer);
+      tailOut.textContent = "";
+      $("nxLoadText").textContent = "";
+      $("genBar").style.width = "0%";
+      out.textContent = `준비 중…${waiting()}`; // 첫 스텝이 나올 때까지
+      return;
+    }
+    if (!was) timer = setInterval(drawTail, 500);
+    const text = `${prep.title}${prep.count > 1 ? ` ${prep.index + 1}/${prep.count}` : ""} · ${prep.label}`,
+      top = prep.title === "참조 준비" ? "참조 이미지 준비 중" : "모델 준비 중";
+    if (out.textContent !== text) out.textContent = text;
+    if ($("nxLoadText").textContent !== top) $("nxLoadText").textContent = top;
+    $("genBar").style.width = prep.frac * 100 + "%";
+    drawTail();
   });
   // 그림이 나오면 genStat이 그림 정보("seed …")로 바뀐다 → 마무리에 걸린 시간을 기억하고, 대기가 있으면 다음 그림을 알린다
   new MutationObserver(() => {
