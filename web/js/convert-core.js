@@ -9,44 +9,9 @@
 //   - Turbo LoRA 병합: ComfyUI ModelPatcher가 이 GPU에서 쓰는 lora_compute_dtype=fp16 경로
 //     (w16 = fp16(w), d = fp32 순차합 B·A, w' = fp16(w16 + fp16(d)) → fp32 저장)
 
-const f32b = new Float32Array(1);
-const u32b = new Uint32Array(f32b.buffer);
-
-// fp32 → fp16 비트 (최근접 짝수 반올림, 서브노멀 포함) — numpy astype(float16)·CUDA __float2half_rn과 같음
-export function f16bits(x) {
-  f32b[0] = x;
-  const b = u32b[0];
-  const sign = (b >>> 16) & 0x8000;
-  let e = (b >>> 23) & 0xff;
-  let m = b & 0x7fffff;
-  if (e === 0xff) return sign | 0x7c00 | (m ? 0x200 : 0);
-  e = e - 127 + 15;
-  if (e >= 0x1f) return sign | 0x7c00;
-  if (e <= 0) {
-    if (e < -10) return sign;
-    m |= 0x800000;
-    const shift = 14 - e;
-    let h = m >>> shift;
-    const rem = m & ((1 << shift) - 1),
-      mid = 1 << (shift - 1);
-    if (rem > mid || (rem === mid && h & 1)) h++;
-    return sign | h;
-  }
-  let h = (e << 10) | (m >>> 13);
-  const rem = m & 0x1fff;
-  if (rem > 0x1000 || (rem === 0x1000 && h & 1)) h++; // 올림이 지수로 넘어가도 비트 배치상 맞다
-  return sign | h;
-}
-
-export function f16toF32(h) {
-  const s = (h & 0x8000) << 16,
-    e = (h >>> 10) & 0x1f,
-    m = h & 0x3ff;
-  if (e === 0) return (s ? -1 : 1) * m * 2 ** -24;
-  if (e === 31) u32b[0] = s | 0x7f800000 | (m << 13);
-  else u32b[0] = s | ((e - 15 + 127) << 23) | (m << 13);
-  return f32b[0];
-}
+import { classifyLoraKey, f16bits, f16toF32, readSafetensorsHeader, tensorF32 } from "./safetensors.js";
+// fp16 변환 · safetensors 읽기 · LoRA 키 대응은 생성 페이지와 같은 모듈(safetensors.js)을 쓴다 — 여기에 따로 두지 않는다.
+export { f16bits, f16toF32, readSafetensorsHeader };
 
 // ───────── 입력 ─────────
 // File/Blob 또는 {url, size, name} — URL은 HTTP Range로 텐서 단위로 읽는다(수 GB 파일을 통째로 받지 않음).
@@ -73,35 +38,9 @@ export async function urlSource(url) {
   return { url, size, name: decodeURIComponent(new URL(url).pathname.split("/").pop()) };
 }
 
-// ───────── safetensors ─────────
-// read(offset, length) → Promise<Uint8Array>
-export async function readSafetensorsHeader(read) {
-  const head = await read(0, 8);
-  const n = Number(new DataView(head.buffer, head.byteOffset, 8).getBigUint64(0, true));
-  if (n <= 0 || n > 100 * 2 ** 20) throw new Error("safetensors 헤더가 아님");
-  const hdr = JSON.parse(new TextDecoder().decode(await read(8, n)));
-  const tensors = new Map();
-  for (const [k, v] of Object.entries(hdr)) {
-    if (k === "__metadata__") continue;
-    tensors.set(k, { dtype: v.dtype, shape: v.shape, off: 8 + n + v.data_offsets[0], len: v.data_offsets[1] - v.data_offsets[0] });
-  }
-  return tensors;
-}
-
+// read(offset, length) → Promise<Uint8Array> 로 텐서 하나를 fp32로 읽는다
 export async function readTensorF32(read, t) {
-  const bytes = await read(t.off, t.len);
-  // safetensors 오프셋은 정렬 보장이 없다 → 정렬된 복사본으로
-  const buf = bytes.byteOffset % 4 ? bytes.slice() : bytes;
-  if (t.dtype === "F32") return new Float32Array(buf.buffer, buf.byteOffset, t.len / 4).slice();
-  const u16 = new Uint16Array(buf.buffer, buf.byteOffset, t.len / 2);
-  const out = new Float32Array(u16.length);
-  if (t.dtype === "BF16") {
-    const o32 = new Uint32Array(out.buffer);
-    for (let i = 0; i < u16.length; i++) o32[i] = u16[i] << 16;
-  } else if (t.dtype === "F16") {
-    for (let i = 0; i < u16.length; i++) out[i] = f16toF32(u16[i]);
-  } else throw new Error(`지원하지 않는 dtype ${t.dtype}`);
-  return out;
+  return tensorF32(await read(t.off, t.len), t.dtype);
 }
 
 // ───────── 키 대응 ─────────
@@ -124,42 +63,20 @@ export function checkCkpt(map, tensors, prefix) {
   if (bad.length) throw new Error(`Anima 2B(28블록) 구조와 다름: ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ` 외 ${bad.length - 5}개` : ""}`);
 }
 
-// LoRA 키 → 매핑표 키 ('blocks_0_self_attn_q_proj' → 'net.blocks.0.self_attn.q_proj.weight').
-// 접미사·접두어 목록은 web/workers/lora-worker.js와 같다.
-const LORA_SUFFIXES = [
-  [".lora_down.weight", "down"], [".lora_up.weight", "up"], [".lora_A.weight", "down"], [".lora_B.weight", "up"],
-  [".lora_down", "down"], [".lora_up", "up"], [".lora_A", "down"], [".lora_B", "up"], [".alpha", "alpha"],
-];
-const LORA_PREFIXES = ["lora_unet_", "diffusion_model.", "model.diffusion_model.", "transformer.", "lora_transformer_", "base_model.model.", "unet."];
-
+// LoRA 키 → 매핑표 키 ('blocks_0_self_attn_q_proj' → 'net.blocks.0.self_attn.q_proj.weight'). 키 분류는 safetensors.js classifyLoraKey.
 export function loraModules(map, loraTensors) {
   const byUnderscore = new Map();
   for (const k of Object.keys(map.keys)) if (k.endsWith(".weight")) byUnderscore.set(k.slice(4, -7).replace(/\./g, "_"), k);
   const mods = new Map();
   let skipped = 0;
   for (const [k, t] of loraTensors) {
-    let role = null,
-      base = k;
-    for (const [suf, r] of LORA_SUFFIXES)
-      if (k.endsWith(suf)) {
-        base = k.slice(0, -suf.length);
-        role = r;
-        break;
-      }
-    if (!role) {
-      skipped++;
-      continue;
-    }
-    for (const p of LORA_PREFIXES)
-      if (base.startsWith(p)) {
-        base = base.slice(p.length);
-        break;
-      }
-    const key = byUnderscore.get(base.replace(/\./g, "_"));
+    const c = classifyLoraKey(k);
+    const key = c.skip ? null : byUnderscore.get(c.mod);
     if (!key) {
-      skipped++; // llm_adapter 등 DiT 그래프 밖 모듈
+      skipped++; // 텍스트 인코더 · lokr 등 모르는 키 · llm_adapter 등 DiT 그래프 밖 모듈
       continue;
     }
+    const role = c.role;
     const m = mods.get(key) || {};
     m[role] = t;
     mods.set(key, m);
@@ -330,7 +247,8 @@ export function shardManifest(names) {
 
 // 변환 작업 계획: 텐서 하나 = 작업 하나 (체크포인트 파일 순서 — 디스크 순차 읽기).
 //   job = { key, shape, t(체크포인트 위치), es(샤드 항목들), inline(그래프 인라인 패치에 필요), lora({up,down,alpha,r}|null) }
-export async function planConvert(map, read, loraRead) {
+//   graphs: 만들 그래프들(mapGraphs) — 그 그래프의 인라인 패치에 필요한 텐서만 값을 들고 있는다
+export async function planConvert(map, read, loraRead, graphs = map.graphs) {
   const tensors = await readSafetensorsHeader(read);
   const prefix = ckptPrefix(tensors);
   checkCkpt(map, tensors, prefix);
@@ -347,7 +265,7 @@ export async function planConvert(map, read, loraRead) {
     }
   }
   const inlineKeys = new Set();
-  for (const g of Object.values(map.graphs)) for (const p of g.patches) inlineKeys.add(p.key);
+  for (const g of Object.values(graphs)) for (const p of g.patches) inlineKeys.add(p.key);
   // 같은 텐서가 다른 형식으로 여러 자리에 있을 수 있다(WebNN int8: 블록은 int8, 머리 .data는 fp16) → 키마다 항목 목록
   const entry = new Map();
   for (const e of map.tensors) entry.set(e.key, [...(entry.get(e.key) || []), e]);
@@ -408,11 +326,12 @@ export async function computeJob(job, { read, loraRead, variants, strength = 1.0
 //   map: 매핑표, read: 체크포인트 읽기, lora: {read, strength} | null (Turbo)
 //   outs: { base?: Writer, turbo?: Writer }  Writer = { write(shardIdx, offset, bytes) }
 //   compute: (job) → computeJob 결과 (기본: 이 스레드에서 계산. 브라우저는 Worker 풀), concurrency: 동시 작업 수
+//   graphs: 만들 그래프들(기본 map.graphs. 참조 이미지용까지면 mapGraphs(map, { snapref: true }))
 //   반환: { patches: {graphKey: [{offset,length,bytes}]}, loraModules } — 인라인 패치는 템플릿을 받는 쪽이 적용
-export async function convertDit({ map, read, lora, outs, onProgress = () => {}, compute, concurrency = 1 }) {
+export async function convertDit({ map, read, lora, outs, onProgress = () => {}, compute, concurrency = 1, graphs = map.graphs }) {
   const variants = Object.keys(outs);
   if (variants.includes("turbo") && !lora) throw new Error("Turbo 변환에는 LoRA가 필요");
-  const plan = await planConvert(map, read, variants.includes("turbo") ? lora.read : null);
+  const plan = await planConvert(map, read, variants.includes("turbo") ? lora.read : null, graphs);
   compute ??= (job) => computeJob(job, { read, loraRead: lora?.read, variants, strength: lora?.strength, block: map.block });
 
   // 구조 상수 (LayerNorm 1.0, RoPE 표 등)
@@ -441,8 +360,8 @@ export async function convertDit({ map, read, lora, outs, onProgress = () => {},
 
   // 그래프별 인라인 패치 바이트
   const patches = {};
-  for (const [gk, g] of Object.entries(map.graphs)) {
-    const v = gk.startsWith("turbo") ? "turbo" : "base";
+  for (const [gk, g] of Object.entries(graphs)) {
+    const v = graphVariant(gk);
     if (!outs[v]) continue;
     patches[gk] = g.patches.map((p) => ({
       offset: p.offset,
@@ -461,4 +380,116 @@ export function patchGraph(template, patches) {
     out.set(p.bytes, p.offset);
   }
   return out;
+}
+
+// ───────── 출력 구성 — 브라우저 변환 Worker와 Node 도구(tools/convert-folder.mjs · convert-check.mjs)가 같이 쓴다 ─────────
+// 매핑표의 그래프 키는 '<변형><접미사>' (base_q8a4fns · turbo_q8a4fnLs_wnnd …)
+export const graphVariant = (gk) => (gk.startsWith("turbo") ? "turbo" : "base");
+
+// 만들 그래프들: 기본 그래프 + (snapref) 참조 이미지(SnapRef)용 그래프(매핑표의 snapref 절 — make_convert_map.py --add-snapref).
+// 참조 이미지용 그래프는 같은 샤드를 쓰므로 가중치를 더 만들지 않는다 — 템플릿을 받아 인라인 패치만 한다.
+export function mapGraphs(map, { snapref = false } = {}) {
+  return snapref && map.snapref ? { ...map.graphs, ...map.snapref.graphs } : map.graphs;
+}
+
+// 변형 하나(v)의 폴더에 들어갈 파일 구성.
+//   shards: [{ name, size }]                    변환기가 가중치를 써 넣는 파일
+//   graphs: [{ key, file, sha1, optional }]     템플릿을 받아 인라인 패치해 쓰는 그래프. optional = 템플릿이 없으면 건너뛴다
+//   manifests: [{ file, text }]                 샤드 목록(shard_onnx_data.py와 같은 바이트)
+//   copies: [{ file, optional }]                템플릿 폴더에서 그대로 복사하는 곁파일(LoRA 슬롯 목록 · 참조 이미지용 그래프의 곁파일)
+export function outputFiles(map, v, { snapref = false } = {}) {
+  const stem = map.stems[v],
+    named = (s) => s.replace("{stem}", stem);
+  // 매핑표에 manifests · copies가 있으면(WebNN) 그것을, 없으면 운영 그래프의 규칙(두 슬롯의 manifest + 슬롯 그래프의 lora_manifest)
+  const manis = map.manifests ?? ["_q8a4fns", "_q8a4fnLs"].map((slot) => ({ file: `{stem}${slot}.onnx.manifest.json`, shards: map.shards.map((_, i) => i) }));
+  const copies = (map.copies ?? ["{stem}_q8a4fnLs.onnx.lora_manifest.json"]).map((c) => ({ file: named(c), optional: false }));
+  if (snapref && map.snapref) for (const c of map.snapref.copies) copies.push({ file: named(c.file), optional: !!c.optional });
+  return {
+    shards: map.shards.map((s) => ({ name: named(s.name), size: s.size })),
+    graphs: Object.entries(mapGraphs(map, { snapref }))
+      .filter(([gk]) => graphVariant(gk) === v)
+      .map(([gk, g]) => ({ key: gk, file: g.file, sha1: g.sha1, optional: !!g.optional })),
+    manifests: manis.map((m) => ({ file: named(m.file), text: shardManifest(m.shards.map((i) => named(map.shards[i].name))) })),
+    copies,
+  };
+}
+
+// 꼭 있어야 하는 템플릿 가운데 템플릿 폴더에 없는 파일 이름들. 매핑표가 여럿이면(WebNN 파일도 만들 때) 변환을 시작하기 전에 전부 본다 —
+// 뒤쪽 매핑표의 템플릿이 없다는 것을 앞쪽 변환(수 분)이 끝난 뒤에야 알게 되지 않도록.  io.exists(name) → Promise<boolean>
+export async function missingTemplates({ map, variants, io, snapref = false }) {
+  const miss = [];
+  for (const v of variants) {
+    const plan = outputFiles(map, v, { snapref });
+    for (const f of [...plan.graphs, ...plan.copies]) if (!f.optional && !(await io.exists(f.file))) miss.push(f.file);
+  }
+  return miss;
+}
+
+// 매핑표 하나만큼 변환해 변형별 폴더에 쓴다: 템플릿 확인 → 샤드 쓰기 → 그래프 패치 → 샤드 목록 · 곁파일.
+// 운영(WebGPU) 그래프용 매핑표와 WebNN 그래프용 매핑표가 같은 절차를 탄다.
+//   io — 파일을 다루는 쪽이 준다(브라우저: FileSystemDirectoryHandle / Node: fs):
+//     template(name) → Promise<Uint8Array | null>     템플릿 폴더의 파일(없으면 null)
+//     exists(name) → Promise<boolean>                  템플릿 폴더에 그 파일이 있는가 (missingTemplates용)
+//     sha1(bytes) → Promise<hex 문자열>
+//     open(variant, name, size) → Promise<{ write(offset, bytes), close(), abort() }>   크기를 잡아 둔 파일에 위치 지정 쓰기(나머지는 0)
+//     writeFile(variant, name, bytes) → Promise
+//   compute · concurrency: convertDit과 같다(브라우저는 Worker 풀)
+//   반환 { loraModules, skipped: [템플릿이 없어 건너뛴 파일 이름…] }
+export async function convertMap({ map, variants, read, lora, io, snapref = false, compute, concurrency = 1, onProgress = () => {} }) {
+  const plans = Object.fromEntries(variants.map((v) => [v, outputFiles(map, v, { snapref })]));
+  const all = mapGraphs(map, { snapref });
+  const graphs = {}, // 만들 그래프(템플릿이 있는 것)
+    templates = {},
+    copies = {},
+    skipped = [];
+  // 1) 템플릿 — 쓰기 전에 전부 받아 확인한다(다르면 아무것도 쓰지 않고 멈춘다)
+  for (const v of variants) {
+    for (const g of plans[v].graphs) {
+      const b = await io.template(g.file);
+      if (!b) {
+        if (!g.optional) throw new Error(`템플릿 그래프가 없음: ${g.file}`);
+        skipped.push(g.file);
+        continue;
+      }
+      if ((await io.sha1(b)) !== g.sha1) throw new Error(`템플릿 그래프가 매핑표와 다름: ${g.file}`);
+      templates[g.key] = b;
+      graphs[g.key] = all[g.key];
+    }
+    copies[v] = [];
+    for (const c of plans[v].copies) {
+      // 건너뛴 그래프의 곁파일은 쓰지 않는다
+      if (skipped.some((f) => c.file.startsWith(f + "."))) continue;
+      const b = await io.template(c.file);
+      if (!b) {
+        if (!c.optional) throw new Error(`템플릿 파일이 없음: ${c.file}`);
+        skipped.push(c.file);
+        continue;
+      }
+      copies[v].push([c.file, b]);
+    }
+  }
+  // 2) 샤드
+  const files = {},
+    outs = {};
+  let res;
+  try {
+    for (const v of variants) {
+      const fv = (files[v] = []);
+      for (const s of plans[v].shards) fv.push(await io.open(v, s.name, s.size));
+      outs[v] = { write: (i, off, bytes) => fv[i].write(off, bytes) };
+    }
+    res = await convertDit({ map, read, lora, outs, compute, concurrency, onProgress, graphs });
+    for (const v of variants) for (const f of files[v].splice(0)) await f.close();
+  } catch (e) {
+    for (const fv of Object.values(files)) for (const f of fv) await f.abort();
+    throw e;
+  }
+  // 3) 그래프 · 샤드 목록 · 곁파일
+  const enc = new TextEncoder();
+  for (const [gk, tpl] of Object.entries(templates)) await io.writeFile(graphVariant(gk), all[gk].file, patchGraph(tpl, res.patches[gk]));
+  for (const v of variants) {
+    for (const m of plans[v].manifests) await io.writeFile(v, m.file, enc.encode(m.text));
+    for (const [name, bytes] of copies[v]) await io.writeFile(v, name, bytes);
+  }
+  return { loraModules: res.loraModules, skipped };
 }

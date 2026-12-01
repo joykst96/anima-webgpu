@@ -27,7 +27,7 @@ ComfyUI portable 루트에서(운영 빌드와 같은 환경):
 | `out\dit\<prefix>_dit_{dyn32,turbo32}_q8a4fns_wnnd.onnx` + `.N.bin`(10개, 3.64GiB) + `.manifest.json` | `<운영 DiT 그래프>_wnnd.onnx` — fp16 가중치(`loader.js loadWebnnDit`). `dyn32` = 베이스, `turbo32` = Turbo |
 | `…_q8a4fns_wnndr.onnx` + `.N.bin`(6개, 2.05GiB) + `.manifest.json` | `<운영 DiT 그래프>_wnndr.onnx` — 고급 옵션의 'int8 가중치 (ConvRot)'. 자기 샤드를 쓴다. 없으면 페이지는 fp16으로 |
 | `…_q8a4fnLs_{wnnd,wnndr}.onnx` + `.manifest.json` + `.lora_manifest.json` | LoRA를 붙였을 때의 슬롯 그래프. 샤드는 같은 가중치의 위 그래프 것을 공유 |
-| `…_{wnnd,wnndr}n.onnx`(일반·슬롯, `.manifest.json`, 슬롯은 `.lora_manifest.json`) | 위 그래프에 NegPip 입력(`negpip_mask`)을 넣은 것. 있으면 페이지가 이쪽을 먼저 쓴다. 샤드는 공유 |
+| `…_{wnnd,wnndr}n.onnx`(일반·슬롯, `.manifest.json`, 슬롯은 `.lora_manifest.json`) | 위 그래프에 NegPip 입력(`context_v` — value용 context, `add_negpip.py`)을 넣은 것. 있으면 페이지가 이쪽을 먼저 쓴다. 샤드는 공유 |
 | `…_sp.onnx`(위 여덟 그래프 모두) | Spectrum 특징 출력을 더한 본체. 있으면 페이지가 이쪽을 올린다(샤드·manifest는 원래 그래프 것) |
 | `…_q8a4fns_wnnd_head.onnx` + `.data`, `…_headk.onnx` | Spectrum 머리와 가중합 머리(fp16, 변형마다 하나, LoRA와 무관). fp16·int8 본체가 같이 쓴다 |
 | `out\vae\<vae>_wnn16.onnx` | `<운영 VAE 그래프>_wnn16.onnx` (`loader.js loadWebnnVae`) — 원래 동적 그래프라 해상도마다 다시 만든다 |

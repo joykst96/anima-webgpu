@@ -39,15 +39,39 @@ python_embeded\python.exe <repo>\export\snapref\build_snapref.py ^
 
 | 산출물 (`<out>` 아래) | 페이지가 쓰는 곳 |
 |---|---|
-| `dit/<name>_q8a4f{ns,nLs}_srT.onnx` · `_srT_x.onnx` · `_srT_f16.onnx` | 표준 커널의 타깃용 그래프. 참조를 켜면 `<DiT 그래프>_srT.onnx`를 찾고, 정밀도에 따라 `_x`('표준') · `_f16`('빠르게')을 쓴다 |
+| `dit/<name>_q8a4f{ns,nLs}_srT.onnx` · `_srT_f16.onnx` | 표준 커널의 타깃용 그래프. 참조를 켜면 정밀도에 따라 `<DiT 그래프>_srT.onnx`('표준') · `_srT_f16.onnx`('빠르게')을 쓴다 |
 | `dit/<name>_q8a4f{ns,nLs}_srR.onnx` | 표준 커널의 레퍼런스 패스용. 참조·해상도·모델이 바뀔 때 한 번 돌고 내린다('빠르게'에서도 이 그래프) |
 | `dit/<name>_q8a4f{ns,nLs}_wnnd{,r}{,n}_srT.onnx` · `_srTb.onnx` · `_srR.onnx` | WebNN용(fp16 · int8 ConvRot × NegPip 유무). `_srTb`는 무조건 호출(CFG > 1)에서 참조를 가리는 변형 |
 | `dit/…_srT_sp.onnx` · `_srTb_sp.onnx` | 위 타깃용에 Spectrum 특징 출력을 붙인 것(머리는 운영 것을 그대로 쓴다) |
+| `dit/…_wnnd{,r}{,n}_srT_b14-20.onnx` · `_srTb_b14-20.onnx` · 그 `_sp` | WebNN 타깃용 가운데 블록 14~20만 참조를 읽는 변형 — 참조가 전부 '캐릭터' 모드인 장에서 쓴다(아래 "'캐릭터' 모드"). 곁파일 없음 |
 | 그래프마다 `.manifest.json` · `.lora_manifest.json`(슬롯) · `.snapref_manifest.json` | 샤드 목록 · LoRA 슬롯 목록 · 전용 LoRA 가중치 파일 이름 |
 | `snapref-assets/<adapter-name>.tgt.bin`(56MiB) · `.ref.bin`(308MiB) · `.json` | 전용 LoRA 가중치(fp16)와 어댑터 정보. 모델과 무관 — `paths.snapref_adapter`가 접두를 가리킨다 |
 | `vae/qwen_image_vae_encoder_dyn32_2d_front.onnx` · `_back.onnx` · `.onnx.data` | VAE 인코더 — `paths.snapref_encoder`가 접두를 가리킨다 |
 
-변형 하나에 그래프 48개(표준 8 + WebNN 40)와 곁파일, 합쳐 약 330MB다. style 모드까지 만들면 `_srRs` 10개(약 60MB)가 는다.
+변형 하나에 그래프 78개(표준 6 + WebNN 40 + WebNN `_b14-20` 32)와 곁파일, 합쳐 약 540MB다. style 모드까지 만들면 `_srRs` 10개(약 60MB)가 는다.
+
+## '캐릭터' 모드 — 일부 블록에서만 참조 읽기
+
+캐릭터(생김새 · 옷)는 블록 28개 가운데 **14~20**이 나른다. 그 밖의 블록에서는 참조를 읽지 않아도 같은 캐릭터가 나오고, 읽는 시간은 블록 수에 비례한다
+(2026-12-01 시험: 캐릭터 7종 · Turbo/베이스 · 1024²/832×1216 · 표준/WebNN에서 유지. 0~13이나 21~27만 읽으면 캐릭터가 안 오고, 14~17 · 17~20처럼 더 줄이면 옷이 틀린다).
+그림체는 더 넓게 퍼져 있어(0~20을 읽어야 전부 읽은 것과 비슷하다) '캐릭터 + 그림체' · '그림체' 모드는 줄이지 않는다.
+페이지는 '캐릭터' 모드의 참조만 그 범위로 읽는다(`web/js/snapref-state.js`의 `READ_BLOCKS`).
+
+- **표준 커널**: 그래프는 그대로다. 읽지 않는 블록에 참조 길이 0을 준다(블록마다 입력이 따로라 참조마다 범위가 달라도 된다).
+- **WebNN**: 참조 토큰 수(`ref_n`)가 모든 블록 공용인 고정 형상이라 길이 0을 줄 수 없다 → 그 밖의 블록의 이어 붙이기(`refcat_k_i` · `refcat_v_i`)를 걷어내고 입력(`ref_k_i` · `ref_v_i`)을 없앤 변형을 따로 둔다.
+
+```bat
+:: 새로 빌드하면 같이 만들어진다(build_snapref.py가 페이지의 READ_BLOCKS를 읽는다). 이미 배포한 그래프에는 — 체크포인트가 필요 없다
+python_embeded\python.exe <repo>\export\snapref\subset_ref_blocks.py --blocks 14-20 out\dit\*_wnnd*_srT.onnx out\dit\*_wnnd*_srT_sp.onnx out\dit\*_wnnd*_srTb.onnx out\dit\*_wnnd*_srTb_sp.onnx
+```
+
+- 산출물은 그래프뿐이다(`<…>_srT_b14-20[_sp].onnx` · `<…>_srTb_b14-20[_sp].onnx`, 각 약 6.8MB). 가중치 · 전용 LoRA bin · 곁파일은 본 그래프(`<…>_srT.onnx`)의 것을 같이 쓴다.
+- 페이지는 참조가 전부 '캐릭터' 모드인 장에서 이 변형을 찾고, 없으면 종전대로 전부 읽는다(모델마다 따로 올려도 된다). 한 장이라도 그림체가 걸린 모드면 전부 읽는 그래프를 쓴다.
+- 대조(ORT CPU, latent 32×48, 참조 240토큰 — Turbo fp16 `_srT` · `_srTb`, 베이스 NegPip `_srT` · `_srTb`): 본 그래프의 나머지 블록에 길이 0을 준 것과 **비트 단위로 같다**.
+  ORT CPU에서 블록마다 길이를 달리 주려면 `enable_mem_pattern` · `enable_mem_reuse`를 꺼야 한다.
+- 효과(RTX 5070 Ti, Turbo 1024², 참조 1MP 한 장): 표준 '빠르게' 15.7초 → 12.1초(참조 없음 약 11초), WebNN fp16 5.5초 → 4.1초(참조 없음 3.5초). WebNN의 GPU 메모리는 올려 두는 K/V만큼만 준다(약 0.7GB). nvidia-smi 값은 조합에 따라 변형 쪽이 1.35GB 크게 잡히기도 한다(DirectML 풀 — 예: fp16 4056토큰, int8 1024² 3952토큰. 작은 VRAM 카드에서는 확인하지 못했다).
+- 범위는 `READ_BLOCKS`(`web/js/snapref-state.js`) 한 곳에서 정한다 — 페이지가 파일 이름의 범위로 변형을 찾고, `build_snapref.py`가 그 상수를 읽어 같은 이름으로 만든다.
+- 브라우저 변환기(`web/convert/`)도 이 그래프들을 만든다('참조 이미지용 그래프도 만들기'). 템플릿은 여기서 만든 베이스 · Turbo 그래프이고, 매핑표에는 `make_convert_map.py --add-snapref`로 싣는다(MAINTENANCE '브라우저에서 변환').
 
 ## style 모드 (v2s 어댑터)
 
@@ -100,7 +124,7 @@ SnapRef용 그래프가 없는 모델은 안내를 남기고 참조 없이 생�
 
 ```bat
 python_embeded\python.exe <repo>\export\snapref\check_export.py --comfyui ComfyUI ^
-  --onnx <work>\<name>_q8a4fns_srT_x.onnx --ref-onnx <work>\<name>_q8a4fns_srR.onnx --io <work>\<name>.onnx.io.json
+  --onnx <work>\<name>_q8a4fns_srT.onnx --ref-onnx <work>\<name>_q8a4fns_srR.onnx --io <work>\<name>.onnx.io.json
 
 python_embeded\python.exe <repo>\export\snapref\check_export_wnn.py --comfyui ComfyUI ^
   --ref-onnx <work>\<name>_q8a4fns_wnnd_srR.onnx --tgt-onnx <work>\<name>_q8a4fns_wnnd_srT.onnx --io <work>\<name>_dyn_f16.onnx.io.json

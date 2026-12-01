@@ -7,7 +7,7 @@ import { CTX_DIM, CTX_LEN, LAT_C } from "./constants.js";
 import { buildLoraBinAsync, lora } from "./lora.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
-import { PIXEL_FEAT, addPixelTap } from "./onnx-tap.js";
+import { PIXEL_FEAT, SPECTRUM_FEAT, addPixelTap, addSpectrumTap } from "./onnx-tap.js";
 import { idleSnaprefFeed, snaprefWanted } from "./snapref-state.js";
 
 // 로드 진행 중 여부 — 큐가 끝날 때 btnLoad를 다시 켜도 되는지 판단에 쓴다 (queue.js)
@@ -194,7 +194,7 @@ async function clearCache() {
 
 // 이 모델의 DiT 가중치가 전부 브라우저 캐시에 있는가 (= 내려받지 않고 올릴 수 있는가).
 // 샤드 목록은 서버의 manifest(수백 바이트)로 알고, 샤드 자체는 OPFS에 있는지만 본다. 그래프(.onnx, 수 MB)는 세지 않는다 —
-// 정밀도 모드에 따라 받는 그래프가 달라서(_f16·_x), 가중치만 있으면 '받은 모델'로 본다. 확인할 수 없으면 false.
+// 정밀도 모드에 따라 받는 그래프가 달라서('빠르게'는 _f16), 가중치만 있으면 '받은 모델'로 본다. 확인할 수 없으면 false.
 async function isDitCached(key) {
   const url = key !== "custom" && MODELS[key]?.dit;
   const dir = url && (await getOpfs());
@@ -279,25 +279,40 @@ function setCustomFiles(fileList) {
 
 // 변환 페이지(web/convert/) 결과처럼 '<stem>_q8a4fns.onnx' 묶음이면 그 stem (예: animav10_dit_turbo32)
 function customStem() {
-  const stems = [...new Set([...customFiles.keys()].map((n) => /^(.*)_q8a4fns\.onnx$/.exec(n)?.[1]).filter(Boolean))];
+  const stems = [...new Set([...customFiles.keys()].map((n) => /^(.*)_q8a4fns(?:_k)?\.onnx$/.exec(n)?.[1]).filter(Boolean))];
   if (stems.length > 1) throw new Error(`모델 하나의 파일만 선택하세요 (${stems.join(", ")})`);
   return stems[0] ?? null;
 }
 
+// DiT 그래프 하나(<…>.onnx)를 실제로 받을 파일 이름의 후보들, 앞의 것부터 찾는다.
+//   fast = '빠르게'(블록 내부 fp16, fp16_zones.py): <…>_k_f16 → <…>_f16      아니면 '표준': <…>_k → <…>
+// 이름 끝의 _k는 2026-12-01에 바뀐 그래프(NegPip 입력이 context_v — export/add_negpip.py, 패딩 압축 입력 없음)의 별칭이다.
+// 서버가 .onnx를 1년 immutable로 캐시시켜 같은 이름으로 바꿔 올릴 수 없어서 붙였다(export/migrate_negpip.py). 새로 빌드한 모델은
+// 별칭 없이 원래 이름이 곧 새 형태다. 원래 이름의 그래프가 옛 형태면(부호 입력 negpip_mask · 패딩 압축 입력) NegPip 없이 돈다(queue.js crossFeed).
+// 가중치 샤드와 곁파일(.manifest.json 등)은 늘 원래 이름으로 찾는다.
+const ditGraphNames = (u, fast) => (fast ? [u.replace(/\.onnx$/, "_k_f16.onnx"), u.replace(/\.onnx$/, "_f16.onnx")] : [u.replace(/\.onnx$/, "_k.onnx"), u]);
+
 // 사용자설정에서 올릴 그래프. 묶음이 갖춰져 있으면 서버 모델과 같은 규칙(LoRA 장착 → 슬롯 그래프 _q8a4fnLs,
-// '빠르게' → _f16, 그 외 → _x)으로 고르고, 아니면 선택한 .onnx 그대로. 샤드·manifest는 원본 그래프(base) 이름 기준.
-function customSource(slot) {
+// '빠르게' → _f16, 그 외 → 원래 그래프 — 별칭은 ditGraphNames)으로 고르고, 아니면 선택한 .onnx 그대로. 샤드·manifest는 원본 그래프(base) 이름 기준.
+// sr = 참조 이미지(SnapRef)용 그래프: "T" 타깃용(<그래프>_srT — '빠르게'면 _srT_f16) / "R" · "Rs" 레퍼런스 패스용(<그래프>_srR · _srRs, 정밀도와 무관).
+//   변환 페이지에서 '참조 이미지용 그래프도 만들기'를 켠 묶음에만 있다 — 없으면 null.
+function customSource(slot, sr = null) {
   const stem = customStem();
   if (!stem) {
+    if (sr) return null;
     const onnx = [...customFiles.keys()].find((n) => n.endsWith(".onnx"));
     if (!onnx) throw new Error(".onnx 파일이 선택되지 않았습니다");
     return { graph: onnx, base: onnx, precision: "standard" };
   }
-  const base = `${stem}${slot && customFiles.has(`${stem}_q8a4fnLs.onnx`) ? "_q8a4fnLs" : "_q8a4fns"}.onnx`;
-  const fast = settings.precision === "fast",
-    g = base.replace(/\.onnx$/, fast ? "_f16.onnx" : "_x.onnx");
-  if (customFiles.has(g)) return { graph: g, base, precision: fast ? "fast" : "standard" };
-  return { graph: base, base, precision: "standard" };
+  // 그래프 이름의 별칭(ditGraphNames): 새 형태(…_k)를 먼저, 없으면 원래 이름
+  const pick = (b, fast) => ditGraphNames(b, fast).find((g) => customFiles.has(g)) ?? null;
+  const base = `${stem}${slot && pick(`${stem}_q8a4fnLs.onnx`, false) ? "_q8a4fnLs" : "_q8a4fns"}${sr ? "_sr" + sr : ""}.onnx`;
+  const std = pick(base, false);
+  if (sr && !std) return null;
+  if (sr && sr !== "T") return { graph: std, base, precision: "standard" };
+  const fast = settings.precision === "fast" ? pick(base, true) : null;
+  if (fast) return { graph: fast, base, precision: "fast" };
+  return { graph: std ?? base, base, precision: "standard" };
 }
 
 // ── WebNN DiT (고급 옵션 'WebNN', 실험) ──
@@ -305,7 +320,7 @@ function customSource(slot) {
 // 다른 해상도 작업이 오면 resizeWebnnDit가 다시 만든다.
 //   <dit>_wnnd.onnx  = fp16 가중치(샤드 <그래프>.manifest.json, 약 3.7GB)
 //   <dit>_wnndr.onnx = int8 ConvRot 가중치(webnn_q8.py --rot 64, 자기 샤드 약 2.1GB) — 고급 옵션 'int8 가중치 (ConvRot)'
-//   이름 뒤 n = NegPip 입력(negpip_mask)이 있는 같은 그래프(샤드 공유). 없으면 NegPip 없는 그래프로 — 마스크가 1이면 결과는 같다.
+//   이름 뒤 n(또는 별칭 k) = NegPip 입력(context_v)이 있는 같은 그래프(샤드 공유). 없으면 NegPip 없는 그래프로 — 음수 가중치가 없으면 결과는 같다.
 // 동적 그래프가 없는 모델(이전 빌드·이전 변환 묶음)은 정적 1024² fp16 그래프(<dit>_wnn1024{,n}.onnx)로 로드하고 1024×1024로만 생성한다.
 // 이름이 <dit> 앞부분으로 시작해 pruneOldCache가 지우지 않는다.
 // LoRA를 붙였으면 호출부가 슬롯 그래프 주소(<ditLora> = …_q8a4fnLs.onnx)를 주므로 여기서도 …_q8a4fnLs_<접미사>.onnx(슬롯 그래프, 샤드 공유)를 쓴다.
@@ -413,10 +428,14 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
   };
   if (!HAS_WEBNN) return fallback("이 브라우저에 WebNN(navigator.ml)이 없음 (Chrome은 chrome://flags의 WebNN 플래그 필요)");
   const isSlot = url.includes("_q8a4fnLs"); // LoRA 장착 → 슬롯 그래프
-  // 그래프 고르기: 동적(int8을 골랐으면 _wnndr 먼저, 그다음 _wnnd) → 정적(_wnn1024). 각각 NegPip판(이름 뒤 n)이 있으면 그것을.
+  // 그래프 고르기: 동적(int8을 골랐으면 _wnndr 먼저, 그다음 _wnnd) → 정적(_wnn1024). 각각 NegPip판이 있으면 그것을 —
+  // 이름 뒤 k(새 형태의 별칭, ditGraphNames 설명) → n(새로 빌드한 것이면 새 형태, 예전 것이면 옛 형태) → NegPip 입력이 없는 그래프.
   // 서버가 .onnx를 immutable로 캐시시키므로 바뀐 그래프는 새 이름이다.
   const g = (sfx) => url.replace(/\.onnx$/, sfx + ".onnx");
-  const pick = async (sfx) => ((await io.has(g(sfx + "n"))) ? g(sfx + "n") : (await io.has(g(sfx))) ? g(sfx) : null);
+  const pick = async (sfx) => {
+    for (const s of [sfx + "k", sfx + "n", sfx]) if (await io.has(g(s))) return g(s);
+    return null;
+  };
   const wantInt8 = settings.webnnWeights === "int8";
   let gUrl = wantInt8 ? await pick("_wnndr") : null,
     weights = "int8",
@@ -530,6 +549,48 @@ async function recreateSession(r) {
   return s;
 }
 
+// Spectrum(표준 커널): DiT 그래프 바이트에 특징 출력 spectrum_feat를 붙인다(onnx-tap.js — 다른 출력의 값은 그대로).
+// 설정과 무관하게 붙인다 — 읽어 오지 않으면 값도 시간도 그대로이고(큐가 v_pred만 받는다), 옵션을 나중에 켜도 모델을 다시 올릴 필요가 없다.
+// 구조를 못 찾으면 받은 그래프 그대로다(그 모델은 Spectrum을 못 쓴다). WebNN은 서버의 <그래프>_sp.onnx를 쓴다(loadWebnnDit).
+function withSpectrumTap(graph) {
+  try {
+    return addSpectrumTap(graph) ?? graph;
+  } catch (e) {
+    console.warn(e);
+    return graph;
+  }
+}
+// 표준 커널의 Spectrum 머리(final_layer: 특징 · timesteps → v_pred)를 처음 쓸 때 올린다 (queue.js가 Spectrum을 실제로 쓸 장에서 부른다).
+// 머리는 WebNN용으로 배포한 <dit>_q8a4fns_wnnd_head.onnx + .data(fp16, 37MB)를 WebGPU 세션으로 그대로 쓴다 — 표준 본체(int8 가중치)가 낸 특징을
+// 같은 σ로 통과시키면 본체의 v_pred와 0.5% 안쪽으로 같다(2026-12-01 실측, 양자화 수준). 그래서 표준용 머리를 따로 만들지 않는다.
+// 특징은 CPU로 읽어 spectrum.js가 합산한다(sess.dit.spectrum.gpu = false). 세션은 createSession으로 만들어 저VRAM 모드의 내렸다 올리기에 같이 실린다.
+// WebNN 세션은 로드 때 이미 머리가 올라와 있다(loadSpectrumHead). 돌려주는 값: 지금 세션에서 Spectrum을 쓸 수 있는가.
+async function ensureSpectrumHead() {
+  const d = sess.dit;
+  if (!d) return false;
+  if (d.spectrum) return !!sess.ditHead;
+  if (!d.spHead || !d.outputNames.includes(SPECTRUM_FEAT)) return false;
+  const { io, url } = d.spHead;
+  if (!sess.ditHead) {
+    try {
+      if (!((await io.has(url)) && (await io.has(url + ".data")))) throw new Error(`머리 그래프가 ${io.where} 없음`);
+      const t0 = performance.now();
+      log("Spectrum 머리 그래프 올리는 중...", "dim");
+      const get = () => io.bytes(url + ".data");
+      sess.ditHead = await createSession(await io.bytes(url), { executionProviders: ["webgpu"] }, [{ path: baseName(url) + ".data", data: await get(), get }]);
+      sess.ditHeadK = null;
+      log(`Spectrum 머리 OK (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "ok");
+    } catch (e) {
+      console.warn(e);
+      d.spHead = null; // 다시 시도하지 않는다 (모델을 다시 로드하면 다시 본다)
+      d.spWhy = e.message;
+      return false;
+    }
+  }
+  d.spectrum = { gpu: false };
+  return true;
+}
+
 // 픽셀 헤드(고급 옵션 settings.pixelHead): DiT 그래프 바이트에 특징 출력 pixel_feat를 붙인다(onnx-tap.js — 다른 출력의 값은 그대로).
 // 옵션이 꺼져 있으면 받은 그래프 그대로다. 구조를 못 찾으면 그대로 올리고, 그 모델은 VAE로 디코드한다.
 // featHW: WebNN 그래프일 때 특징 크기 [latent 높이/2, 너비/2] — 특징이 3차원이라 그 크기로 펴는 노드가 더 붙는다(onnx-tap.js).
@@ -549,10 +610,12 @@ async function loadSession(name, url, onProgress) {
   const opts = { executionProviders: ["webgpu"] };
   const ext = []; // 외부 가중치 [{ path, data, get }] — createSession이 opts.externalData로 넘긴다
 
-  // 0) 사용자설정: 메모리 파일맵에서 직접 조립 (네트워크/OPFS 미사용). url = { custom: true, slot: LoRA 장착 여부 }
+  // 0) 사용자설정: 메모리 파일맵에서 직접 조립 (네트워크/OPFS 미사용). url = { custom: true, slot: LoRA 장착 여부, sr: 참조 이미지용 그래프(customSource) }
   if (url?.custom && name.startsWith("dit:")) {
+    const refPass = url.sr === "R" || url.sr === "Rs"; // 레퍼런스 패스용 세션 (표준 커널에서 돈다 — WebNN은 createWebnnRefSession)
     // WebNN(실험): 변환 묶음에 WebNN용 파일이 있으면 그 세션을 쓴다. 없거나 안 되면 아래 표준 경로.
-    if (settings.precision === "webnn") {
+    // (참조 이미지는 원래 그래프로 올리고, 참조를 쓰는 장에서 세션을 타깃용 그래프로 고쳐 만든다 — resizeWebnnDit)
+    if (settings.precision === "webnn" && !refPass) {
       const stem = customStem();
       const s = stem ? await loadWebnnDit(name, `${stem}${url.slot ? "_q8a4fnLs" : "_q8a4fns"}.onnx`, onProgress, customIO) : null;
       if (s) {
@@ -561,10 +624,12 @@ async function loadSession(name, url, onProgress) {
       }
     }
     const files = customFiles;
-    const src = customSource(url.slot);
+    const src = customSource(url.slot, url.sr);
+    if (!src) throw new Error("선택한 폴더에 참조 이미지용 그래프가 없음");
     const onnxFile = src.graph;
     log(`${name} (사용자 파일: ${onnxFile})...`, "dim");
-    const graph = withPixelTap(name, await readFileBytes(files.get(onnxFile)));
+    // 레퍼런스 패스용에는 픽셀 헤드 출력을 붙이지 않는다(v_pred를 쓰지 않는다) — 서버 모델과 같다
+    const graph = refPass ? await readFileBytes(files.get(onnxFile)) : withPixelTap(name, withSpectrumTap(await readFileBytes(files.get(onnxFile))));
     const maniName = src.base + ".manifest.json";
     if (files.has(maniName)) {
       const mani = JSON.parse(
@@ -616,12 +681,24 @@ async function loadSession(name, url, onProgress) {
         ext.push({ path: lman.bin, data: bytes });
       } else ext.push({ path: lman.bin, data: new Uint8Array(total), get: async () => new Uint8Array(total) });
     }
+    // SnapRef 전용 LoRA 가중치: 그래프 옆의 .snapref_manifest.json이 파일 이름을 알려 주고, 파일은 서버의 어댑터 폴더에서 받는다(모델과 무관한 자산)
+    if (url.sr) {
+      const smName = src.base + ".snapref_manifest.json";
+      if (!files.has(smName)) throw new Error(`참조 이미지용 곁파일 누락: ${smName}`);
+      const sm = JSON.parse(new TextDecoder().decode(await readFileBytes(files.get(smName))));
+      for (const bin of snaprefBins(sm)) {
+        log(`${name} 참조 어댑터 가중치 (${bin.path})...`, "dim");
+        ext.push({ path: bin.path, data: await cachedFetch(bin.url, () => {}), get: () => cachedFetch(bin.url, () => {}, true) });
+      }
+    }
     log(`${name} 컴파일...`, "dim");
     const s = await createSession(graph, opts, ext);
     s.loraManifest = lman;
     s.precision = src.precision;
     s.customVersion = customVersion;
-    if (settings.precision !== src.precision)
+    // Spectrum 머리는 WebNN fp16 파일을 함께 변환한 폴더에 있다(<stem>_q8a4fns_wnnd_head.onnx) — 없으면 Spectrum만 못 쓴다
+    if (!refPass && customStem()) s.spHead = { io: customIO, url: `${customStem()}_q8a4fns_wnnd_head.onnx` };
+    if (!refPass && settings.precision !== src.precision)
       log(`선택한 파일에 '${PRECISION_LABEL[settings.precision]}' 그래프가 없음 — ${PRECISION_LABEL[src.precision]}으로 로드`, "dim");
     onProgress(1);
     log(`${name} OK`, "ok");
@@ -631,39 +708,40 @@ async function loadSession(name, url, onProgress) {
   // WebNN(실험): 되면 그 세션을 쓰고, 안 되면 아래 표준 경로를 그대로 탄다
   // 참조 이미지(SnapRef)를 켰으면 호출부가 표준 타깃용 그래프 주소(…_srT.onnx)를 준다. WebNN은 원래 그래프로 올리고 참조를 쓰는 장에서
   // 세션을 고쳐 만든다(resizeWebnnDit) — WebNN으로 못 올리면 받은 주소 그대로 표준 경로를 탄다. 표준 레퍼런스 패스용(…_srR.onnx)은 WebNN으로 올리지 않는다.
-  if (name.startsWith("dit:") && settings.precision === "webnn" && !/_srR\.onnx$/.test(url)) {
+  if (name.startsWith("dit:") && settings.precision === "webnn" && !/_srRs?\.onnx$/.test(url)) {
     const s = await loadWebnnDit(name, url.replace(/_srT\.onnx$/, ".onnx"), onProgress);
     if (s) return s;
   }
 
   log(`${name} 그래프 다운로드...`, "dim");
-  // 같은 가중치(샤드·LoRA manifest 공유)를 쓰는 후처리 그래프 (export/make_fast_graphs.py):
-  //   <dit>_f16.onnx : '빠르게' 모드 (블록 내부 fp16 + 패딩 압축 입력)
-  //   <dit>_x.onnx   : 표준 + cross-attention 패딩 압축 입력 (압축을 끄면 원본과 같은 결과)
-  // 서버가 .onnx를 1년 immutable로 캐시시키므로 바뀐 그래프는 반드시 새 이름이다. 없으면 다음 후보 → 원본.
+  // 같은 가중치(샤드 · 곁파일 공유)를 쓰는 그래프 가운데 고른다(ditGraphNames): '빠르게'면 블록 내부 fp16 그래프, 아니면 '표준'.
+  // 서버가 .onnx를 1년 immutable로 캐시시키므로 바뀐 그래프는 반드시 새 이름이다. 없으면 다음 후보로.
+  // SnapRef 레퍼런스 패스용 그래프(…_srR · …_srRs)는 '빠르게'가 없다 — '빠르게'로 올린 모델도 레퍼런스 패스는 블록 내부 fp32로 한 번 돈다.
   let graphUrl = url,
     precision = "standard";
-  // SnapRef 레퍼런스 패스용 그래프(…_srR.onnx)에는 변형이 없다 — '빠르게'로 올린 모델도 레퍼런스 패스는 이 그래프(블록 내부 fp32)로 한 번 돈다.
-  if (name.startsWith("dit:") && !/_srR\.onnx$/.test(url)) {
+  if (name.startsWith("dit:")) {
     const head = async (u) => {
       const r = await fetch(u, { method: "HEAD" }).catch(() => null);
       return !!(r && r.ok);
     };
-    const fastUrl = url.replace(/\.onnx$/, "_f16.onnx"),
-      xUrl = url.replace(/\.onnx$/, "_x.onnx");
-    if (settings.precision === "fast" && (await head(fastUrl))) {
+    const first = async (urls) => {
+      for (const u of urls) if (await head(u)) return u;
+      return null;
+    };
+    const fastUrl = settings.precision === "fast" && !/_srRs?\.onnx$/.test(url) ? await first(ditGraphNames(url, true)) : null;
+    if (fastUrl) {
       graphUrl = fastUrl;
       precision = "fast";
     } else {
-      if (settings.precision === "fast")
+      if (settings.precision === "fast" && !/_srRs?\.onnx$/.test(url))
         log(`'${PRECISION_LABEL.fast}' 그래프가 서버에 없음 — ${PRECISION_LABEL.standard}으로 로드`, "err");
-      if (await head(xUrl)) graphUrl = xUrl;
+      graphUrl = (await first(ditGraphNames(url, false))) ?? url;
     }
   }
   let graph = await cachedFetch(graphUrl, (f) => onProgress(f * 0.05));
   // SnapRef 그래프(_srT 타깃용 / _srR 레퍼런스 패스용 — snapref-state.js). 레퍼런스 패스용에는 픽셀 헤드 출력을 붙이지 않는다(v_pred를 쓰지 않는다).
   const srKind = name.startsWith("dit:") ? (/_srT\.onnx$/.test(url) ? "target" : /_srRs?\.onnx$/.test(url) ? "ref" : null) : null; // _srRs = style 가지가 붙은 레퍼런스 패스용
-  if (name.startsWith("dit:") && srKind !== "ref") graph = withPixelTap(name, graph);
+  if (name.startsWith("dit:") && srKind !== "ref") graph = withPixelTap(name, withSpectrumTap(graph));
 
   // 샤드 manifest는 DiT와 te(text_encoder) 산출물에 존재.
   // adapter/vae는 단일 .data라 manifest 요청을 보내지 않아 404를 피한다.
@@ -736,6 +814,8 @@ async function loadSession(name, url, onProgress) {
   const s = await createSession(graph, opts, ext);
   s.loraManifest = lman;
   s.precision = precision;
+  // Spectrum 머리의 위치(ensureSpectrumHead가 처음 쓸 때 받는다): 슬롯 · 참조 이미지용 그래프도 그 모델의 머리 하나를 같이 쓴다
+  if (name.startsWith("dit:") && srKind !== "ref") s.spHead = { io: serverIO, url: url.replace(/_q8a4fnL?s(_srT)?\.onnx$/, "_q8a4fns_wnnd_head.onnx") };
   onProgress(1);
   log(`${name} OK${name.startsWith("dit:") ? ` (${PRECISION_LABEL[precision]})` : ""}`, "ok");
   return s;
@@ -783,6 +863,8 @@ async function warmup(label) {
       context: makeF16Tensor(new Float32Array(CTX_LEN * CTX_DIM), [1, CTX_LEN, CTX_DIM]),
     };
     tensors.push(feed.context);
+    if (names.includes("context_v")) feed.context_v = feed.context; // NegPip의 value용 context — 음수 가중치가 없으면 같은 텐서
+    // (아래 둘은 옛 형태의 그래프용 — queue.js crossFeed)
     if (names.includes("negpip_mask")) {
       feed.negpip_mask = makeF16Tensor(new Float32Array(CTX_LEN).fill(1), [1, CTX_LEN, 1]);
       tensors.push(feed.negpip_mask);
@@ -922,7 +1004,10 @@ function snaprefBins(sm) {
 // SnapRef 레퍼런스 패스용 세션을 만든다(snapref.js가 한 번 돌리고 내린다). 가중치 샤드는 캐시에서 다시 읽는다. 그래프가 없으면 null.
 // branch = 모드 전용 가지(style)가 붙은 그래프(<그래프>_srRs.onnx)로 — 그 가지의 가중치 파일을 더 받는다.
 async function loadSnaprefRefSession(key, onProgress = () => {}, branch = false) {
-  if (key === "custom") return null;
+  if (key === "custom") {
+    const url = { custom: true, slot: lora.items.some((i) => i.src), sr: branch ? "Rs" : "R" };
+    return customSource(url.slot, url.sr) ? loadSession(`dit:${key}:참조`, url, onProgress) : null;
+  }
   const url = ditUrlFor(key).replace(/\.onnx$/, branch ? "_srRs.onnx" : "_srR.onnx");
   if (!(await headOk(url))) return null;
   return loadSession(`dit:${key}:참조`, url, onProgress);
@@ -1027,9 +1112,16 @@ async function loadAll() {
       // 참조 이미지(SnapRef)를 켰으면 타깃용 그래프로 — 같은 샤드를 쓰므로 추가로 받는 것은 그래프와 어댑터 가중치뿐이다.
       // 이 모델에 그 그래프가 없으면 원래 그래프로 올리고, 생성할 때 참조는 건너뛴다(snapref.js).
       if (snaprefWanted()) {
-        const srUrl = key === "custom" ? null : ditUrl.replace(/\.onnx$/, "_srT.onnx");
-        if (srUrl && (await headOk(srUrl))) ditUrl = srUrl;
-        else log("참조 이미지 — 이 모델에는 SnapRef용 그래프가 없음. 참조 없이 로드합니다", "err");
+        if (key === "custom") {
+          // 사용자 설정: 변환 묶음에 참조 이미지용 그래프가 있으면 그것으로 (WebNN은 원래 그래프로 올리고 참조를 쓰는 장에서 바꾼다 — loadSession)
+          if (customSource(hasLora, "T")) ditUrl = { ...ditUrl, sr: "T" };
+          else if (settings.precision !== "webnn")
+            log("참조 이미지 — 고른 폴더에 참조 이미지용 그래프가 없음(변환 페이지에서 '참조 이미지용 그래프도 만들기'를 켜고 변환한 폴더가 필요). 참조 없이 로드합니다", "err");
+        } else {
+          const srUrl = ditUrl.replace(/\.onnx$/, "_srT.onnx");
+          if (await headOk(srUrl)) ditUrl = srUrl;
+          else log("참조 이미지 — 이 모델에는 SnapRef용 그래프가 없음. 참조 없이 로드합니다", "err");
+        }
       }
       items.push([`dit:${key}`, ditUrl]);
     }
@@ -1137,7 +1229,7 @@ function lowVramReady() {
 async function parkSessions(key, label) {
   const d = ditSessions[key];
   const meta = {};
-  for (const k of ["loraManifest", "precision", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "customVersion"]) meta[k] = d[k];
+  for (const k of ["loraManifest", "precision", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "customVersion", "spHead", "spectrum"]) meta[k] = d[k];
   const parked = { key, label, dit: { recipe: d.recipe, meta }, items: [] };
   lowVramParked = parked;
   sess.dit = null;
@@ -1226,13 +1318,14 @@ async function lowVramRestore() {
 // WebNN은 형상이 고정이라 참조를 쓰는 장과 안 쓰는 장의 세션이 다르다(snapref.js webnnSessionForJob).
 // Spectrum은 타깃용 그래프에 특징 출력을 붙인 변형(<그래프>_srT_sp.onnx)이 있을 때만 그 세션에서도 쓴다(머리는 같은 것).
 // mask = 무조건 호출(CFG > 1)이 있는 장: 참조 key를 가릴 수 있는 변형(<그래프>_srTb.onnx, s.refPad = 덧붙인 칸 수)으로 만든다 — GPU를 약 2.4GB 더 쓴다.
+// tag = 참조를 읽는 블록 범위("14-20" — snapref-state.js READ_BLOCKS): 그 블록만 참조를 읽는 변형(<그래프>_srT_b14-20.onnx)으로 만든다(s.refTag). 입력도 그 블록 것만 있다.
 // 타깃용 세션을 못 만들면 원래 그래프로 만들고 false.
-async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false) {
+async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "") {
   const old = ditSessions[key], d = old && old.wnnDyn;
   if (!d) return false;
-  const sr = refTokens ? await webnnSnaprefFiles(d, mask ? "Tb" : "T") : null;
+  const sr = refTokens ? await webnnSnaprefFiles(d, mask ? "Tb" : "T", tag) : null;
   const t0 = performance.now();
-  log(`WebNN 세션 다시 만들기 — ${w * 8}×${h * 8}${sr ? ` · 참조 토큰 ${refTokens}${mask ? " (무조건 호출에서 가림)" : ""}` : ""}`, "dim");
+  log(`WebNN 세션 다시 만들기 — ${w * 8}×${h * 8}${sr ? ` · 참조 토큰 ${refTokens}${tag ? ` (블록 ${tag.replace("-", "~")})` : ""}${mask ? " (무조건 호출에서 가림)" : ""}` : ""}`, "dim");
   const sameSize = old.staticLat.h === h && old.staticLat.w === w; // 크기가 그대로면(참조만 바뀜) VAE는 그대로 둔다
   if (sess.vaeWebnn && !sameSize) {
     await sess.vaeWebnn.release().catch(() => {});
@@ -1282,7 +1375,7 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false) {
   ext = null; // 세션이 만들어지면 읽은 가중치를 놓는다
   // 가림 변형이면 참조 key 입력이 128 + P행이다 (snapref.js가 K를 그 모양으로 올린다)
   const refPad = refN && mask ? Number(s.inputMetadata?.find((m) => m.name === "ref_k_0")?.shape?.[2] ?? 144) - 128 : 0;
-  Object.assign(s, { staticLat: { h, w }, refN, refPad, loraManifest: old.loraManifest, precision: old.precision, requested: old.requested,
+  Object.assign(s, { staticLat: { h, w }, refN, refPad, refTag: refN ? tag : "", loraManifest: old.loraManifest, precision: old.precision, requested: old.requested,
     requestedWeights: old.requestedWeights, requestedPixel: old.requestedPixel, requestedSnapref: old.requestedSnapref, weights: old.weights, wnnDyn: d });
   const t1 = performance.now();
   // Spectrum 머리(특징 차원 = latent의 절반)도 그 크기로 다시
@@ -1332,24 +1425,29 @@ async function releaseWebnnGen(key) {
 // "R" = 레퍼런스 패스용(<그래프>_srR.onnx). 샤드는 원래 그래프의 것을 같이 쓰고,
 // 전용 LoRA 가중치(.snapref_manifest.json의 bin)는 표준 경로와 같은 파일이다(PATHS.snapref.adapter 폴더). 없으면 null.
 // 본체를 Spectrum 그래프로 올린 모델이면(d.useSp) 타깃용 그래프도 특징 출력이 붙은 변형(…_sp.onnx)을 먼저 찾는다(sp: true).
-async function webnnSnaprefFiles(d, kind) {
+// tag("14-20")를 주면 그 블록만 참조를 읽는 타깃용 변형(<그래프>_srT_b14-20.onnx · _srTb_b14-20.onnx — subset_ref_blocks.py)이다. 그래프만 다르고 곁파일은 본 그래프 것을 쓴다.
+async function webnnSnaprefFiles(d, kind, tag = "") {
   if (!d || !d.gUrl || !PATHS.snapref) return null;
   d.sr ??= {};
+  const base = d.gUrl.replace(/\.onnx$/, `_sr${kind}.onnx`);
+  if (tag) kind += "_b" + tag;
   if (d.sr[kind] !== undefined) return d.sr[kind];
   const url = d.gUrl.replace(/\.onnx$/, `_sr${kind}.onnx`);
   let r = null;
   if (await d.io.has(url)) {
-    const sm = await d.io.json(url + ".snapref_manifest.json");
+    const sm = await d.io.json(base + ".snapref_manifest.json");
     const spUrl = url.replace(/\.onnx$/, "_sp.onnx"),
       sp = !kind.startsWith("R") && d.useSp && (await d.io.has(spUrl));
-    if (sm) r = { graph: await d.io.bytes(sp ? spUrl : url), sp, bins: snaprefBins(sm) };
+    // 블록 변형은 Spectrum을 쓰는 모델이면 _sp까지 있어야 쓴다 — 없으면 본 그래프로 간다(블록을 줄이려고 Spectrum을 끄지 않는다)
+    if (sm && !(tag && d.useSp && !sp)) r = { graph: await d.io.bytes(sp ? spUrl : url), sp, bins: snaprefBins(sm) };
   }
   return (d.sr[kind] = r);
 }
 // 이 모델의 WebNN 세션에서 참조 이미지를 쓸 수 있는가(타깃용·레퍼런스 패스용 그래프가 둘 다 있다). mask = 무조건 호출이 있는 장(가림 변형이 필요)
-async function webnnSnaprefAvailable(key, mask = false) {
+// tag = 일부 블록만 읽는 변형이 있는가
+async function webnnSnaprefAvailable(key, mask = false, tag = "") {
   const d = ditSessions[key] && ditSessions[key].wnnDyn;
-  return !!((await webnnSnaprefFiles(d, mask ? "Tb" : "T")) && (await webnnSnaprefFiles(d, "R")));
+  return !!((await webnnSnaprefFiles(d, mask ? "Tb" : "T", tag)) && (await webnnSnaprefFiles(d, "R")));
 }
 // 레퍼런스 패스용 WebNN 세션을 참조 이미지의 latent 크기로 만든다. WebNN은 세션끼리 가중치를 나누지 않으므로 생성용 세션을 먼저 내린다 —
 // 돌린 뒤 호출한 쪽이 이 세션을 내리고 resizeWebnnDit로 생성용 세션을 다시 만든다(snapref.js). K/V 출력은 CPU로 받는다.
@@ -1369,4 +1467,4 @@ async function createWebnnRefSession(key, h, w, branch = false) {
   );
 }
 
-export { cachedFetch, clearCache, createSession, createWebnnRefSession, customFiles, ditNeedsReload, ditSessions, isDitCached, loadAll, loadSnaprefRefSession, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseWebnnGen, reloadDit, resizeWebnnDit, restoreWebgpuShared, sess, setCustomFiles, tok, webnnSnaprefAvailable };
+export { cachedFetch, clearCache, createSession, createWebnnRefSession, customFiles, ditNeedsReload, ditSessions, ensureSpectrumHead, isDitCached, loadAll, loadSnaprefRefSession, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseWebnnGen, reloadDit, resizeWebnnDit, restoreWebgpuShared, sess, setCustomFiles, tok, webnnSnaprefAvailable };

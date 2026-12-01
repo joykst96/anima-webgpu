@@ -27,12 +27,21 @@ WebNN용 그래프(export/webnn/build_webnn.bat 산출물 — 동적 그래프)�
   --webnn-int8: int8 ConvRot 가중치(_wnndr, webnn_q8.py --rot). 선형층은 kind q8r(회전 + 블록 32 int8 — webnn_q8.py와 같은 계산),
            나머지는 fp16. 그래프는 같은 10개(머리는 fp16 머리 그대로 — int8만 고른 사용자도 Spectrum을 쓰도록), 외부 데이터는 int8 샤드 + 머리의 .data.
   슬롯 그래프의 lora.bin은 페이지가 만들므로 다루지 않는다.
+
+참조 이미지(SnapRef)용 그래프(export/snapref/build_snapref.py 산출물)는 이미 만든 매핑표에 절 하나로 더한다:
+  … --build <그래프가 모여 있는 폴더> --out <매핑표> [--webnn | --webnn-int8] --add-snapref --check
+  같은 샤드를 쓰는 그래프라 가중치 배치는 그대로고, 그래프 안 인라인 텐서의 자리만 뽑는다(샤드를 읽지 않는다 — 그래프와 체크포인트만 있으면 된다).
+  매핑표에 "snapref": { graphs, copies }가 생기고, 변환기는 '참조 이미지용 그래프도 만들기'를 켰을 때만 그 템플릿을 받아 패치한다.
+  없어도 되는 그래프(optional — style 가지 _srRs, 일부 블록만 읽는 WebNN 변형 _srT_b<범위>)는 --build에 있는 것만 싣고,
+  변환기는 템플릿 폴더에 없으면 건너뛴다(생성 페이지도 그 그래프가 없으면 그 기능만 빼고 동작한다).
 """
 import argparse
 import base64
+import glob
 import hashlib
 import json
 import os
+import re
 import struct
 import sys
 import time
@@ -40,8 +49,24 @@ import time
 import numpy as np
 
 STEMS = {}  # main()에서 --prefix로 채운다: {"base": "<prefix>_dit_dyn32", "turbo": "<prefix>_dit_turbo32"}
-GRAPHS = ["_q8a4fns", "_q8a4fns_x", "_q8a4fns_f16", "_q8a4fnLs", "_q8a4fnLs_x", "_q8a4fnLs_f16"]
+GRAPHS = ["_q8a4fns", "_q8a4fns_f16", "_q8a4fnLs", "_q8a4fnLs_f16"]   # '표준' · '빠르게' × 일반 · LoRA 슬롯
 LAYOUT = ["_q8a4fns"]          # 외부 데이터 배치를 읽을 그래프 (샤드 목록은 첫 그래프의 manifest)
+
+
+def actual(build, stem, logical):
+    """그래프의 논리 이름(접미사, 예: _q8a4fns_f16 · _q8a4fnLs_wnndn_sp) → --build 폴더에 실제로 있는 파일의 접미사.
+    2026-12-01에 NegPip 입력의 형태가 바뀌면서(add_negpip.py), 이미 배포한 모델의 새 그래프는 이름에 k를 붙인 별칭으로 둔다(migrate_negpip.py):
+      표준 커널  <…>            → <…>_k        <…>_f16 → <…>_k_f16
+      WebNN      <…>_wnnd[r]n…  → <…>_wnnd[r]k…
+    별칭이 있으면 그것을, 없으면(새로 빌드한 모델) 논리 이름 그대로를 쓴다. 매핑표의 그래프 키는 늘 논리 이름이다."""
+    cands = []
+    m = re.match(r"^(.*_wnndr?)n((?:_.*)?)$", logical)
+    if m:
+        cands.append(m.group(1) + "k" + m.group(2))
+    elif "_wnnd" not in logical:
+        cands.append(logical[:-len("_f16")] + "_k_f16" if logical.endswith("_f16") else logical + "_k")
+    cands.append(logical)
+    return next((c for c in cands if os.path.exists(os.path.join(build, stem + c + ".onnx"))), logical)
 # --webnn / --webnn-int8 (export/webnn/build_webnn.bat 산출물, 동적 그래프)
 HEAD_WNN = "_wnnd"            # Spectrum 머리는 fp16 하나 — 두 매핑표가 같이 쓴다
 
@@ -56,6 +81,25 @@ def wnn_sets(w):
     copies = [f"_q8a4fnLs{w}", f"_q8a4fnLs{w}n"]
     layout = [f"_q8a4fns{w}", f"_q8a4fns{HEAD_WNN}_head"]
     return graphs, manis, copies, layout
+
+
+def snapref_sets(w, build, stem):
+    """참조 이미지(SnapRef)용 그래프 접미사 [(접미사, 없어도 되는가)] — w = None(표준 커널) | _wnnd | _wnndr.
+    일부 블록만 읽는 WebNN 변형(_srT_b<범위> — subset_ref_blocks.py)은 범위를 여기 적지 않고 --build에 있는 것을 찾는다
+    (범위는 web/js/snapref-state.js READ_BLOCKS 한 곳에서 정한다)."""
+    out = []
+    if w is None:
+        for slot in ("_q8a4fns", "_q8a4fnLs"):
+            out += [(slot + k, False) for k in ("_srT", "_srT_f16", "_srR")] + [(slot + "_srRs", True)]
+        return out
+    for slot in ("_q8a4fns", "_q8a4fnLs"):
+        for n in ("", "n"):
+            g = f"{slot}{w}{n}"
+            out += [(g + k, False) for k in ("_srT", "_srTb", "_srR", "_srT_sp", "_srTb_sp")] + [(g + "_srRs", True)]
+            ga = actual(build, stem, g) if n else g      # 블록 변형은 실제 파일(별칭)에서 찾고 논리 이름으로 싣는다
+            for f in sorted(glob.glob(os.path.join(glob.escape(build), f"{stem}{ga}_srT*_b*.onnx"))):
+                out.append((g + os.path.basename(f)[len(stem) + len(ga):-len(".onnx")], True))
+    return out
 
 
 BLOCK = 32
@@ -231,6 +275,11 @@ def main():
     p.add_argument("--check", action="store_true", help="매핑표만으로 베이스 샤드·그래프를 재조립해 바이트 대조")
     p.add_argument("--webnn", action="store_true", help="WebNN fp16 동적 그래프(_wnnd, build_webnn.bat 산출물)의 매핑표를 만든다")
     p.add_argument("--webnn-int8", action="store_true", help="WebNN int8 ConvRot 동적 그래프(_wnndr)의 매핑표를 만든다")
+    p.add_argument("--graphs-only", action="store_true", dest="graphs_only",
+                   help="이미 만든 매핑표(--out)의 그래프 절(graphs · WebNN의 manifests/copies)만 --build의 그래프로 다시 만든다 — 샤드를 읽지 않는다. "
+                        "그래프만 바뀌었을 때(NegPip 입력 형태 · 후처리 변경). --add-snapref와 같이 줄 수 있다")
+    p.add_argument("--add-snapref", action="store_true", dest="add_snapref",
+                   help="이미 만든 매핑표(--out)에 참조 이미지(SnapRef)용 그래프 절을 더한다 (그래프와 체크포인트만 읽는다)")
     args = p.parse_args()
     int8 = args.webnn_int8
     args.webnn = args.webnn or int8
@@ -284,6 +333,48 @@ def main():
             return by_name[0]
         raise SystemExit(f"[모호] {name}: {hits} — 값만으로 체크포인트 키를 가를 수 없음")
 
+    def build_graphs():
+        """그래프마다 인라인 체크포인트 텐서의 자리 → {논리 키: {file, size, sha1, patches}}"""
+        graphs, used_keys = {}, {}
+        for variant, stem in STEMS.items():
+            for g in graphs_list:
+                fname = stem + actual(args.build, stem, g) + ".onnx"
+                b = open(os.path.join(args.build, fname), "rb").read()
+                patches = inline_patches(b, cand, resolve)
+                for pt in patches:
+                    used_keys.setdefault(pt["key"], set()).add(pt["kind"])
+                graphs[f"{variant}{g}"] = {"file": fname, "size": len(b), "sha1": h(b), "patches": patches}
+                print(f"[graph] {fname}: 인라인 체크포인트 텐서 {len(patches)}개 "
+                      f"({sorted({pt['kind'] for pt in patches})})")
+        return graphs, used_keys
+
+    def wnn_side(n_mani):
+        """WebNN: 변환기가 쓸 샤드 목록(manifest) 파일 이름과, 템플릿에서 그대로 복사할 LoRA 슬롯 목록 — 페이지가 고른 그래프 이름으로 찾으므로 실제 이름을 따른다"""
+        b = STEMS["base"]
+        return ([{"file": "{stem}" + actual(args.build, b, g) + ".onnx.manifest.json", "shards": list(range(n_mani))} for g in manis_wnn],
+                ["{stem}" + actual(args.build, b, g) + ".onnx.lora_manifest.json" for g in copies_wnn])
+
+    w_sfx = "_wnndr" if int8 else "_wnnd" if args.webnn else None
+    if args.graphs_only:
+        m = json.load(open(args.out))
+        want = "anima2b-convert-map" + ("-webnn-int8" if int8 else "-webnn" if args.webnn else "")
+        assert m["format"] == want and m["stems"] == STEMS, (m["format"], m["stems"])
+        old_keys = sorted(m["graphs"])
+        m["graphs"], _ = build_graphs()
+        if args.webnn:
+            m["manifests"], m["copies"] = wnn_side(len(m["manifests"][0]["shards"]))
+        m.pop("snapref", None)
+        with open(args.out, "w") as f:
+            json.dump(m, f, separators=(",", ":"))
+        print(f"[graphs-only] 그래프 {len(old_keys)} → {len(m['graphs'])}개 (없어진 키 {sorted(set(old_keys) - set(m['graphs']))})")
+        if args.check:
+            check_graphs(m["graphs"], sd, args.build)
+        if args.add_snapref:
+            add_snapref(args, cand, resolve, w_sfx, sd)
+        return
+    if args.add_snapref:
+        return add_snapref(args, cand, resolve, w_sfx, sd)
+
     shard_cache = {}
 
     def shard_bytes(path):
@@ -301,7 +392,7 @@ def main():
     for variant, stem in STEMS.items():
         lay, seen = [], set()
         for suf in layout_list:
-            b = open(os.path.join(args.build, stem + suf + ".onnx"), "rb").read()
+            b = open(os.path.join(args.build, stem + actual(args.build, stem, suf) + ".onnx"), "rb").read()
             for t in graph_initializers(b):
                 if not t["ext"]:
                     continue
@@ -325,8 +416,7 @@ def main():
     sidx = {n: i for i, n in enumerate(shard_names)}
     if args.webnn:
         # 변환기가 쓸 부가 파일: 샤드 목록(manifest)은 그래프 이름마다, LoRA 슬롯 목록은 템플릿 것을 그대로 복사
-        result["manifests"] = [{"file": "{stem}" + g + ".onnx.manifest.json", "shards": list(range(n_mani))} for g in manis_wnn]
-        result["copies"] = ["{stem}" + g + ".onnx.lora_manifest.json" for g in copies_wnn]
+        result["manifests"], result["copies"] = wnn_side(n_mani)
 
     entries, consts = [], []
     for name, dtype, dims, loc, off, ln in layouts["base"]:
@@ -383,26 +473,10 @@ def main():
           f"({', '.join(f'{k} {sum(1 for e in ent_out if e['kind'] == k)}' for k in sorted({e['kind'] for e in ent_out}))}), "
           f"구조 상수 {len(consts)}개 {cbytes / 1024:.0f}KB")
 
-    # ── 2) 그래프 인라인 initializer (12개 그래프 각각) ──
-    graphs = {}
-    for variant, stem in STEMS.items():
-        for g in graphs_list:
-            fname = stem + g + ".onnx"
-            b = open(os.path.join(args.build, fname), "rb").read()
-            patches = []
-            for t in graph_initializers(b):
-                if t["ext"] or not t["raw"]:
-                    continue
-                s, e = t["raw"]
-                hits = cand.get(h(b[s:e]))
-                if not hits:
-                    continue
-                key, kind = resolve(t["name"], hits)
-                used.setdefault(key, set()).add(kind)
-                patches.append({"name": t["name"], "key": key, "kind": kind, "offset": s, "length": e - s})
-            graphs[f"{variant}{g}"] = {"file": fname, "size": len(b), "sha1": h(b), "patches": patches}
-            print(f"[graph] {fname}: 인라인 체크포인트 텐서 {len(patches)}개 "
-                  f"({sorted({p['kind'] for p in patches})})")
+    # ── 2) 그래프 인라인 initializer (그래프마다) ──
+    graphs, used_keys = build_graphs()
+    for k, kinds in used_keys.items():
+        used.setdefault(k, set()).update(kinds)
     result["graphs"] = graphs
 
     missing = sorted(set(sd) - set(used))
@@ -418,6 +492,100 @@ def main():
 
     if args.check:
         check(result, sd, args.build)
+
+
+def inline_patches(b, cand, resolve):
+    """그래프 바이트 → 체크포인트에서 온 인라인 initializer의 자리 [{name, key, kind, offset, length}]"""
+    patches = []
+    for t in graph_initializers(b):
+        if t["ext"] or not t["raw"]:
+            continue
+        s, e = t["raw"]
+        hits = cand.get(h(b[s:e]))
+        if not hits:
+            continue
+        key, kind = resolve(t["name"], hits)
+        patches.append({"name": t["name"], "key": key, "kind": kind, "offset": s, "length": e - s})
+    return patches
+
+
+def add_snapref(args, cand, resolve, w, sd):
+    """이미 만든 매핑표에 참조 이미지(SnapRef)용 그래프 절을 더한다. 샤드 배치는 본 그래프와 같으므로(같은 샤드를 가리킨다) 그래프의 인라인 텐서만 본다."""
+    m = json.load(open(args.out))
+    want = "anima2b-convert-map" + ("-webnn-int8" if w == "_wnndr" else "-webnn" if w else "")
+    assert m["format"] == want, f"{args.out}: {m['format']} — 이 옵션({want})의 매핑표가 아님"
+    assert m["stems"] == STEMS, (m["stems"], STEMS)
+    # 참조 이미지용 그래프는 바탕 그래프(접미사 _sr… 앞까지. 표준의 _srT_f16은 바탕의 _f16)와 같은 텐서를 같은 형식으로 인라인하고 있어야 한다
+    # — initializer 이름은 내보내기가 달라 겹치지 않으므로(값으로 찾는다) 패치 대상 (체크포인트 키, 형식)의 집합으로 견준다.
+    def base_patches(variant, suf):
+        b, kind = suf.split("_sr", 1)
+        for cand_key in (variant + b + {"T_f16": "_f16"}.get(kind, ""), variant + b):
+            if cand_key in m["graphs"]:
+                return cand_key, sorted((pt["key"], pt["kind"]) for pt in m["graphs"][cand_key]["patches"])
+        raise SystemExit(f"[snapref] {variant}{suf}: 매핑표에 바탕 그래프가 없음")
+    shard_names = {s["name"] for s in m["shards"]}
+    graphs, copies, seen_copies = {}, [], set()
+    for variant, stem in STEMS.items():
+        for suf, optional in snapref_sets(w, args.build, stem):
+            fname = stem + actual(args.build, stem, suf) + ".onnx"
+            path = os.path.join(args.build, fname)
+            if not os.path.exists(path):
+                if optional:
+                    print(f"[snapref] {fname}: 없음 (없어도 되는 그래프 — 싣지 않음)")
+                    continue
+                raise SystemExit(f"[snapref] {fname}: --build에 없음")
+            b = open(path, "rb").read()
+            # 가중치는 본 그래프의 샤드(와 전용 LoRA bin · 페이지가 만드는 lora.bin)만 가리켜야 한다 — 다른 외부 파일을 가리키면 변환 결과로 돌 수 없다
+            for t in graph_initializers(b):
+                if t["ext"]:
+                    loc = t["ext"]["location"].replace(stem, "{stem}")
+                    assert loc in shard_names or loc.startswith("snapref_") or loc.endswith("lora.bin"), f"{fname}: 외부 데이터 {loc}"
+            patches = inline_patches(b, cand, resolve)
+            bk, want_p = base_patches(variant, suf)
+            if sorted((pt["key"], pt["kind"]) for pt in patches) != want_p:
+                raise SystemExit(f"[snapref] {fname}: 인라인 텐서의 (키, 형식)이 바탕 그래프 {bk}와 다름 — 다른 체크포인트에서 같은 값이 나온다고 볼 수 없다")
+            graphs[f"{variant}{suf}"] = {"file": fname, "size": len(b), "sha1": h(b), "patches": patches, **({"optional": True} if optional else {})}
+            print(f"[snapref] {fname}: 인라인 체크포인트 텐서 {len(patches)}개{' (없어도 되는 그래프)' if optional else ''}")
+            # 곁파일은 페이지가 찾는 이름으로 싣는다: 표준 커널은 논리 이름(<…>_srT.onnx.manifest.json — '빠르게'용에는 따로 없다),
+            # WebNN은 고른 그래프의 실제 이름(별칭)
+            side = None if (w is None and suf.endswith("_f16")) else (stem + suf + ".onnx" if w is None else fname)
+            for e in (".manifest.json", ".lora_manifest.json", ".snapref_manifest.json"):
+                if side and os.path.exists(os.path.join(args.build, side + e)):
+                    c = "{stem}" + side[len(stem):] + e
+                    if variant == "base":
+                        seen_copies.add(c)
+                        copies.append({"file": c, **({"optional": True} if optional else {})})
+                    else:
+                        assert c in seen_copies, f"{fname}{e}: 베이스에는 없는 곁파일"
+    assert sorted(k[4:] for k in graphs if k.startswith("base")) == sorted(k[5:] for k in graphs if k.startswith("turbo")), "베이스·Turbo의 그래프 구성이 다름"
+    m["snapref"] = {"graphs": graphs, "copies": copies}
+    with open(args.out, "w") as f:
+        json.dump(m, f, separators=(",", ":"))
+    print(f"[snapref] 그래프 {len(graphs)}개(변형당 {len(graphs) // 2}), 곁파일 {len(copies)}개/변형 — 인라인 텐서의 (키, 형식)이 전부 바탕 그래프와 같음")
+    print(f"[done] {args.out} ({os.path.getsize(args.out) / 1024:.0f}KB)")
+    if args.check:
+        check_graphs(graphs, sd, args.build, "참조 이미지용 ")
+
+
+def check_graphs(graphs, sd, build, what=""):
+    """베이스 그래프의 패치 자리를 지운 뒤 체크포인트 값으로 다시 채워 원본과 같은지 본다."""
+    ok = True
+    for gk, g in graphs.items():
+        if not gk.startswith("base"):
+            continue
+        ref = open(os.path.join(build, g["file"]), "rb").read()
+        b = bytearray(ref)
+        for pt in g["patches"]:
+            b[pt["offset"]:pt["offset"] + pt["length"]] = bytes(pt["length"])
+        for pt in g["patches"]:
+            b[pt["offset"]:pt["offset"] + pt["length"]] = tensor_bytes(sd[pt["key"]], pt["kind"])
+        same = bytes(b) == ref
+        ok &= same
+        if not same:
+            print(f"[check] {g['file']}: 다름")
+    print(f"[check] {what}베이스 그래프 {sum(1 for k in graphs if k.startswith('base'))}개 {'통과' if ok else '실패'}")
+    if not ok:
+        sys.exit(1)
 
 
 def tensor_bytes(w, kind):

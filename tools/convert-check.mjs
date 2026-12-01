@@ -1,14 +1,17 @@
 // 브라우저 변환기 코어(web/js/convert-core.js)를 Node에서 돌려 기존 빌드와 바이트 대조한다.
 //   node tools/convert-check.mjs --ckpt <anima-base-v1.0.safetensors> [--lora <turbo.safetensors>]
-//        [--ref out-local/dit] [--out <임시 폴더>] [--only base|turbo] [--map web/convert/anima2b.wnn.map.json]
+//        [--ref out-local/dit] [--out <임시 폴더>] [--only base|turbo] [--map web/convert/anima2b.wnn.map.json] [--snapref]
 // --map: 다른 매핑표(기본은 운영 그래프용 anima2b.map.json). WebNN 그래프는 anima2b.wnn.map.json.
+// --snapref: 참조 이미지(SnapRef)용 그래프(매핑표의 snapref 절)도 대조한다. 없어도 되는 그래프는 --ref에 있을 때만 본다.
+// 무엇을 만드는지(그래프 · 샤드 목록 · 곁파일)는 변환기와 같은 함수(convert-core.js outputFiles)에서 받는다.
 // 템플릿 그래프는 --ref의 원본을 쓰되, 패치 자리를 먼저 0으로 지운 뒤 채워서 실제로 다시 쓰는지 확인한다.
 import { createHash } from "node:crypto";
 import { mkdirSync, openSync, closeSync, readFileSync, readSync, writeSync, ftruncateSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { convertDit, patchGraph, shardManifest } from "../web/js/convert-core.js";
+import { convertDit, mapGraphs, outputFiles, patchGraph } from "../web/js/convert-core.js";
 
-const args = Object.fromEntries(process.argv.slice(2).reduce((a, x, i, arr) => (x.startsWith("--") ? [...a, [x.slice(2), arr[i + 1]]] : a), []));
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, x, i, arr) => (x.startsWith("--") ? [...a, [x.slice(2), x === "--snapref" ? true : arr[i + 1]]] : a), []));
+const snapref = !!args.snapref;
 const map = JSON.parse(readFileSync(args.map || new URL("../web/convert/anima2b.map.json", import.meta.url)));
 const ref = args.ref || "out-local/dit";
 const outDir = args.out || "out-local/convert-check";
@@ -39,8 +42,11 @@ for (const v of variants) {
 
 const t0 = performance.now();
 let lastLog = 0;
+// 없어도 되는 그래프는 --ref에 있는 것만 만든다(변환기도 템플릿이 없으면 건너뛴다)
+const graphs = Object.fromEntries(Object.entries(mapGraphs(map, { snapref })).filter(([, g]) => !g.optional || existsSync(join(ref, g.file))));
 const res = await convertDit({
   map,
+  graphs,
   read: reader(args.ckpt),
   lora: args.lora ? { read: reader(args.lora), strength: 1.0 } : null,
   outs,
@@ -67,8 +73,13 @@ for (const v of variants) {
     ok &&= a === b;
     console.log(`[shard] ${name}: ${a === b ? "동일" : "다름"} ${a.slice(0, 16)}`);
   }
-  for (const [gk, g] of Object.entries(map.graphs)) {
-    if (!gk.startsWith(v)) continue;
+  const plan = outputFiles(map, v, { snapref });
+  for (const { key: gk } of plan.graphs) {
+    const g = graphs[gk];
+    if (!g) {
+      console.log(`[graph] ${mapGraphs(map, { snapref })[gk].file}: --ref에 없음 (없어도 되는 그래프 — 건너뜀)`);
+      continue;
+    }
     const tpl = new Uint8Array(readFileSync(join(ref, g.file)));
     if (createHash("sha1").update(tpl).digest("hex") !== g.sha1) {
       console.log(`[graph] ${g.file}: 템플릿 sha1 불일치`);
@@ -82,14 +93,19 @@ for (const v of variants) {
     ok &&= same;
     console.log(`[graph] ${g.file}: ${same ? "동일" : "다름"} (패치 ${g.patches.length}개)`);
   }
-  // 샤드 목록 파일: 매핑표가 적어 두었으면(WebNN) 그대로, 아니면 운영 그래프의 두 슬롯
-  const manis = map.manifests ?? ["_q8a4fns", "_q8a4fnLs"].map((slot) => ({ file: `{stem}${slot}.onnx.manifest.json`, shards: map.shards.map((_, i) => i) }));
-  for (const m of manis) {
-    const f = join(ref, m.file.replace("{stem}", stem));
-    const same = existsSync(f) && readFileSync(f, "utf8") === shardManifest(m.shards.map((i) => map.shards[i].name.replace("{stem}", stem)));
+  for (const m of plan.manifests) {
+    const f = join(ref, m.file);
+    const same = existsSync(f) && readFileSync(f, "utf8") === m.text;
     ok &&= same;
-    console.log(`[manifest] ${m.file.replace("{stem}", stem)}: ${same ? "동일" : "다름"}`);
+    console.log(`[manifest] ${m.file}: ${same ? "동일" : "다름"}`);
   }
+  // 곁파일은 템플릿 폴더에서 그대로 복사한다 — 있는지만 본다
+  for (const c of plan.copies) {
+    const has = existsSync(join(ref, c.file));
+    if (!has && !c.optional) ok = false;
+    if (!has) console.log(`[copy] ${c.file}: 없음${c.optional ? " (없어도 되는 파일)" : ""}`);
+  }
+  console.log(`[copy] 곁파일 ${plan.copies.length}개 확인`);
 }
 console.log(ok ? "[check] 통과" : "[check] 실패");
 process.exit(ok ? 0 : 1);

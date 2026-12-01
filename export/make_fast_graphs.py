@@ -1,9 +1,8 @@
 # 배포 구성(config.js)의 모든 DiT 그래프(모델 × base/turbo × 일반/LoRA 슬롯)에 그래프 후처리를 적용해 배포용 파일을 만든다.
 # 운영 서버에서 원본 그래프 .onnx만 HTTP GET으로 받는다(가중치 샤드는 받지 않음 — 결과물이 원본 샤드를 그대로 참조).
-#   <그래프>_x.onnx    : 표준 + cross-attention 패딩 압축 입력(xattn_compact.py). 운영 nginx가 .onnx를 1년 immutable로
-#                        캐시시키므로 같은 이름 교체는 기존 사용자에게 반영되지 않는다 → 반드시 새 이름.
-#                        패딩 압축을 끄면(512토큰 + bias 0) 종전 그래프와 같은 결과 (골든 일치로 검증).
-#   <그래프>_f16.onnx  : 위 + 블록 내부 fp16(fp16_zones.py --fast) — 페이지 '빠르게' 모드
+#   <그래프>_f16.onnx  : 블록 내부 fp16(fp16_zones.py --fast) — 페이지 '빠르게' 모드(기본 정밀도). '표준'은 원래 그래프를 그대로 쓴다.
+#                        운영 nginx가 .onnx를 1년 immutable로 캐시시키므로 같은 이름 교체는 기존 사용자에게 반영되지 않는다 → 바꾼 그래프는 반드시 새 이름.
+#   (2026-12-01까지는 cross-attention 패딩 압축 입력을 붙인 <그래프>_x.onnx도 만들고 그 위에 _f16을 만들었다 — 압축을 없앴다.)
 # 결과는 out-local/에 같은 경로로 저장 → devserver --local-out으로 검증, 운영 out/dit/에 그대로 업로드.
 #
 #   python -I export/make_fast_graphs.py --upstream <가중치 서버 http://host:port> [--only anima_turbo] [--config <config.js>]
@@ -42,10 +41,8 @@ for p in paths:
     src = os.path.join(cache, os.path.basename(p))
     if not os.path.exists(src):
         urllib.request.urlretrieve(f"{upstream}/{p}", src)
-    std = os.path.join(ROOT, "out-local", p[len("out/"):]).replace(".onnx", "_x.onnx")
-    fast = std.replace("_x.onnx", "_f16.onnx")
-    os.makedirs(os.path.dirname(std), exist_ok=True)
-    run("xattn_compact.py", src, std)
-    run("fp16_zones.py", std, fast, "--fast")
-    print(f"{p} → {os.path.relpath(std, ROOT)} ({os.path.getsize(std) / 2**20:.1f} MB), _f16 ({os.path.getsize(fast) / 2**20:.1f} MB)")
-print(f"{len(paths)}개 × 2 완료")
+    fast = os.path.join(ROOT, "out-local", p[len("out/"):]).replace(".onnx", "_f16.onnx")
+    os.makedirs(os.path.dirname(fast), exist_ok=True)
+    run("fp16_zones.py", src, fast, "--fast")
+    print(f"{p} → {os.path.relpath(fast, ROOT)} ({os.path.getsize(fast) / 2**20:.1f} MB)")
+print(f"{len(paths)}개 완료")

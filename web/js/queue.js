@@ -9,8 +9,8 @@ import { createEasyCache } from "./easycache.js";
 import { createSpectrum, predictedSteps } from "./spectrum.js";
 import { previewLatent } from "./preview.js";
 import { lora, loraGraphScale } from "./lora.js";
-import { ditSessions, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, sess } from "./loader.js";
-import { encodePrompt, mergeNegPip } from "./prompt.js";
+import { ditSessions, ensureSpectrumHead, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, sess } from "./loader.js";
+import { encodePrompt } from "./prompt.js";
 import { getUser, hasSyntax, prepareWildcards } from "./wildcard.js";
 import { showExpanded } from "./wildcard-ui.js";
 import { decodeLatent } from "./vae.js";
@@ -102,7 +102,6 @@ function enqueueGenerate(expandFor = null) {
     speed: speedOn,
     speedStages,
     speedTransSig,
-    xattnCompact: settings.xattnCompact,
     easyCache: settings.easyCache,
     spectrum: settings.spectrum,
     pixelHead: settings.pixelHead,
@@ -185,24 +184,21 @@ function renderQueue() {
   }
 }
 
-// DiT의 cross-attention 입력. 그래프가 xattn_index/xattn_bias_row를 받을 때만 패딩 압축 가능 (export/xattn_compact.py).
-// 압축: 어텐션에 실제 토큰 n개 + 패딩 대표 1개(점수 bias ln(512−n))만 넣는다 — 0 패딩 m개와 수학적으로 같다.
-// K/V 투영은 그래프가 종전처럼 512행으로 계산하고 어텐션 직전에 행만 고른다. 켜면 합산 순서 차이(~1e-6)를 DP4A가 증폭해 그림이 조금 달라진다.
-// 끄면 전체 인덱스 + bias 0 (종전과 같은 결과). context는 job 내내 같아 job마다 한 번 만든다.
-function crossFeed(c, compact) {
-  const feed = { context: c.ctx, ...(c.mask ? { negpip_mask: c.mask } : {}) },
+// DiT의 cross-attention 입력. context = key용, context_v = value용(NegPip — prompt.js "NegPip" 절. 음수 가중치가 없으면 같은 텐서).
+// 옛 형태의 그래프(2026-12 이전에 만든 것 — 서버에 새 그래프가 없는 모델, 예전에 변환해 둔 사용자 폴더)도 돌 수 있게 그 입력을 채운다:
+//   negpip_mask(부호 입력) = 전부 1, xattn_index · xattn_bias_row(패딩 압축 입력) = 압축하지 않는 값. 그런 그래프에서는 NegPip을 쓰지 않는다.
+function crossFeed(c) {
+  const names = sess.dit.inputNames,
+    feed = { context: c.ctx },
     own = [];
-  if (!sess.dit.inputNames.includes("xattn_index")) return { feed, own, compacted: false };
-  const m = CTX_LEN - c.len;
-  const T = compact && m > 1 ? c.len + 1 : CTX_LEN;
-  const index = new BigInt64Array(T),
-    row = new Float32Array(T);
-  for (let i = 0; i < T; i++) index[i] = BigInt(i); // 압축 시 마지막 = 첫 패딩 행(c.len) — 0 행
-  if (T < CTX_LEN) row[T - 1] = Math.log(m);
-  feed.xattn_index = new ort.Tensor("int64", index, [T]);
-  feed.xattn_bias_row = new ort.Tensor("float32", row, [1, 1, 1, T]);
-  own.push(feed.xattn_index, feed.xattn_bias_row);
-  return { feed, own, compacted: T < CTX_LEN };
+  if (names.includes("context_v")) feed.context_v = c.ctxV ?? c.ctx;
+  if (names.includes("negpip_mask")) own.push((feed.negpip_mask = makeF16Tensor(new Float32Array(CTX_LEN).fill(1), [1, CTX_LEN, 1])));
+  if (names.includes("xattn_index")) {
+    feed.xattn_index = new ort.Tensor("int64", BigInt64Array.from({ length: CTX_LEN }, (_, i) => BigInt(i)), [CTX_LEN]);
+    feed.xattn_bias_row = new ort.Tensor("float32", new Float32Array(CTX_LEN), [1, 1, 1, CTX_LEN]);
+    own.push(feed.xattn_index, feed.xattn_bias_row);
+  }
+  return { feed, own };
 }
 
 async function runJob(job) {
@@ -247,9 +243,8 @@ async function runJob(job) {
     log(`생성 시작 — seed ${seed} · ${pxW}x${pxH}`, "dim");
     if (job.expanded) log(`와일드카드 — ${job.expanded.prompt}`, "dim");
     showExpanded(job.expanded);
-    const negpipOK = !!(
-      sess.dit.inputNames && sess.dit.inputNames.includes("negpip_mask")
-    );
+    // NegPip을 쓸 수 있는 그래프 = value용 context 입력이 따로 있다(export/add_negpip.py)
+    const negpipOK = !!(sess.dit.inputNames && sess.dit.inputNames.includes("context_v"));
     // 멀티 LoRA는 강도를 변환 단계(scale)에서 반영하므로 그래프 스칼라는 1.0 고정.
     // 단일 LoRA: 강도를 그래프 lora_scale로 전달(재컴파일 없이 슬라이더 즉시 반영).
     // 멀티 LoRA: 강도는 SVD 병합 단계에 흡수됐으므로 1.0 고정.
@@ -264,11 +259,10 @@ async function runJob(job) {
         }
       : {};
 
-    // NegPip 체크박스: CFG=1일 때 부정 프롬프트를 음수 가중치 그룹으로 긍정에 병합.
-    // 부정 프롬프트 내부의 (tag:1.2)는 -1.2가 되도록 구간마다 가중치를 곱해 풀어 쓴다(mergeNegPip — ComfyUI 덮어쓰기 규칙 대응).
-    let posText = job.prompt;
-    const negText = job.negative.trim();
-    if (job.negpip && negText) {
+    // NegPip 체크박스: CFG=1일 때 부정 프롬프트를 음수 가중치로 긍정 뒤에 붙인다(prompt.js "NegPip" 절 — comfyui-kludge의 Anima NegPip과 같은 규칙).
+    // 부정 프롬프트 안의 (tag:1.2)는 그 가중치에 −강도를 곱한 −1.2가 된다. 부정 칸이 비었으면 아무것도 붙지 않는다.
+    let negJoin = null;
+    if (job.negpip && job.negative.trim()) {
       if (!negpipOK) {
         log("이 모델엔 NegPip 입력이 없음 — 체크박스 무시", "dim");
       } else if (useCfg) {
@@ -282,16 +276,16 @@ async function runJob(job) {
           log("NegPip 가중치는 음수여야 함 — -1.0 사용", "dim");
           w = -1;
         }
-        posText = mergeNegPip(posText, negText, w);
+        negJoin = { text: job.negative, strength: -w };
         log(`NegPip 적용 — 부정 프롬프트 가중치 ${w}`, "dim");
       }
     }
-    const ctxPos = await encodePrompt(posText, negpipOK);
+    const ctxPos = await encodePrompt(job.prompt, negpipOK, negJoin);
     const ctxNeg = useCfg
       ? await encodePrompt(job.negative, negpipOK)
       : null;
-    const xPos = crossFeed(ctxPos, job.xattnCompact),
-      xNeg = ctxNeg ? crossFeed(ctxNeg, job.xattnCompact) : null;
+    const xPos = crossFeed(ctxPos),
+      xNeg = ctxNeg ? crossFeed(ctxNeg) : null;
     const disposeCross = () => [...xPos.own, ...(xNeg ? xNeg.own : [])].forEach(disposeTensor);
     // 참조 이미지(SnapRef): 타깃용 그래프의 늘어난 입력. 참조 K/V가 없으면 여기서 레퍼런스 패스를 한 번 돈다(snapref.js).
     const sr = await snaprefForJob(job, H, W);
@@ -321,12 +315,18 @@ async function runJob(job) {
     };
 
     // Spectrum(선택): 일부 스텝은 블록 계산을 건너뛰고, 저장한 특징으로 예측한 특징을 머리(sess.ditHead)에만 통과시킨다 (spectrum.js).
-    // 본체가 특징 출력을 가진 WebNN 세션(sess.dit.spectrum)이고, 스텝당 모델을 한 번 부르는 샘플러(euler·er_sde)일 때만.
+    // 본체가 특징 출력을 가진 세션이고(WebNN: <그래프>_sp · 표준 커널: 로드할 때 붙인 spectrum_feat), 머리가 있고,
+    // 스텝당 모델을 한 번 부르는 샘플러(euler·er_sde)일 때만. 기본값이 켬이라 못 쓰는 경우는 조용히 넘어간다:
+    //   건너뛸 스텝이 없는 스텝 수(Turbo 8스텝 등)는 아무 말도 하지 않고, 그 밖의 까닭은 로드한 모델당 한 번만 알린다.
     let sp = null;
-    if (job.spectrum) {
-      if (!(sess.dit.spectrum && sess.ditHead)) log("Spectrum — 지금 로드된 모델에서는 쓸 수 없음(WebNN + Spectrum 그래프 필요). 끄고 진행", "dim");
-      else if (job.speed || !(job.sampler === "euler" || job.sampler === "er_sde")) log("Spectrum — euler·er_sde 샘플러에서만 동작. 끄고 진행", "dim");
-      else if (!predictedSteps(steps).length) log(`Spectrum — ${steps}스텝에서는 건너뛸 스텝이 없음. 끄고 진행`, "dim");
+    if (job.spectrum && predictedSteps(steps).length) {
+      const note = (m) => {
+        if (sess.dit.spNoted === m) return;
+        sess.dit.spNoted = m;
+        log(m, "dim");
+      };
+      if (job.speed || !(job.sampler === "euler" || job.sampler === "er_sde")) note("Spectrum — euler·er_sde 샘플러에서만 동작(SPEED와는 같이 쓰지 않음). 끄고 진행");
+      else if (!(await ensureSpectrumHead())) note(`Spectrum — 지금 로드된 모델에서는 쓸 수 없음${sess.dit.spWhy ? `(${sess.dit.spWhy})` : ""}. 끄고 진행`);
       else sp = createSpectrum(steps);
     }
     let spStep = 0,
@@ -348,7 +348,8 @@ async function runJob(job) {
     const vName = sess.dit.outputNames[0];
     // 본체에서 받을 출력: Spectrum을 안 쓰면 v_pred만(특징을 읽어 오지 않게), 쓰면 v_pred + 특징(GPU면 fp16 텐서, CPU면 fp32 값)
     // 픽셀 헤드용 특징 출력이 붙은 세션도 평소에는 v_pred만 받고, 마지막 스텝에서만 특징을 함께 받는다(아래 denoise).
-    const ditFetch = !sess.dit.spectrum ? (tapped ? [vName] : undefined) : !sp ? [vName] : [vName, hk ? "spectrum_feat16" : "spectrum_feat"];
+    // (특징 출력이 붙은 세션에서 출력 목록을 주지 않으면 특징까지 전부 읽어 온다 — 표준 커널은 Spectrum용 · 픽셀 헤드용 출력이 늘 붙어 있다)
+    const ditFetch = sp ? [vName, hk ? "spectrum_feat16" : "spectrum_feat"] : sess.dit.outputNames.length > 1 ? [vName] : undefined;
     // EasyCache(선택): 변화가 작은 스텝의 DiT 호출을 건너뛰고 직전 (출력 − 입력) 차이를 재사용 (easycache.js)
     if (job.easyCache && sp) log("Spectrum을 쓰는 동안 EasyCache는 쓰지 않음", "dim");
     const ec = job.easyCache && !sp ? createEasyCache(LAT_C, sigmas[sigmas.length - 2]) : null;
@@ -492,10 +493,10 @@ async function runJob(job) {
       disposeCross();
       sr.dispose();
       disposeTensor(ctxPos.ctx);
-      disposeTensor(ctxPos.mask);
+      disposeTensor(ctxPos.ctxV);
       if (ctxNeg) {
         disposeTensor(ctxNeg.ctx);
-        disposeTensor(ctxNeg.mask);
+        disposeTensor(ctxNeg.ctxV);
       }
       log(`생성 중단됨 — seed ${seed}`, "dim");
       $("genStat").textContent = "중단됨";
@@ -564,10 +565,10 @@ async function runJob(job) {
     disposeCross();
     sr.dispose();
     disposeTensor(ctxPos.ctx);
-    disposeTensor(ctxPos.mask);
+    disposeTensor(ctxPos.ctxV);
     if (ctxNeg) {
       disposeTensor(ctxNeg.ctx);
-      disposeTensor(ctxNeg.mask);
+      disposeTensor(ctxNeg.ctxV);
     }
     log(
       `완료 — ${((performance.now() - t0) / 1000).toFixed(1)}s · seed ${seed}`,
@@ -577,7 +578,6 @@ async function runJob(job) {
       `seed ${seed} · ${pxW}x${pxH} · ${steps}스텝 · CFG ${cfg}` +
       (precision !== "standard" ? ` · ${PRECISION_LABEL[precision]}` : "") +
       (weights === "int8" ? " int8" : "") +
-      (xPos.compacted ? " · 패딩 압축" : "") +
       (ec ? " · EasyCache" : "") +
       (sp ? " · Spectrum" : "") +
       (pixelDecoded ? " · 픽셀 헤드" : "") +

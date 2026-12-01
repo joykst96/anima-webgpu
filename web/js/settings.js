@@ -1,12 +1,13 @@
 // 고급 옵션 설정값 (톱니바퀴 모달). loader·advanced가 함께 읽으므로 의존성 없는 모듈로 둔다.
 // 브라우저 저장소는 막혀 있을 수 있어(사생활 모드 등) 읽기·쓰기 실패는 기본값으로 진행한다.
 const KEY = "anima.settings.v1";
-// precision: "standard" | "fast" | "webnn" (다음 로드부터) · xattnCompact: cross-attention 패딩 압축 (다음 생성부터, 재로드 불필요)
+// precision: "standard" | "fast" | "webnn" (다음 로드부터)
 //   fast('빠르게') = 표준 커널(WebGPU)에서 블록 내부를 fp16으로 계산하는 그래프(<dit>_f16.onnx). standard('표준') = 블록 내부도 fp32.
 //   기본은 fast(2026-11-29): 약 10% 빠르고 GPU 메모리를 덜 쓴다. 그 그래프가 없는 모델은 표준으로 로드된다(loader.js).
 //   설정을 한 번이라도 저장한 브라우저는 저장된 값을 따른다.
 // easyCache: 변화가 작은 스텝의 DiT 호출 건너뛰기 (다음 생성부터)
-// spectrum: 건너뛰는 스텝의 특징을 예측해 머리만 돌리기 (다음 생성부터. WebNN으로 로드했고 Spectrum 그래프가 있을 때만 — spectrum.js)
+// spectrum: 건너뛰는 스텝의 특징을 예측해 머리만 돌리기 (다음 생성부터, 기본 켬 — spectrum.js). 건너뛸 스텝이 있는 스텝 수(베이스 30스텝 등)와
+//   euler·er_sde 샘플러에서만 듣고, 아니면 조용히 그냥 계산한다. 표준 커널(로드할 때 특징 출력을 붙인다)과 WebNN(<그래프>_sp) 모두.
 // webnnWeights: "fp16" | "int8" — WebNN 가중치 (다음 로드부터). int8은 ConvRot(회전 후 int8) 가중치의 동적 그래프(<dit>_wnndr*.onnx,
 //   export/webnn/webnn_q8.py --rot)로 자기 샤드(약 2.1GB)를 따로 받는다. 그 그래프가 없으면 fp16으로 로드한다(loader.js loadWebnnDit).
 // lowVram: VAE 직전에 세션을 전부 내렸다가 장이 끝나면 다시 올린다(VRAM 8GB급용, 다음 생성부터. 표준·빠르게에서만 — loader.js lowVramBeforeVae).
@@ -18,7 +19,7 @@ const KEY = "anima.settings.v1";
 // snaprefMp · snaprefTrimBg: 참조 이미지를 읽는 비용 줄이기('참조 이미지' 묶음의 설정 — snapref-ui.js, 다음 생성부터).
 //   비용(시간 · GPU 메모리)은 참조 토큰 수에 비례한다. snaprefMp = 참조를 줄일 넓이(MP, 원본 노드의 ref_megapixels — 1이 학습 기준, 0.5면 토큰 절반).
 //   snaprefTrimBg = 단색 배경의 토큰을 뺀다(캐릭터 설정화면 토큰의 절반 넘게가 배경이다 — snapref.js foregroundTokens).
-const DEFAULTS = { precision: "fast", xattnCompact: false, easyCache: false, spectrum: false, webnnWeights: "fp16", lowVram: false, pixelHead: true, baseKernelWarn: true, snaprefMp: 1, snaprefTrimBg: true };
+const DEFAULTS = { precision: "fast", easyCache: false, spectrum: true, webnnWeights: "fp16", lowVram: false, pixelHead: true, baseKernelWarn: true, snaprefMp: 1, snaprefTrimBg: true };
 
 function load() {
   try {

@@ -17,8 +17,9 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 | Turbo 1024², 연산 정밀도 '표준' | 약 12.5초 |
 | Turbo 1024², SPEED | 6.7~6.9초 |
 | Turbo 1280² / 1536² | 24.4초 / 약 45초 |
-| 베이스 1024² (er_sde 30스텝, CFG 5 = DiT 60회) | 약 78초 ('표준' 약 88초, WebNN 약 26초) |
-| 베이스 + EasyCache / cfgpp_ud10_ab 20스텝 | 60~66초 / 56~61초 |
+| 베이스 1024² (er_sde 30스텝, CFG 5), Spectrum(기본 켬) | **약 49초** ('표준' 약 54초) |
+| 베이스 1024², Spectrum 끔 (DiT 60회) | 약 78초 ('표준' 약 88초) |
+| 베이스 + EasyCache(Spectrum 끔) / cfgpp_ud10_ab 20스텝 | 60~66초 / 56~61초 |
 | LoRA 장착 | 장당 +1.5초 (반영 7초) |
 | (실험) WebNN, Turbo 1024² | 약 3.4초 |
 | (실험) WebNN, 베이스 1024² 30스텝 / + Spectrum | 약 24초 / 약 15초 |
@@ -38,7 +39,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 
 **프롬프트**
 - 가중치 문법은 ComfyUI 규칙 그대로: `(태그:1.2)`(숫자는 바깥 괄호 가중치를 덮어씀), `(태그)` = 바깥 ×1.1, `\(` `\)`는 리터럴 괄호. 토큰화도 ComfyUI처럼 가중치 구간마다 따로 합니다.
-- **NegPip**: CFG 1(Turbo)에서는 부정 프롬프트가 원래 무시됩니다. 체크하면 부정 프롬프트를 음수 가중치로 긍정 프롬프트에 합쳐, 그 개념을 빼냅니다.
+- **NegPip**: CFG 1(Turbo)에서는 부정 프롬프트가 원래 무시됩니다. 체크하면 부정 프롬프트를 음수 가중치로 긍정 프롬프트 뒤에 붙여 그 개념을 빼냅니다(`blurry`는 `(blurry:-1)`, `(blurry:1.3)`은 −1.3에 강도를 곱한 값). 긍정 프롬프트에 직접 쓴 `(태그:-1)`도 같은 식으로 동작합니다. [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)의 Anima NegPip과 같은 방식입니다.
 - 태그 자동완성: Danbooru 태그 + 한글 별칭(약 15만 개, [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))을 브라우저 안에서 검색합니다(Web Worker, IndexedDB 캐시). 영어 접두어(`long_h`, `school u`)나 한글(`긴 머리`, `교복`)로 찾을 수 있습니다.
 - **와일드카드**: `{smile|grin}`, `{3*red|blue}`(3:1), [와카아카](https://github.com/joykst96/wakaaka)의 와일드카드 `${이름}`을 긍정·부정 프롬프트에 쓸 수 있습니다. 장마다 그 시드로 펼치므로 같은 시드면 같은 프롬프트이고, 텍스트·시드·와일드카드 버전이 같으면 ComfyUI 노드 [Wakaaka Text](https://github.com/joykst96/comfyui-wakaaka)와 글자까지 같습니다. `#`로 시작하는 줄은 주석이고, 글자로 쓰려면 `\{` `\}` `\$`로 적습니다. 펼친 프롬프트는 그림 아래에서 볼 수 있습니다. 펼치기는 브라우저 안에서 하고, 와카아카에는 유저 아이디와 와일드카드 ID만 보냅니다.
 
@@ -46,6 +47,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 - 그림을 두 장까지 올리면(파일 선택, 끌어다 놓기, 클립보드 붙여넣기) 그 그림의 캐릭터나 그림체를 따라 그립니다([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)). 장마다 '캐릭터 + 그림체' · '캐릭터' · '그림체' 중 따라 할 것을 고르고, 장면은 프롬프트로 정합니다. '그림체'는 그 모드가 있는 어댑터(v2s)를 올린 배포에서만 나옵니다. 장마다 다른 것을 고르는 조합은 어댑터가 학습한 적이 없는 실험 기능입니다.
 - 참조 이미지를 모델에 한 번 통과시켜 얻은 어텐션 정보를 생성 내내 다시 씁니다. 참조·해상도·모델을 바꾼 첫 장에서만 준비 시간이 들고(약 20~30초, 최근 두 해상도는 기억해 두어 번갈아 써도 다시 들지 않습니다), 참조를 읽는 만큼 한 장이 느려집니다(RTX 5070 Ti, Turbo 1024², 참조 1MP 한 장: 11초 → 16초, WebNN 4초 → 5.5초. 두 장이면 21초 / 7초).
 - 느려지는 정도와 GPU 메모리는 참조에서 읽는 양에 비례합니다. '단색 배경 빼기'(기본 켬)는 캐릭터 설정화의 배경을 읽지 않고(위 예에서 16초 → 13초, WebNN 5.5초 → 4.5초), '참조 크기'를 0.5MP로 줄이면 절반만 읽습니다(둘 다 쓰면 12초 / 4.1초). 세부는 조금 덜 따라옵니다.
+- '캐릭터'만 따라 하는 참조는 모델의 일부 블록(28개 중 7개)에서만 읽어 거의 느려지지 않습니다(위 예에서 16초 → 12초, WebNN 5.5초 → 4.1초. 단색 배경 빼기와 함께면 11.5초 / 3.7초). 그림체까지 따라 하는 모드는 전부 읽습니다.
 - 표준 커널('빠르게'·'표준')과 WebNN(fp16·int8)에서 동작하고, LoRA·CFG·Spectrum과 같이 쓸 수 있습니다. SPEED와는 같이 쓸 수 없습니다.
 - 배포 구성에 SnapRef 파일이 있을 때만 화면에 나옵니다(`export/snapref/`). 어댑터 가중치는 비상업 라이선스입니다.
 
@@ -57,8 +59,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 **고급 옵션(톱니바퀴)** — 속도 옵션은 기본이 꺼짐입니다. 연산 정밀도는 '빠르게', 픽셀 헤드 디코드는 켜짐이 기본이고, 설정을 저장한 적이 있는 브라우저는 저장된 값을 따릅니다.
 - 연산 정밀도 '빠르게'(기본): 블록 내부를 fp16으로(정규화·잔차·int8 입력은 fp32 유지). 스텝 −10%, 그림은 세부만 달라집니다.
 - 연산 정밀도 'WebNN (실험)': DiT와 VAE를 브라우저의 WebNN으로 fp16 계산합니다. 1024² 한 장이 Turbo 약 3.4초, 베이스(30스텝) 약 24초입니다(RTX 5070 Ti). Chrome의 WebNN 플래그와 WebNN 그래프를 배포한 모델이 필요합니다. 플래그를 켜는 방법은 페이지 안의 사진 안내(`webnn-guide/`)에 있고, 베이스 모델을 표준 커널로 올리려 하면 WebNN으로 바꿀지 묻는 안내가 먼저 뜹니다. WebNN을 쓸 만한 환경(Windows Chrome)인데 쓰지 않고 있으면 방문할 때 시간 비교 그래프와 함께 권합니다(3일간 열지 않기 가능). 해상도는 자유이고, 바꾸면 그 크기로 모델을 다시 만드느라 첫 장이 약 8초 더 걸립니다(다운로드 없음). SPEED는 쓸 수 없고 NegPip·LoRA는 됩니다. 가중치는 fp16(기본)과 ConvRot(회전 후 양자화)을 건 int8 중에서 고릅니다. int8은 자기 가중치(약 2.1GB)를 따로 받고, GPU 메모리를 약 1.6GB 덜 쓰는 대신 약 20~25% 느립니다. 쓸 수 없는 환경에서는 표준으로 로드됩니다. 변환 페이지에서 WebNN용 파일도 함께 만들면 직접 변환한 모델에서도 쓸 수 있습니다.
-- Spectrum(WebNN 전용): 일부 스텝은 모델의 블록 계산을 건너뛰고, 앞 스텝들의 특징으로 예측한 특징을 출력층에만 통과시킵니다([Han et al.](https://arxiv.org/abs/2603.01623)). 베이스 30스텝이면 17스텝만 실제로 계산해 약 24초 → 15초, 그림은 세부만 달라집니다. euler·er_sde 샘플러에서 동작합니다.
-- cross-attention 패딩 압축: 512토큰 패딩을 "패딩 1개 + 점수 bias ln(m)"으로 바꿉니다(수학적으로 동치). 스텝 −5.6%.
+- Spectrum(기본 켬): 일부 스텝은 모델의 블록 계산을 건너뛰고, 앞 스텝들의 특징으로 예측한 특징을 출력층에만 통과시킵니다([Han et al.](https://arxiv.org/abs/2603.01623)). 베이스 30스텝이면 17스텝만 실제로 계산해 표준 커널 약 78초 → 49초, WebNN 약 24초 → 15초이고, 그림은 세부만 달라집니다. euler·er_sde 샘플러에서 동작하고, 건너뛸 스텝이 없는 Turbo(8스텝)는 그대로입니다.
 - EasyCache: 변화가 작은 스텝의 DiT 호출을 건너뛰고 직전 결과로 추정합니다(ComfyUI 노드 포팅). 베이스 −25~29%, Turbo 0~11%.
 - 저VRAM 모드(GPU 메모리 8GB급용): VAE 디코드 직전에 모델을 GPU 메모리에서 내렸다가, 그림이 나온 뒤 다시 올립니다. 메모리가 모자란 GPU에서는 이 모드 없이 VAE가 남긴 버퍼가 DiT를 시스템 메모리로 밀어내, 두 번째 그림부터 느려집니다. 16GB 카드에서 8GB를 흉내 냈을 때 Turbo 1024² 한 장이 35~38초 → 약 19초였습니다(그림은 같음). 메모리가 넉넉하면 다시 올리는 시간(장마다 약 4~6초)만 늘어납니다. 표준·빠르게에서만 동작합니다(WebNN 제외).
 - 픽셀 헤드 디코드(실험): VAE 대신 작은 픽셀 헤드([sorryhyun/anima-pixel-decoder](https://huggingface.co/sorryhyun/anima-pixel-decoder))가 DiT의 마지막 층 특징에서 그림을 바로 읽습니다. 1024²에서 디코드가 약 0.9초 → 0.1초, 생성 중 GPU 메모리 최대치가 약 10GB → 6GB로 줄어듭니다(RTX 5070 Ti). 구도와 색은 같지만 레이스·망사·스크린톤 같은 가는 무늬는 VAE보다 뭉개집니다. WebNN에서도 동작합니다. WebNN은 VAE 디코드가 원래 0.1초라 시간은 거의 같고, GPU 메모리 최대치가 약 3.6GB 줄어듭니다. 헤드 파일을 배포한 경우에만 쓸 수 있습니다(헤드 가중치는 비상업 라이선스). 기본으로 켜져 있고, 고급 옵션에서 끄면 VAE로 디코드합니다.
@@ -66,7 +67,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 **결과 관리**
 - 갤러리·라이트박스·ZIP 다운로드. 각 항목에 생성 조건(시드·크기·시간·켠 옵션)이 표시됩니다.
 - 폴더 자동저장(Chromium): 고른 폴더에 `{prefix}_00001.png`로 바로 저장합니다. 파일 이름만 읽어 번호를 이어 가고, 기존 파일 내용은 읽지 않습니다.
-- 사용자 설정 모델: 폴더를 고르면 그 안(하위 폴더 포함)에서 모델을 찾아 목록으로 보여 줍니다. 브라우저 변환 결과든 빌드 산출물이든 되고, 고른 모델은 메모리로 바로 로드합니다(OPFS 미사용). Chromium은 고른 폴더를 기억해 다음 방문에 다시 엽니다.
+- 사용자 설정 모델: 폴더를 고르면 그 안(하위 폴더 포함)에서 모델을 찾아 목록으로 보여 줍니다. 브라우저 변환 결과든 빌드 산출물이든 되고, 고른 모델은 메모리로 바로 로드합니다(OPFS 미사용). Chromium은 고른 폴더를 기억해 다음 방문에 다시 엽니다. 변환할 때 '참조 이미지용 그래프'를 함께 만든 폴더면 참조 이미지도 서버 모델과 똑같이 씁니다.
 
 ## 문서
 
@@ -80,6 +81,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 - **이 레포의 코드**: MIT(`LICENSE`).
 - **Anima 모델과 그 변환·양자화·병합 파생물**: [CircleStone Labs Non-Commercial License](https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md). 비상업 용도만 가능하고, 파생물을 배포할 때는 지정 고지문 표시, "수정함" 명시, 공식 승인으로 오인되지 않게 할 의무가 있습니다(`web/index.html`에 필수 고지 포함). 생성 이미지는 라이선스에 따라 상업적으로 쓸 수 있습니다. Cosmos 파생 모델이므로 NVIDIA Open Model License도 적용됩니다("Built on NVIDIA Cosmos").
 - **Qwen3-0.6B-Base**: Apache 2.0.
+- **NegPip**: 아이디어는 hako-mikan의 [NegPiP](https://github.com/hako-mikan/sd-webui-negpip)입니다. 구현은 [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)의 Anima NegPip(MIT)을 따릅니다.
 - **SnapRef**([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): 코드는 Apache 2.0, 어댑터 가중치는 Anima 파생물로 비상업 라이선스입니다. `export/snapref/`의 변환 코드는 원본 노드의 계산을 따라 새로 쓴 것입니다.
 - **태그 자동완성 데이터**([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)): 한글 번역·분류·키워드는 데이터셋 [LICENSE](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr/blob/main/LICENSE)에 따라 CC BY-SA 4.0입니다(데이터셋 카드에는 MIT로 표시). 안에 든 제3자 자료는 각자의 조건을 따릅니다. 페이지는 수정본을 씁니다: `tools/convert-tags-kr.py`가 키워드 표지(`<키워드>` → `키워드:`)만 바꾸고 끝의 마침표를 뗍니다. CSV는 이 레포에 들어 있지 않습니다.
 - **와일드카드 엔진**(`web/js/vendor/`): [wakaaka](https://github.com/joykst96/wakaaka)와 [comfyui-wakaaka](https://github.com/joykst96/comfyui-wakaaka), zod를 묶은 것입니다. 모두 MIT(`web/js/vendor/LICENSE.txt`).
@@ -88,4 +90,4 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 
 ## 감사
 
-CircleStone Labs & Comfy Org(Anima), NVIDIA(Cosmos-Predict2), Alibaba(Qwen3, Qwen-Image VAE), ComfyUI(샘플러·스케줄러·EasyCache 참조 구현), sorryhyun/ComfyUI-Spectrum-KSampler(SPEED·Spectrum), [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)(자동완성용 한글 Danbooru 태그), ONNX Runtime Web·transformers.js 팀.
+CircleStone Labs & Comfy Org(Anima), NVIDIA(Cosmos-Predict2), Alibaba(Qwen3, Qwen-Image VAE), ComfyUI(샘플러·스케줄러·EasyCache 참조 구현), sorryhyun/ComfyUI-Spectrum-KSampler(SPEED·Spectrum), hako-mikan(NegPiP — 음수 가중치를 어텐션의 value에만 거는 아이디어), [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)(자동완성용 한글 Danbooru 태그), ONNX Runtime Web·transformers.js 팀.

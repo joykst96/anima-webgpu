@@ -6,7 +6,7 @@ WebNN 그래프의 K/V 레이아웃은 표준과 다르다: K (1,16,128,S) — Q
   W1 레퍼런스용 그래프에 새 입력을 전부 0으로 vs 모델 원래 계산       — 가지·오프셋이 0이면 원래 모델인가
   W2 레퍼런스 패스 V vs 래퍼 V(레이아웃만 바꿈), K vs 래퍼 K × 상수    — 상수는 블록마다 같아야 한다
   W3 타깃(그래프가 낸 K/V를 넣음) vs 래퍼의 타깃(참조 + tgt LoRA)
-그래프에 있는 입력만 채운다(negpip_mask = 1, 사용자 LoRA 슬롯의 lora_scale = 0).
+그래프에 있는 입력만 채운다(NegPip의 context_v = context, 사용자 LoRA 슬롯의 lora_scale = 0).
 """
 import argparse
 import json
@@ -119,7 +119,7 @@ def session(path):
 
 
 def onnx_run(s, latent, t, context, extra):
-    base = dict(latent=latent.numpy(), timesteps=t.numpy(), context=context.numpy(), negpip_mask=np.ones((1, 512, 1), np.float16), **extra)
+    base = dict(latent=latent.numpy(), timesteps=t.numpy(), context=context.numpy(), context_v=context.numpy(), **extra)
     feed = {}
     for inp in s.get_inputs():
         if inp.name == "lora_scale":

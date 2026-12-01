@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 텍스트 인코딩 | Qwen3-0.6B-Base | ONNX fp16, 샤드 | last hidden state |
 | 컨텍스트 어댑터 | Anima LLMAdapter | ONNX fp16 | 이중 토큰화(Qwen3 → hidden, T5 → 쿼리), 출력은 512×1024로 0 패딩, T5 토큰 가중치를 곱함 |
-| 디노이저 | Anima DiT 2B (Cosmos-Predict2) | ONNX, 가중치 int8(MatMulNBits) + 활성 int8(DP4A), fp16 입출력 | 동적 H/W, RoPE 그래프 내장, 어텐션은 `MultiHeadAttention`(FlashAttention)으로 융합, NegPip·LoRA 슬롯·패딩 압축 입력 |
+| 디노이저 | Anima DiT 2B (Cosmos-Predict2) | ONNX, 가중치 int8(MatMulNBits) + 활성 int8(DP4A), fp16 입출력 | 동적 H/W, RoPE 그래프 내장, 어텐션은 `MultiHeadAttention`(FlashAttention)으로 융합, NegPip·LoRA 슬롯 입력 |
 | 디코드 | Qwen-Image(Wan 2.1) VAE 디코더 | ONNX fp32 | CausalConv3d를 2D로 접음, head(전역 어텐션) / tail(국소 conv) 분할 |
 
 - 샘플러·스케줄러는 JavaScript로 돕니다. 스텝마다 DiT를 1회(CFG 1) 또는 2회(CFG > 1) 호출합니다.
@@ -19,6 +19,7 @@
 - DiT를 갈아 끼울 때(모델 전환·정밀도 변경·LoRA 반영)는 텍스트 인코더·어댑터·VAE도 함께 내렸다 올립니다. ORT WebGPU의 버퍼 캐시는 GPU 컨텍스트를 쓰는 세션이 전부 해제돼야 비워지기 때문입니다(함정 14).
 - **저VRAM 모드**(고급 옵션, 표준·빠르게 전용): VAE 직전에 WebGPU 세션을 전부 내려 그 캐시를 비우고 VAE만 다시 만듭니다. 그림이 끝나면(실패한 장도) 큐가 다음 작업 전에 나머지를 다시 만듭니다. 이를 위해 세션마다 재료를 붙여 둡니다(`loader.js` `createSession`): 그래프 바이트와, 가중치를 OPFS 캐시나 고른 파일에서 다시 읽는 함수입니다. 병합한 LoRA 바이트는 이 모드가 켜져 있을 때만 보관하므로, 모드를 켜기 전에 LoRA를 넣어 로드한 모델은 다시 로드할 때까지 이 모드를 건너뜁니다. 이유: 8GB급 카드에서는 VAE가 남긴 버퍼가 두 번째 그림부터 DiT를 공유 메모리로 밀어내고, VAE 띠를 더 잘게 나누면 캐시에 남는 버퍼 크기가 늘어 오히려 나빠집니다.
 - **픽셀 헤드 디코드**(고급 옵션, 기본 켜짐 — 설정을 저장한 적이 있는 브라우저는 저장된 값을 따릅니다): VAE 대신 픽셀 헤드(`out/pixel_head/anima_pixel_head.onnx`, `PATHS.pixelHead`)로 디코드합니다. 헤드는 마지막 모델 호출의 `final_layer.linear` 입력(토큰당 2048)과 그 호출의 입력 latent를 읽습니다. 그 텐서는 서버 그래프에 없으므로, 옵션이 켜져 있으면 로더가 받은 DiT 그래프 바이트에 출력 `pixel_feat`를 덧붙여 세션을 만듭니다(`web/js/onnx-tap.js` — protobuf 끝에 Cast 노드와 출력 하나를 붙임, 서버·변환 페이지·사용자 모델 공통, 다른 출력의 값은 그대로). 그래서 옵션을 켜고 끌 때 DiT를 다시 올립니다. 샘플러는 마지막 호출임을 `denoise`의 다섯째 인자로 알리고, 큐는 그 호출에서만 `pixel_feat`를 함께 받아(CFG면 두 갈래를 `f_u + g·(f_c − f_u)`로 합침) `web/js/pixel-head.js`가 헤드를 한 번 돌립니다. 헤드 파일이 없거나, 특징을 붙이지 못했거나, 헤드 실행이 실패하면 그 장은 VAE로 디코드합니다(VAE 세션은 그대로 올려 둠). 헤드로 디코드한 장은 저VRAM 모드의 세션 내리기를 하지 않고, 워밍업도 VAE 대신 헤드를 돌립니다(VAE를 한 번이라도 돌리면 그 버퍼가 캐시에 남음). WebNN 동적 그래프(fp16·int8 ConvRot, LoRA 슬롯·Spectrum 본체 포함)에도 같은 방식으로 붙입니다. 두 가지가 다릅니다(`addPixelTap`의 `featHW`). ① 특징이 `[1, 토큰, 2048]` 3차원이라 `Reshape([1, 1, latent 높이/2, 너비/2, 2048])`를 더 붙입니다. 형상은 상수로 들어가므로 해상도를 바꿔 세션을 다시 만들 때(`resizeWebnnDit`) 그 크기로 다시 붙입니다. 5차원으로 선언만 하면 세션 생성이 형상 추론 오류로 실패합니다. ② int8 ConvRot 그래프는 마지막 선형층의 입력이 회전된 값이라 회전 전 텐서를 집습니다(회전된 값으로는 VAE 대비 14dB로 깨짐). 헤드 세션은 DiT가 WebNN이어도 WebGPU로 올립니다. 붙인 그래프를 브라우저가 거부하면 원래 그래프로 다시 만들어 그 모델만 VAE로 디코드하고, 정적 그래프(이전 빌드)에는 붙이지 않습니다. Spectrum은 마지막 스텝을 예측하지 않으므로 함께 쓸 수 있습니다. WebNN 실측(Turbo, Chrome 158): 붙여도 VAE 그림은 픽셀 동일, 헤드 그림은 VAE 대비 30.9~33.4dB, 디코드 0.11s → 0.06s, 그래픽카드 전체 사용량 최대 fp16 13.4 → 9.7GB · int8 11.7 → 8.1GB. 표준·빠르게 실측(Turbo 1024², RTX 5070 Ti): 디코드 0.86s → 0.08s, 브라우저 GPU 프로세스 정점 10.3 → 5.9GB, VAE 대비 PSNR 29~34dB(가는 무늬가 뭉개짐).
+- **Spectrum**(고급 옵션, 기본 켜짐 — 설정을 저장한 적이 있는 브라우저는 저장된 값을 따릅니다): 건너뛰는 스텝에서는 블록 전체를 생략하고, 앞 스텝들의 특징으로 예측한 특징을 출력층(머리)에만 통과시킵니다(`web/js/spectrum.js`). 특징은 `final_layer`의 LayerNorm 입력(마지막 블록 출력)입니다 — 픽셀 헤드가 읽는 `final_layer.linear` 입력은 σ 변조를 거친 뒤라 쓸 수 없습니다. WebNN은 서버의 `<그래프>_sp.onnx`(특징 출력이 붙은 본체)와 머리를 로드할 때 올립니다. 표준 커널은 그래프를 새로 올리지 않고, 로드할 때 브라우저에서 특징 출력 `spectrum_feat`를 붙입니다(`web/js/onnx-tap.js` `addSpectrumTap` — 설정과 무관하게 붙이며, 읽어 오지 않으면 값과 시간이 그대로입니다). 머리는 WebNN용으로 배포한 `<dit>_q8a4fns_wnnd_head.onnx`(+ `.data`, fp16 37MB)를 Spectrum을 실제로 쓰는 첫 장에서 WebGPU 세션으로 올립니다(`loader.js` `ensureSpectrumHead`): 표준 본체(int8 가중치)가 낸 특징을 같은 σ로 통과시키면 본체 출력과 0.5% 안쪽으로 같아 표준용 머리를 따로 두지 않습니다. 표준 커널에서는 특징을 CPU로 읽어 합산합니다(베이스 30스텝 CFG 5 1024²: 78초 → 49초). 건너뛸 스텝이 없는 스텝 수(Turbo 8스텝)에서는 아무 말 없이 평소대로 계산하고, 샘플러가 맞지 않거나 머리가 없는 모델이면 로드한 모델당 한 번만 알립니다. 사용자 설정 모델은 WebNN fp16 파일을 함께 변환한 폴더에만 머리가 있습니다.
 - **WebNN 경로(실험, 선택)**: 고급 옵션에서 고르면 DiT와 VAE만 ORT의 WebNN EP(`ort.all` 번들, 표준 경로와 다른 모듈 인스턴스)로 돕니다. 텍스트 인코더·어댑터·샘플러는 그대로입니다. DiT는 동적 그래프입니다: 세션을 만들 때 latent 크기를 `freeDimensionOverrides`로 고정하고, 다른 해상도 작업이 오면 세션을 내린 뒤 다시 만듭니다(Spectrum 머리·WebNN VAE도). 가중치는 JS에 들고 있지 않고 전환 때마다 OPFS 캐시(또는 고른 파일)에서 다시 읽으므로 생성 중 RAM은 정적 그래프 수준이고, 전환은 약 8초입니다. 가중치는 두 벌: fp16(`<그래프>_wnnd.onnx`, 기본)과 ConvRot을 건 int8(`<그래프>_wnndr.onnx`, 고급 옵션의 'int8 가중치 (ConvRot)' — 자기 샤드 약 2.1GB). VAE는 fp16 계산 그래프(`<vae>_wnn16.onnx`)를 쓰고, LoRA는 표준과 같은 슬롯 방식입니다. NegPip은 같은 그래프에 `negpip_mask` 입력을 넣은 그래프(`…n.onnx`, 샤드 공유)로 씁니다. Spectrum은 본체가 내놓은 특징을 GPU 텐서로 둔 채 fp16 머리 그래프(`…_wnnd_head.onnx`·`…_headk.onnx`)만 돌려 예측 스텝을 만듭니다. 이전 정적 1024² 그래프(`<그래프>_wnn1024{,n}.onnx`)만 있는 모델도 로드합니다(1024×1024 전용). `navigator.ml`이 없거나 파일이 없거나 세션 생성이 실패하면 표준 경로로 로드합니다.
 
 ## 정확도 (ComfyUI 대비)
@@ -71,7 +72,7 @@ export\build_dit.bat ComfyUI\models\diffusion_models\anima-base-v1.0.safetensors
 1. `export_dit.py --dynamic --fp32-act` — 동적 해상도 ONNX(fp32 활성, fp16 입출력)
 2. `quantize_dit.py --bits 8 --no-exclude --accuracy-level 4 --fp32-t-embed` — int8 가중치 + DP4A, t_embedder 2개 층만 활성 fp32
 3. `fuse_attention.py` — 분해된 SDPA → `MultiHeadAttention`(FlashAttention). `.fuse_meta.json` 생성
-4. `add_negpip.py` — `negpip_mask` 입력 추가(mask=1이면 출력 불변). WebNN 빌드는 샤딩이 끝난 그래프에 `--graph-only`로, LoRA 슬롯보다 먼저 건다
+4. `add_negpip.py` — NegPip용 입력 `context_v` 추가. NegPip은 [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)의 Anima NegPip(MIT)을 따릅니다: 음수 가중치가 있는 프롬프트는 context를 둘로 만들어, cross-attention의 key는 `어댑터 출력 × |w|`를, value는 `어댑터 출력 × w`를 읽습니다. 그래프는 그 둘을 입력 둘로 받습니다 — `context`(k_proj가 읽음)와 `context_v`(v_proj와 그 LoRA 슬롯 가지가 읽음). 음수 가중치가 없으면 페이지가 두 입력에 같은 텐서를 주어 원래 그래프와 같은 값입니다. 부정 프롬프트를 따로 인코딩해 긍정 뒤에 잇는 규칙(가중치 × −강도, 부정의 `</s>`는 뺌)은 페이지의 `web/js/prompt.js` `negpipTokens`에 있습니다. WebNN 빌드는 샤딩이 끝난 그래프에 `--graph-only`로, LoRA 슬롯보다 먼저 겁니다
 5. `shard_onnx_data.py --shard-mb 400` — 가중치를 400MB 샤드로
 6. `add_lora_slots.py --rank 48` — LoRA 슬롯 그래프(샤드는 공유)
 
@@ -79,14 +80,26 @@ export\build_dit.bat ComfyUI\models\diffusion_models\anima-base-v1.0.safetensors
 
 ### DiT: 페이지용 후처리
 
-페이지는 `<그래프>_x.onnx`(패딩 압축 입력)와 `<그래프>_f16.onnx`('빠르게' — 기본 정밀도, `settings.js`. 설정을 저장한 적이 있는 브라우저는 저장된 값을 따릅니다)를 먼저 찾고, 없으면 원래 그래프로 폴백합니다. 일반·슬롯 그래프마다:
+페이지는 정밀도가 '빠르게'(기본값, `settings.js` — 설정을 저장한 적이 있는 브라우저는 저장된 값을 따릅니다)면 `<그래프>_f16.onnx`를, '표준'이면 `<그래프>.onnx`를 씁니다. '빠르게' 그래프가 없으면 '표준'으로 올립니다. 일반·슬롯 그래프마다:
 
 ```bash
-python -I export/xattn_compact.py <그래프>.onnx <그래프>_x.onnx
-python -I export/fp16_zones.py <그래프>_x.onnx <그래프>_f16.onnx --fast
+python -I export/fp16_zones.py <그래프>.onnx <그래프>_f16.onnx --fast
 ```
 
 그래프만 바꾸고 샤드는 원래 것을 그대로 참조합니다. 이미 서버에 있는 모델 전체에 한 번에 적용하려면 `export/make_fast_graphs.py`를 쓰세요.
+
+### 2026-12-01 이전에 만든 그래프에서 옮기기
+
+그날 두 가지가 바뀌었습니다: NegPip 입력이 부호 하나(`negpip_mask`)에서 value용 context(`context_v`)로 바뀌었고, cross-attention 패딩 압축(`<그래프>_x.onnx`, `xattn_compact.py`)을 없앴습니다(표준 커널 Turbo에서 장당 0.4~0.6초를 주는 옵션이었습니다). 이미 배포한 그래프는 체크포인트 없이 옮길 수 있습니다:
+
+```bash
+python export/migrate_negpip.py --src out/dit --out out/dit        # 그래프만 읽고 쓴다(가중치 불필요)
+```
+
+- 서버가 `.onnx`를 1년 immutable로 캐시시키므로 같은 이름으로 덮어쓸 수 없습니다. 그래서 새 형태의 그래프는 이름에 `k`를 붙인 **별칭**으로 둡니다: 표준 커널 `<b>.onnx` → `<b>_k.onnx`, `<b>_f16.onnx` → `<b>_k_f16.onnx`(`<b>_k.onnx`에서 다시 만듦), `<b>_srT`·`_srR`·`_srRs`도 같은 식, `_x`는 없앰. WebNN은 `…_wnnd[r]n…` → `…_wnnd[r]k…`(곁파일도 새 이름으로 복사).
+- 가중치 샤드, 표준 커널의 곁파일(`.manifest.json` 등), 배포 구성(`config.js`)의 그래프 이름은 **그대로**입니다. 페이지가 별칭을 먼저 찾고 없으면 원래 이름으로 갑니다(`web/js/loader.js` `ditGraphNames`, WebNN은 `k` → `n` → NegPip 없는 그래프). 방문자는 새 그래프 파일만 다시 받습니다.
+- 원래 이름의 그래프가 옛 형태면(예전에 변환해 둔 사용자 폴더, 아직 옮기지 않은 모델) 페이지는 그 입력을 채워 그대로 돌리되 NegPip은 쓰지 않습니다(`queue.js` `crossFeed`).
+- 새로 빌드하는 모델은 처음부터 새 형태라 별칭이 필요 없습니다. 옮긴 뒤에는 변환 매핑표의 그래프 절도 다시 만듭니다(`make_convert_map.py --graphs-only --add-snapref`).
 
 ### WebNN 그래프 (선택)
 
@@ -128,12 +141,13 @@ python export/snapref/build_snapref.py --ckpt <anima-base-v1.0.safetensors> [--l
 ```
 
 - **가중치는 새로 만들지 않습니다.** 내보내기에 입력 두 개(`pos_off`, `mode_vec`)를 더하고 운영과 같은 후처리를 그대로 건 뒤, 전용 LoRA 가지·참조 K/V 입력·K/V 출력을 그래프 수술(`add_snapref.py`)로 붙입니다. 결과 그래프는 이미 배포한 샤드(표준 · WebNN fp16 · WebNN int8)를 그대로 가리킵니다. 빌드 끝에 찍히는 샤드 해시가 배포한 샤드와 같아야 합니다.
-- 변형 하나에 그래프 48개(각 4~8MB): 표준 커널 `_srT`·`_srT_x`·`_srT_f16`(타깃용)·`_srR`(레퍼런스 패스용) × 일반·슬롯, WebNN `_srT`·`_srTb`(참조 가림, CFG > 1)·`_srR`과 타깃용의 `_sp` × fp16·int8 × NegPip 유무 × 일반·슬롯. 모델과 무관한 자산은 어댑터 가중치(`snapref-assets/`, 364MiB)와 VAE 인코더(`vae/…encoder…`, 77MB)입니다.
+- 변형 하나에 그래프 78개(각 4~8MB, 그중 32개는 아래의 '캐릭터' 모드용 `_b14-20` — 없어도 동작합니다): 표준 커널 `_srT`·`_srT_f16`(타깃용)·`_srR`(레퍼런스 패스용) × 일반·슬롯, WebNN `_srT`·`_srTb`(참조 가림, CFG > 1)·`_srR`과 타깃용의 `_sp` × fp16·int8 × NegPip 유무 × 일반·슬롯. 모델과 무관한 자산은 어댑터 가중치(`snapref-assets/`, 364MiB)와 VAE 인코더(`vae/…encoder…`, 77MB)입니다.
 - 모델 목록의 `paths.snapref_adapter`·`paths.snapref_encoder`를 둘 다 적으면 페이지에 묶음이 나옵니다. 그래프가 없는 모델은 안내를 남기고 참조 없이 생성합니다.
 - 페이지 동작(`web/js/snapref.js`): 참조·모드·출력 해상도·모델(LoRA 포함)이 바뀌면 인코딩과 레퍼런스 패스를 다시 돕니다(위치 오프셋이 출력 크기에 달려 있습니다). 그동안 생성용 세션을 전부 내렸다가 다시 올립니다 — 겹쳐 올리면 ORT WebGPU의 버퍼 캐시 때문에 GPU 메모리가 3GB 가까이 늘어난 채 남습니다. K/V는 fp16으로 CPU에 두고 GPU 버퍼(WebNN은 MLTensor)로 올려 씁니다. 최근 두 출력 해상도의 K/V를 CPU에 남겨 두므로(참조 1MP에 칸마다 RAM 약 0.9GB), 두 해상도를 번갈아 쓰거나 WebNN에서 CFG 1과 CFG > 1을 오갈 때는 레퍼런스 패스 없이 다시 올리기만 합니다. GPU에는 지금 쓰는 것만 둡니다.
 - 참조는 두 장까지입니다. 장마다 따로 레퍼런스 패스를 돌고 K/V를 토큰 축으로 이어 붙입니다(원본 노드의 `image_2`와 같습니다 — 그래프는 그대로, WebNN은 타깃용 세션의 참조 토큰 수가 두 장의 합). 모드를 장마다 고를 수 있지만 원본 노드는 노드 하나에 모드 하나이고, 서로 다른 모드를 섞는 것은 어댑터가 학습한 적 없는 조합입니다(화면에 실험 기능이라고 알립니다). K/V 조각은 (참조·모드·출력 해상도)별로 따로 받아 두므로 한 장만 바꾸면 그 장만 다시 돕니다.
 - style 모드는 v2s 어댑터(`snapref_v2s_pre1` — v2a에 레퍼런스 쪽 style 가지만 더한 것)가 있을 때만 됩니다. 레퍼런스 패스용 그래프에 가지를 붙인 `_srRs`(`add_style_branch.py`, 체크포인트 없이 기존 `_srR`을 고칩니다)와 가지의 가중치(`<이름>.style.bin`, 154MiB)를 더 올리고 `paths.snapref_adapter`를 그 어댑터 이름으로 바꿉니다. 타깃용 그래프와 기존 가중치는 그대로입니다. style 모드의 참조만 `_srRs`로 돕니다.
 - 참조를 읽는 비용(스텝 시간 · GPU 메모리)은 참조 토큰 수에 비례합니다 — 표준 커널은 스텝의 절반이 self-attention이고 key가 그만큼 늘어납니다. 줄이는 설정 둘('참조 이미지' 묶음, 저장되는 설정 `snaprefTrimBg` · `snaprefMp`): **단색 배경 빼기**(기본 켬)는 레퍼런스 패스를 그림 전체로 돈 뒤 가장자리에서 이어진 단색 배경의 토큰을 K/V에서 뺍니다(시험한 캐릭터 설정화 두 장에서 토큰 −57% · −63%, 캐릭터와 구도는 그대로). **참조 크기** 0.5MP는 토큰을 절반으로 줄입니다(원본 노드의 `ref_megapixels`). WebNN은 참조 토큰 수가 8의 배수가 아니면 느린 경로를 타므로(1980개가 4056개보다 느렸습니다) 8의 배수로 맞춥니다.
+- '캐릭터' 모드의 참조는 블록 14~20에서만 읽습니다(`web/js/snapref-state.js`의 `READ_BLOCKS`). 캐릭터(생김새·옷)는 그 일곱 블록이 나르고, 읽는 시간은 블록 수에 비례합니다(Turbo 1024²에서 참조가 붙이는 시간: 표준 '빠르게' 약 5초 → 1초, WebNN 2.0초 → 0.6초). 그림체는 더 넓은 블록에 퍼져 있어 '캐릭터 + 그림체'·'그림체'는 줄이지 않습니다(줄이면 그림체가 약해집니다). 표준 커널은 읽지 않는 블록에 참조 길이 0을 주고, 레퍼런스 패스에서도 그 블록의 K/V만 받아 둡니다(RAM·GPU 4분의 1). 두 장의 모드가 달라도 블록마다 읽는 참조만 이어 붙입니다. WebNN은 참조 토큰 수가 모든 블록 공용이라 길이 0을 줄 수 없어, 그 밖의 블록의 이어 붙이기를 걷어낸 타깃용 변형(`_srT_b14-20`·`_srTb_b14-20`과 그 `_sp`, `subset_ref_blocks.py` — 체크포인트 없이 기존 그래프를 고칩니다)을 씁니다. 참조가 전부 '캐릭터' 모드이고 그 변형이 있는 장에서만 쓰고, 아니면 종전대로 전부 읽습니다. WebNN의 GPU 메모리는 올려 두는 K/V만큼만 줄어듭니다(참조 한 장 약 0.7GB). 다만 nvidia-smi로 본 값은 참조 토큰 수·해상도·가중치 조합에 따라 변형 쪽이 오히려 1.35GB 크게 잡히기도 합니다(DirectML이 잡아 두는 풀의 크기 — 작은 VRAM 카드에서의 실제 한계는 확인하지 못했습니다). 범위는 `READ_BLOCKS` 한 곳에서 바꿉니다 — 페이지가 파일 이름의 범위로 변형을 찾고, `build_snapref.py`가 같은 상수를 읽어 그 이름으로 그래프를 만듭니다(이미 만든 그래프는 `subset_ref_blocks.py --blocks`로 다시 만들고 매핑표의 `--add-snapref`도 다시 돌립니다).
 - WebNN은 형상이 고정이라 참조 길이 0을 받지 못합니다. 그래서 타깃용 그래프는 참조를 쓰는 장에서만 올리고(참조 토큰 수 고정), 참조 유무가 바뀌면 세션을 다시 만듭니다. 무조건 호출은 `_srTb`가 q·k 내적에 덧붙인 16칸으로 참조 key를 가립니다(GPU 메모리 약 2.4GB 추가). 세션끼리 가중치를 나누지 않으므로 레퍼런스 패스 동안 생성용 세션을 내립니다.
 - 자세한 것은 [export/snapref/README.md](export/snapref/README.md).
 
@@ -147,14 +161,16 @@ Qwen3와 T5 토크나이저를 transformers.js용 `tokenizer.json`으로 저장�
 
 ### 브라우저에서 변환 (ComfyUI 없이)
 
-`web/convert/`는 Anima 2B(28블록) 구조의 `.safetensors` 체크포인트를 브라우저 안에서 페이지용 DiT(그래프 6개 + 400MB 샤드 6개 + manifest)로 바꾸는 독립 페이지입니다. 결과는 고른 폴더에 `<이름>_base/`(Turbo LoRA를 함께 넣으면 `<이름>_turbo/`도)로 저장되고, 생성 페이지의 '사용자 설정'에서 그 폴더를 골라 씁니다. 폴더 저장 API가 없는 브라우저는 파일별 다운로드 링크를 줍니다.
+`web/convert/`는 Anima 2B(28블록) 구조의 `.safetensors` 체크포인트를 브라우저 안에서 페이지용 DiT(그래프 4개 + 400MB 샤드 6개 + manifest)로 바꾸는 독립 페이지입니다. 결과는 고른 폴더에 `<이름>_base/`(Turbo LoRA를 함께 넣으면 `<이름>_turbo/`도)로 저장되고, 생성 페이지의 '사용자 설정'에서 그 폴더를 골라 씁니다. 폴더 저장 API가 없는 브라우저는 파일별 다운로드 링크를 줍니다.
 
-- 그래프 구조는 모든 Anima 2B 체크포인트가 같으므로, 위 파이프라인으로 만든 그래프 12개를 **템플릿**으로 두고 가중치 바이트만 다시 만듭니다(bf16 → fp32 → int8 블록 양자화를 ORT 양자화기와 같은 방식으로, Turbo는 ComfyUI와 같은 fp16 경로로 LoRA 병합). 같은 체크포인트면 파이프라인 산출물과 **바이트 단위로 같습니다**(베이스와 파인튠 두 종으로 확인).
-- 템플릿: `out/dit/` 아래 베이스·Turbo 그래프 12개(`<stem>_q8a4fn{s,Ls}{,_x,_f16}.onnx`)와 `<stem>_q8a4fnLs.onnx.lora_manifest.json` 2개. 페이지 기준 `../out/dit/`에서 찾고, `?templates=<URL>`로 바꿀 수 있습니다. 샤드·TE·VAE는 필요 없습니다.
+- 그래프 구조는 모든 Anima 2B 체크포인트가 같으므로, 위 파이프라인으로 만든 그래프 8개를 **템플릿**으로 두고 가중치 바이트만 다시 만듭니다(bf16 → fp32 → int8 블록 양자화를 ORT 양자화기와 같은 방식으로, Turbo는 ComfyUI와 같은 fp16 경로로 LoRA 병합). 같은 체크포인트면 파이프라인 산출물과 **바이트 단위로 같습니다**(베이스와 파인튠 두 종으로 확인).
+- 템플릿: `out/dit/` 아래 베이스·Turbo 그래프 8개(`<stem>_q8a4fn{s,Ls}{,_f16}.onnx` — 옮긴 그래프면 별칭 `…_k.onnx`·`…_k_f16.onnx`, 매핑표가 실제 파일 이름을 적어 둡니다)와 `<stem>_q8a4fnLs.onnx.lora_manifest.json` 2개. 페이지 기준 `../out/dit/`에서 찾고, `?templates=<URL>`로 바꿀 수 있습니다. 샤드·TE·VAE는 필요 없습니다.
 - 매핑표 `web/convert/anima2b.map.json`은 `export/make_convert_map.py`가 빌드 폴더와 원본 체크포인트로 만듭니다(`--prefix` = 빌드 접두사, 변환 결과 파일 이름도 이것을 따름. 템플릿을 해시로 확인하므로 그래프를 다시 빌드하면 함께 다시 만드세요).
 - **WebNN용 파일(선택)**: 변환 페이지의 'WebNN fp16 파일도 만들기'와 'WebNN int8 (ConvRot) 파일도 만들기'는 각각 그래프 10개(일반·슬롯 × NegPip 유무, 각각의 `_sp`, fp16 Spectrum 머리 2종)와 그 샤드, 머리의 `.data`를 같은 폴더에 더 씁니다(변형당 약 3.7GB / 2.1GB). 매핑표는 `web/convert/anima2b.wnn.map.json`·`anima2b.wnnr.map.json`(`make_convert_map.py --webnn` / `--webnn-int8`으로 WebNN 빌드 폴더에서 생성), 템플릿은 `out/dit/`의 그 그래프들(`<stem>_q8a4fn{s,Ls}_{wnnd,wnndr}{,n}{,_sp}.onnx`, `<stem>_q8a4fns_wnnd_head{,k}.onnx`)과 `<stem>_q8a4fnLs_{wnnd,wnndr}{,n}.onnx.lora_manifest.json`입니다. int8 가중치는 브라우저에서 회전·양자화합니다(`convert-core.js` `quant8rot`). 둘 다 `build_webnn.bat` 산출물과 바이트 단위로 같습니다. 생성 페이지는 '사용자 설정' 모델에서도 고급 옵션 'WebNN (실험)'을 고르면 이 파일들로 로드합니다(LoRA·NegPip·Spectrum 포함).
+- **참조 이미지(SnapRef)용 그래프(선택)**: '참조 이미지(SnapRef)용 그래프도 만들기'(기본 켬)는 위 '참조 이미지 — SnapRef' 절의 그래프를 같은 폴더에 더합니다 — 표준 커널 8개(`_srT`·`_srT_f16`·`_srR`·`_srRs` × 일반·슬롯, 변형당 약 40MB)와, WebNN 파일을 함께 만들면 종류(fp16·int8)마다 40개(`_srT`·`_srTb`·`_srR`·`_srRs`·타깃용의 `_sp`·`_b14-20` × 일반·슬롯 × NegPip 유무, 약 270MB). 같은 가중치 샤드를 쓰는 그래프라 가중치는 더 만들지 않고, 템플릿을 받아 그래프 안 인라인 텐서만 다시 씁니다(곁파일 `.manifest.json`·`.lora_manifest.json`·`.snapref_manifest.json`은 템플릿 것을 그대로 복사). 매핑표에는 `"snapref"` 절로 들어 있습니다 — 이미 만든 매핑표에 `make_convert_map.py --add-snapref`(+ `--webnn` / `--webnn-int8`)로 더하고, 그래프와 체크포인트만 있으면 됩니다(샤드를 읽지 않습니다). 이때 참조 이미지용 그래프가 인라인한 텐서의 (체크포인트 키, 형식) 집합이 바탕 그래프와 같은지 확인합니다. 없어도 되는 그래프(`_srRs` — 그림체 모드, `_b14-20` — 캐릭터 모드의 빠른 WebNN 그래프)는 템플릿 폴더에 없으면 건너뛰고, 생성 페이지도 그 기능만 빼고 동작합니다. 필수 템플릿(`_srT` 등)이 서버에 없으면 변환 페이지가 이 체크박스를 끕니다. 어댑터 가중치(`snapref-assets/`)와 VAE 인코더는 모델과 무관한 서버 자산이라 변환하지 않습니다 — 생성 페이지가 서버에서 받습니다. 생성 페이지는 '사용자 설정' 모델에서도 폴더에 이 그래프가 있으면 서버 모델과 같은 규칙으로 참조 이미지를 씁니다(표준 커널 `customSource`, WebNN `webnnSnaprefFiles`).
 - 어댑터(`llm_adapter`)는 변환하지 않습니다. 페이지는 모든 모델에 공용 어댑터를 씁니다.
-- 다른 서브도메인에 따로 둘 수 있습니다: `convert/` + `js/convert-core.js` + `js/theme.js` + `workers/convert-*.js` + `css/tokens.css` + `css/app.css` + 템플릿. 생성 페이지의 링크 주소는 모델 목록의 `convert_url`로 정합니다.
+- **같은 일을 하는 코드는 한 곳에 둡니다.** safetensors 읽기·fp16 ↔ fp32·LoRA 키 분류는 `web/js/safetensors.js` 하나를 변환기(`convert-core.js`)와 생성 페이지(`ort.js`·`workers/lora-worker.js`)가 같이 씁니다. 변환 결과 폴더에 무엇을 어떤 순서로 쓰는지(템플릿 확인 → 샤드 → 그래프 패치 → 샤드 목록·곁파일)는 `convert-core.js`의 `convertMap`·`outputFiles`가 정하고, 변환 페이지의 Worker(`workers/convert-worker.js`)와 Node 도구(`tools/convert-folder.mjs`)는 파일을 다루는 쪽(`io`)만 붙입니다. '캐릭터' 모드의 블록 범위는 `web/js/snapref-state.js`의 `READ_BLOCKS` 한 곳에서 정합니다(`build_snapref.py`가 그 파일에서 읽고, 매핑표 도구는 빌드 폴더에 있는 `_b<범위>` 그래프를 찾아 싣습니다).
+- 다른 서브도메인에 따로 둘 수 있습니다: `convert/` + `js/convert-core.js` + `js/safetensors.js` + `js/theme.js` + `workers/convert-*.js` + `css/tokens.css` + `css/app.css` + 템플릿. 생성 페이지의 링크 주소는 모델 목록의 `convert_url`로 정합니다.
 
 ### 페이지에 모델 등록
 
@@ -185,7 +201,7 @@ models:
 index.html  css/  js/  workers/  convert/  webnn-guide/   ← web/ 그대로 (js/config.js가 배포 구성)
 tokenizers/{qwen3,t5}/
 out/
-├── dit/           그래프별 .onnx + _x + _f16, 샤드 .N.bin + .manifest.json, 슬롯 그래프는 .lora_manifest.json (.lora.bin은 페이지가 만듦)
+├── dit/           그래프별 .onnx + _f16, 샤드 .N.bin + .manifest.json, 슬롯 그래프는 .lora_manifest.json (.lora.bin은 페이지가 만듦)
 │                  (선택) WebNN: 그래프별 _wnnd{,n}.onnx(fp16)·_wnndr{,n}.onnx(int8 ConvRot, 자기 샤드) + 각 _sp.onnx(n = NegPip 입력), 샤드 .N.bin + .manifest.json(+ 슬롯은 .lora_manifest.json), 변형별 _wnnd_head.onnx + .data, _wnnd_headk.onnx. 이전 빌드는 정적 _wnn1024*
 ├── adapter/       anima_llm_adapter.onnx (+ .data)
 ├── text_encoder/  qwen3_06b_s.onnx + 샤드 + manifest
@@ -212,7 +228,7 @@ out/
 - `tools/graph/` — 그래프 분석·실험 스크립트(`info.py`, 실험용 `batch2.py`·`fuse_matmulnbits.py`·`split_context.py` 등, 각 파일 머리에 결과 기록). 페이지용 후처리(`xattn_compact.py`, `fp16_zones.py`)를 포함한 빌드 단계는 `export/`에 있습니다.
 - `tools/webnn/` — WebNN 경로 측정 도구(벤치 페이지, WebNN 플래그를 켠 Chrome 실행기)와, 페이지 안 WebNN 안내의 사진(`web/webnn-guide/img/`)을 다시 찍는 `webnn-guide-shots.mjs`.
 - `node tools/spectrum-check.mjs` — Spectrum의 스케줄·예측식(`web/js/spectrum.js`)을 원 구현의 기준값(`tools/spectrum-ref-30steps.json`)과 대조합니다. 모델 없이 돕니다.
-- 브라우저 변환기 검증: `tools/convert-check.mjs`(변환 코어를 Node로 돌려 빌드 산출물과 바이트 대조. WebNN은 `--map web/convert/anima2b.wnn.map.json`), `tools/convert-folder.mjs`(변환 페이지와 같은 결과 폴더를 디스크에), `tools/convert-compare.py`(그 폴더와 다른 이름으로 빌드한 파이프라인 산출물을 이름만 맞춰 바이트 대조).
+- 브라우저 변환기 검증: `tools/convert-check.mjs`(변환 코어를 Node로 돌려 빌드 산출물과 바이트 대조. WebNN은 `--map web/convert/anima2b.wnn.map.json`, 참조 이미지용 그래프까지는 `--snapref`), `tools/convert-folder.mjs`(변환 페이지와 같은 함수로 같은 결과 폴더를 디스크에 — `--webnn`·`--webnn-int8`·`--snapref`가 변환 페이지의 체크박스에 대응), `tools/convert-compare.py`(그 폴더와 다른 이름으로 빌드한 파이프라인 산출물을 이름만 맞춰 바이트 대조).
 
 ## 추론 계약 (다른 환경으로 옮길 때)
 

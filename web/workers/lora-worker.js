@@ -2,70 +2,11 @@
 let svdDecompose = null;
 const svdReady = import('https://cdn.jsdelivr.net/npm/svd-js@1.1.1/build-es/svd.js').then(m => { svdDecompose = m.default; });
 
-// fp16 → fp32. 결과 배열의 32비트 뷰에 비트를 직접 쓴다 — 원소마다 임시 배열을 만들던 종전 구현은 132MB LoRA(fp16 6,900만 개)에 23초가 걸렸다.
-// 값은 종전과 같다(65,536개 입력 전수 대조. NaN만 payload 비트가 다를 수 있다 — 종전은 값으로 한 번 읽어 신호 NaN이 조용한 NaN이 됐다).
-function f16ToF32(u16) {
-  const out = new Float32Array(u16.length), bits = new Uint32Array(out.buffer);
-  for (let i = 0; i < u16.length; i++) {
-    const h = u16[i], s = (h & 0x8000) << 16, e = (h >> 10) & 0x1f, m = h & 0x3ff;
-    if (e === 0) {
-      if (m === 0) bits[i] = s;
-      else { let mm = m, ee = -1; do { mm <<= 1; ee++; } while (!(mm & 0x400)); bits[i] = s | ((127 - 15 - ee) << 23) | ((mm & 0x3ff) << 13); }
-    } else if (e === 31) bits[i] = s | 0x7f800000 | (m << 13);
-    else bits[i] = s | ((e - 15 + 127) << 23) | (m << 13);
-  }
-  return out;
-}
+// safetensors 읽기 · fp16 → fp32 · LoRA 키 분류는 변환기와 같은 모듈(js/safetensors.js)을 쓴다 — 여기에 따로 두지 않는다.
+import { classifyLoraKey, parseSafetensors, tensorF32 } from '../js/safetensors.js';
 
-// safetensors: [u64 헤더길이][JSON 헤더][텐서 데이터]
-function parseSafetensors(arrayBuffer) {
-  const dv = new DataView(arrayBuffer);
-  const hlen = Number(dv.getBigUint64(0, true));
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(arrayBuffer, 8, hlen)));
-  const base = 8 + hlen;
-  const tensors = new Map();
-  for (const [k, v] of Object.entries(header)) {
-    if (k === '__metadata__') continue;
-    tensors.set(k, { dtype: v.dtype, shape: v.shape,
-                     off: base + v.data_offsets[0], len: v.data_offsets[1] - v.data_offsets[0] });
-  }
-  return { tensors, buffer: arrayBuffer };
-}
-
-function readTensorF32(srcFile, t) {
-  // slice 복사로 TypedArray 정렬 보장 (safetensors 오프셋은 정렬 미보장)
-  const bytes = srcFile.buffer.slice(t.off, t.off + t.len);
-  if (t.dtype === 'F32') return new Float32Array(bytes);
-  const u16 = new Uint16Array(bytes);
-  if (t.dtype === 'BF16') {
-    const out = new Float32Array(u16.length);
-    const u32 = new Uint32Array(1), f32v = new Float32Array(u32.buffer);
-    for (let i = 0; i < u16.length; i++) { u32[0] = u16[i] << 16; out[i] = f32v[0]; }
-    return out;
-  }
-  if (t.dtype === 'F16') return f16ToF32(u16);
-  throw new Error(`지원하지 않는 dtype: ${t.dtype}`);
-}
-
-const LORA_SUFFIXES = [
-  ['.lora_down.weight', 'down'], ['.lora_up.weight', 'up'],
-  ['.lora_A.weight', 'down'], ['.lora_B.weight', 'up'],
-  ['.lora_down', 'down'], ['.lora_up', 'up'],
-  ['.lora_A', 'down'], ['.lora_B', 'up'], ['.alpha', 'alpha'],
-];
-const LORA_PREFIXES = ['lora_unet_', 'diffusion_model.', 'model.diffusion_model.',
-                       'transformer.', 'lora_transformer_', 'base_model.model.', 'unet.'];
-
-function classifyLoraKey(k) {
-  if (k.startsWith('lora_te')) return { skip: 'te' };
-  let role = null, base = k;
-  for (const [suf, r] of LORA_SUFFIXES)
-    if (k.endsWith(suf)) { base = k.slice(0, -suf.length); role = r; break; }
-  if (!role) return { skip: 'unknown' };              // lokr_* 등
-  for (const p of LORA_PREFIXES)
-    if (base.startsWith(p)) { base = base.slice(p.length); break; }
-  return { mod: base.replace(/\./g, '_'), role };     // blocks_0_self_attn_q_proj
-}
+// srcFile = parseSafetensors의 결과({ tensors, buffer }), t = 그 tensors의 항목
+const readTensorF32 = (srcFile, t) => tensorF32(new Uint8Array(srcFile.buffer, t.off, t.len), t.dtype);
 
 // 멀티 LoRA를 manifest 슬롯 레이아웃의 fp32 버퍼로 병합 변환.
 // 모듈별로 ΔW = Σ_i s_i·up_i·down_i 를 rank R로 정확 분해 (ΔW 미실체화,

@@ -1,4 +1,5 @@
 // ONNX Runtime Web 로드 + fp16 변환·텐서 해제 헬퍼
+import { f16ArrayToF32, f32ArrayToF16 } from "./safetensors.js";
 
 // ── ORT 로드 ──
 // JSPI 지원 브라우저(Chrome 137+): 네이티브 C++ WebGPU EP 빌드(jspi).
@@ -63,63 +64,9 @@ function makeF16Tensor(f32, dims) {
   return new ort.Tensor("float16", payload, dims);
 }
 
-function f16ToF32(u16) {
-  const out = new Float32Array(u16.length);
-  for (let i = 0; i < u16.length; i++) {
-    const h = u16[i],
-      s = (h & 0x8000) << 16,
-      e = (h >> 10) & 0x1f,
-      m = h & 0x3ff;
-    let bits;
-    if (e === 0)
-      bits =
-        m === 0
-          ? s
-          : (() => {
-              // subnormal
-              let mm = m,
-                ee = -1;
-              do {
-                mm <<= 1;
-                ee++;
-              } while (!(mm & 0x400));
-              return s | ((127 - 15 - ee) << 23) | ((mm & 0x3ff) << 13);
-            })();
-    else if (e === 31) bits = s | 0x7f800000 | (m << 13);
-    else bits = s | ((e - 15 + 127) << 23) | (m << 13);
-    out[i] = new Float32Array(new Uint32Array([bits]).buffer)[0];
-  }
-  return out;
-}
-const _f32buf = new Float32Array(1),
-  _u32buf = new Uint32Array(_f32buf.buffer);
-function f32ToF16(f32) {
-  const out = new Uint16Array(f32.length);
-  for (let i = 0; i < f32.length; i++) {
-    _f32buf[0] = f32[i];
-    const x = _u32buf[0],
-      s = (x >>> 16) & 0x8000;
-    const e = (x >>> 23) & 0xff;
-    let m = x & 0x7fffff;
-    if (e === 255) {
-      out[i] = s | 0x7c00 | (m ? 0x200 : 0);
-      continue;
-    } // inf/nan
-    const he = e - 127 + 15; // fp16 지수로 리바이어스
-    if (he >= 31)
-      out[i] = s | 0x7c00; // overflow → inf
-    else if (he <= 0) {
-      // subnormal/underflow
-      if (he < -10) out[i] = s;
-      else {
-        m = (m | 0x800000) >> (1 - he); // implicit 1 복원 후 시프트
-        out[i] = s | ((m + 0x1000) >> 13); // round-to-nearest
-      }
-    } else {
-      out[i] = (s | (he << 10) | (m >> 13)) + ((m >> 12) & 1); // round
-    }
-  }
-  return out;
-}
+// fp16 ↔ fp32 (Float16Array가 없는 브라우저용): 변환기 · LoRA Worker와 같은 함수(safetensors.js)를 쓴다.
+// f32ToF16은 최근접 짝수 반올림 — new Float16Array(f32)와 같은 값이다(종전 구현은 정확히 중간인 값을 늘 올렸다).
+const f16ToF32 = f16ArrayToF32,
+  f32ToF16 = f32ArrayToF16;
 
 export { HAS_F16, HAS_JSPI, HAS_WEBNN, disposeRun, disposeTensor, f16ToF32, f32ToF16, loadOrtWebnn, makeF16Tensor, ort, toF32 };

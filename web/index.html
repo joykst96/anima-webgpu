@@ -79,6 +79,7 @@
         <a id="convertLink" class="link" href="convert/" target="_blank" rel="noopener">체크포인트 변환 페이지</a
         >에서 저장한 폴더(또는 그 상위 폴더)를 고르면 안의 모델을 찾아 목록으로 보여 줍니다.
         LoRA·'빠르게' 모드도 서버 모델과 같게 동작하고, TE/어댑터/VAE는 기본 경로를 씁니다.
+        참조 이미지는 변환할 때 '참조 이미지용 그래프도 만들기'를 켠 폴더에서 쓸 수 있습니다.
       </div>
     </div>
 
@@ -285,7 +286,7 @@
                   <img id="snaprefThumb0" class="snapref-thumb" alt="참조 이미지 1 미리보기" hidden />
                   <input id="snaprefFile0" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 1 파일" />
                   <label for="snaprefMode0">따라 할 것</label>
-                  <select id="snaprefMode0">
+                  <select id="snaprefMode0" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
                     <option value="cs">캐릭터 + 그림체</option>
                     <option value="char">캐릭터</option>
                   </select>
@@ -295,7 +296,7 @@
                   <img id="snaprefThumb1" class="snapref-thumb" alt="참조 이미지 2 미리보기" hidden />
                   <input id="snaprefFile1" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 2 파일" />
                   <label for="snaprefMode1">따라 할 것</label>
-                  <select id="snaprefMode1">
+                  <select id="snaprefMode1" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
                     <option value="cs">캐릭터 + 그림체</option>
                     <option value="char">캐릭터</option>
                   </select>
@@ -593,17 +594,6 @@
       <fieldset class="adv-group" id="advSpeed">
         <legend>속도 옵션 <span class="adv-tag">다음 생성부터</span></legend>
         <label class="adv-choice">
-          <input type="checkbox" id="advXattn" />
-          <span>
-            <b>프롬프트 패딩 압축</b>
-            <small id="advXattnNote">약 5% 빨라집니다. 그림이 아주 조금 달라질 수 있습니다.</small>
-            <details class="adv-more">
-              <summary>자세히</summary>
-              <small>프롬프트 뒤의 빈 토큰(최대 512개)을 하나로 묶어 계산합니다. 생성이 약 5% 빨라지고, 계산 순서만 달라져 그림이 아주 조금 달라질 수 있습니다. 다음 생성부터 바로 적용됩니다.</small>
-            </details>
-          </span>
-        </label>
-        <label class="adv-choice">
           <input type="checkbox" id="advEasyCache" />
           <span>
             <b>EasyCache (실험)</b>
@@ -617,8 +607,8 @@
         <label class="adv-choice">
           <input type="checkbox" id="advSpectrum" />
           <span>
-            <b>Spectrum (실험, WebNN 전용)</b>
-            <small id="advSpectrumNote">베이스(30스텝)에서 17스텝만 실제로 계산합니다. Turbo에서는 효과가 없습니다.</small>
+            <b>Spectrum</b>
+            <small id="advSpectrumNote">베이스(30스텝)에서 17스텝만 실제로 계산해 약 40% 빨라집니다. Turbo(8스텝)는 건너뛸 스텝이 없어 그대로입니다.</small>
             <details class="adv-more">
               <summary>자세히</summary>
               <small>일부 스텝은 모델의 블록 계산을 건너뛰고, 앞 스텝들의 특징으로 예측해 출력층만 돌립니다. 베이스(30스텝)는 17스텝만 실제로 계산합니다. euler·er_sde 샘플러에서만 동작하고, 8스텝(Turbo)에서는 건너뛸 스텝이 없습니다. 켜면 EasyCache는 쓰지 않습니다. 다음 생성부터 바로 적용됩니다.</small>

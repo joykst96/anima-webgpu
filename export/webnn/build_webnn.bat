@@ -7,7 +7,7 @@ REM  freeDimensionOverrides when it creates the session and creates it again whe
 REM    export_dit --dynamic (fp16 load) -> webnn_fix -> shard -> add_negpip -> add_lora_slots
 REM      -> int8 ConvRot (webnn_q8) -> spectrum_split
 REM    -> <prefix>_dit_{dyn32|turbo32}_q8a4fns_wnnd.onnx   fp16 weights (+ .N.bin shards, .manifest.json)
-REM    -> ..._q8a4fns_wnndn.onnx                     + NegPip input (negpip_mask, add_negpip --graph-only, same shards)
+REM    -> ..._q8a4fns_wnndn.onnx                     + NegPip input (context_v, add_negpip --graph-only, same shards)
 REM    -> ..._q8a4fnLs_wnnd.onnx, ..._q8a4fnLs_wnndn.onnx   LoRA slot graphs, same shards (+ .lora_manifest.json)
 REM    -> ..._q8a4fns_wnnd_head.onnx (+ .data), ..._headk.onnx   Spectrum heads (fp16, used by fp16 and int8)
 REM    -> ..._wnndr*.onnx (the same four graphs)     int8 weights with ConvRot (webnn_q8.py --dq-cast --rot 64):
@@ -142,7 +142,7 @@ echo --- [3/7] shard fp16 (--shard-mb 400) ---
 if errorlevel 1 exit /b 1
 
 echo.
-echo --- [4/7] add negpip (graph only: negpip_mask input on the cross-attention v_proj, same shards) ---
+echo --- [4/7] add negpip (graph only: value context input context_v for the cross-attention v_proj, same shards) ---
 %PY% "%EX%\add_negpip.py" --graph-only --src "%OUT%" --out "%OUTN%"
 if errorlevel 1 exit /b 1
 

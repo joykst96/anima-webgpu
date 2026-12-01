@@ -111,7 +111,9 @@ window.benchDit = async ({ graph, ep, bundle, ver = "1.26.0", warm = 2, runs = 5
     context = randn(512 * 1024, 5678); for (let i = 0; i < context.length; i++) context[i] *= ctxScale;
   }
   const mk = () => ({ latent: f16t(latent, [1, 16, 1, latH, latW]), timesteps: new ort.Tensor("float32", new Float32Array([sigma]), [1]), context: f16t(context, [1, 512, 1024]),
-    ...(negpip ? { negpip_mask: f16t(new Float32Array(512).fill(1), [1, 512, 1]) } : {}) }); // 운영 그래프용: mask=1이면 출력 불변
+    // 운영 그래프용 NegPip 입력: negpip = true면 value용 context(context_v = context → 출력 불변),
+    // "mask"면 2026-12-01 이전 그래프의 부호 입력(negpip_mask = 1 → 출력 불변)
+    ...(negpip === "mask" ? { negpip_mask: f16t(new Float32Array(512).fill(1), [1, 512, 1]) } : negpip ? { context_v: f16t(context, [1, 512, 1024]) } : {}) });
   const times = []; let y = null;
   for (let i = 0; i < warm + runs; i++) {
     window.__diag.stage = "run " + i;
@@ -253,7 +255,8 @@ window.benchDyn = async ({ graph, dir = "/out/webnn-bench/dyn/", ver = "1.26.0",
     const lat = feeds[key] ? new Float32Array((await getBuf(`/out/webnn-bench/${feeds[key]}`)).buffer) : randn(16 * h * w, 1234);
     const feed = (s) => ({ latent: f16t(lat, [1, 16, 1, h, w]), timesteps: new ort.Tensor("float32", new Float32Array([s]), [1]), context: f16t(ctxF32, [1, 512, 1024]),
       ...(lman ? { lora_scale: new ort.Tensor("float32", new Float32Array([loraScale]), [1]) } : {}),
-      ...(sess.inputNames.includes("negpip_mask") ? { negpip_mask: f16t(new Float32Array(512).fill(1), [1, 512, 1]) } : {}) }); // mask=1이면 출력 불변
+      ...(sess.inputNames.includes("context_v") ? { context_v: f16t(ctxF32, [1, 512, 1024]) } : {}),                             // NegPip: context_v = context면 출력 불변
+      ...(sess.inputNames.includes("negpip_mask") ? { negpip_mask: f16t(new Float32Array(512).fill(1), [1, 512, 1]) } : {}) }); // 옛 형태의 그래프: mask=1이면 출력 불변
     mark(`run ${key}`);
     window.__diag.stage = "run " + key;
     for (let i = 0; i < warm; i++) { const o = await sess.run(feed(0.5)); await o.v_pred.getData(); o.v_pred.dispose?.(); }

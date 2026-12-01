@@ -3,7 +3,7 @@ SnapRef — 내보낸 그래프(export_snapref.py 또는 그 뒤 후처리·수�
 기준은 패치하지 않은 ComfyUI 연산으로 돈 래퍼(원본 노드와 대조해 맞춘 것), 그래프는 ORT CPU.
 ComfyUI portable 루트에서:
   python_embeded/python.exe -u <이 파일> --comfyui ComfyUI --onnx <graph.onnx> --io <export가 쓴 .io.json> [--mode cs] [--target 66x90] [--ref 80x56]
-그래프에 있는 입력만 채운다(negpip_mask = 1, 사용자 LoRA 슬롯의 lora_scale = 0).
+그래프에 있는 입력만 채운다(NegPip의 context_v = context, 사용자 LoRA 슬롯의 lora_scale = 0).
   E1 전부 0(참조 길이 0)        vs 모델 원래 계산          — 원래 그래프와 같은 일을 하는가
   E2 레퍼런스 패스 K/V·v_pred   vs 래퍼
   E3 타깃(E2의 K/V를 다시 넣음) vs 래퍼
@@ -129,8 +129,7 @@ for o in sess.get_outputs()[:3]:
 def onnx_run(s, latent, t, context, pos, mv, sc, rk, rv):
     feed, names = {}, {i.name: i for i in s.get_inputs()}
     base = dict(latent=latent.numpy(), timesteps=t.numpy(), context=context.numpy(), pos_off=pos.numpy(), mode_vec=mv.numpy(), lora_scale3=sc.numpy(),
-                negpip_mask=np.ones((1, 512, 1), np.float16), lora_scale=np.zeros((), np.float32),
-                xattn_index=np.arange(512, dtype=np.int64), xattn_bias_row=np.zeros((1, 1, 1, 512), np.float32))
+                context_v=context.numpy(), lora_scale=np.zeros((), np.float32))
     for n, inp in names.items():
         if n in base:
             v = base[n]

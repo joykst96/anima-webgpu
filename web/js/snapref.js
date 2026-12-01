@@ -18,7 +18,7 @@ import { HAS_F16, disposeRun, disposeTensor, f32ToF16, loadOrtWebnn, ort } from 
 import { cachedFetch, createSession, createWebnnRefSession, loadSnaprefRefSession, loadState, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseWebnnGen, resizeWebnnDit, restoreWebgpuShared, sess, webnnSnaprefAvailable } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
 import { encodePrompt } from "./prompt.js";
-import { hasSnaprefInputs, idleSnaprefFeed, snap } from "./snapref-state.js";
+import { hasSnaprefInputs, idleSnaprefFeed, inBlocks, snap } from "./snapref-state.js";
 
 const REF_MEGAPIXELS = 1.0; // 원본 노드의 기본값 (참조를 이 넓이 이하로 줄인다 — 키우지는 않는다)
 const ENC_HALO = 16; // 인코더 앞부분을 띠로 나눌 때의 겹침(latent 줄). 수용영역이 위 11 / 아래 10줄이라 11 이상이면 한 번에 돌린 것과 같다
@@ -356,7 +356,8 @@ function checkModes(info, todo) {
   for (const { ref } of todo) if (!info.modes.includes(ref.mode)) throw new Error(`이 어댑터에는 "${ref.mode}" 모드가 없음 (있는 모드: ${info.modes.join(", ")})`);
 }
 
-// todo([{ ref: { image, mode } }])의 K/V 조각을 만든다 → [{ tokens, cpu: { ref_k_i / ref_v_i: { data(fp16 배열), dims } } }] (todo 순서).
+// todo([{ ref: { image, mode, trim, blocks } }])의 K/V 조각을 만든다 → [{ tokens, blocks, cpu: { ref_k_i / ref_v_i: { data(fp16 배열), dims } } }] (todo 순서).
+// blocks([첫, 끝])가 있으면 그 블록의 K/V만 들어 있다.
 // 참조마다 따로 돈다(원본 노드와 같다 — 장마다 자기 크기로 타깃 가운데에 놓인다). 모드도 장마다 다를 수 있다.
 async function runReferencePasses(job, latH, latW, todo) {
   const info = await adapterInfo();
@@ -403,7 +404,7 @@ async function referencePasses(latH, latW, todo, info, ctx, openRef, sessionKey)
   return out;
 }
 // 참조 하나를 레퍼런스용 세션에 한 번 통과시킨다. K/V는 그래프가 낸 레이아웃 그대로 받아 둔다: 표준 (1, 토큰, 2048) / WebNN K (1,16,128,토큰) · V (1,16,토큰,128).
-async function referencePass(ref, { image: img, mode, trim }, latH, latW, info, ctx) {
+async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW, info, ctx) {
   const lat = snap.latents.get(img.seq),
     mi = info.modes.indexOf(mode),
     own = [];
@@ -423,9 +424,10 @@ async function referencePass(ref, { image: img, mode, trim }, latH, latW, info, 
       mode_vec: t("float32", Float32Array.from(info.mode_embed[mi]), [1, 1, HIDDEN]),
       lora_scale3: t("float32", Float32Array.of(1, 0, branchOf(info, mode) ? 1 : 0), [3]), // (ref, tgt, style 가지)
     };
-    if (ref.inputNames.includes("negpip_mask")) feed.negpip_mask = t("float16", f16(new Float32Array(CTX_LEN).fill(1)), [1, CTX_LEN, 1]);
+    if (ref.inputNames.includes("context_v")) feed.context_v = ctx.ctx; // 참조 쪽 문맥에는 음수 가중치가 없다 — value용도 같은 텐서
+    if (ref.inputNames.includes("negpip_mask")) feed.negpip_mask = t("float16", f16(new Float32Array(CTX_LEN).fill(1)), [1, CTX_LEN, 1]); // 옛 형태의 그래프
     if (ref.inputNames.includes("lora_scale")) feed.lora_scale = t("float32", Float32Array.of(loraGraphScale()), [1]); // 사용자 LoRA는 레퍼런스 패스에도 같은 강도로
-    const names = ref.outputNames.filter((n) => n.startsWith("kv_"));
+    const names = ref.outputNames.filter((n) => n.startsWith("kv_") && inBlocks(blocks, n)); // 읽을 블록의 K/V만 받는다(snapref-state.js READ_BLOCKS)
     sayRef("참조 이미지 — 레퍼런스 패스...");
     out = await ref.run(feed, names);
     const cpu = {};
@@ -446,8 +448,8 @@ async function referencePass(ref, { image: img, mode, trim }, latH, latW, info, 
       note = ` (${note} ${tokens - kept}개 뺌)`;
       tokens = kept;
     } else note = "";
-    log(`참조 준비 끝 — ${img.width}×${img.height}, 토큰 ${tokens}${note}, 모드 ${mode} (레퍼런스 패스 ${((performance.now() - t0) / 1000).toFixed(1)}s)`, "ok");
-    return { tokens, cpu };
+    log(`참조 준비 끝 — ${img.width}×${img.height}, 토큰 ${tokens}${note}, 모드 ${mode}${blocks ? `, 블록 ${blocks.join("~")}` : ""} (레퍼런스 패스 ${((performance.now() - t0) / 1000).toFixed(1)}s)`, "ok");
+    return { tokens, cpu, blocks: blocks ?? null };
   } finally {
     disposeRun(out);
     own.forEach(disposeTensor);
@@ -466,22 +468,24 @@ function dropGpu(kv) {
   kv.gpu = null;
 }
 // 조각들을 토큰 축으로 이어 붙여 올린다. 표준 레이아웃 (1, 토큰, 2048)은 조각을 차례로 쓰면 그대로 이어 붙인 것이다 — CPU에서 합친 사본을 만들지 않는다.
+// 블록마다 그 블록을 읽는 조각만 잇는다(조각마다 읽는 블록이 다를 수 있다 — READ_BLOCKS). 아무도 읽지 않는 블록은 여기에 없다 → 호출부의 길이 0 입력이 그대로 간다.
 async function uploadKv(kv) {
   const device = await ort.env.webgpu.device;
   if (kv.gpu && kv.gpu.device === device) return kv.gpu.feed;
   dropGpu(kv);
   const bufs = [],
     feed = {};
-  for (const name of Object.keys(kv.parts[0].cpu)) {
-    const size = kv.parts.reduce((n, p) => n + p.cpu[name].data.byteLength, 0);
+  for (const name of new Set(kv.parts.flatMap((p) => Object.keys(p.cpu)))) {
+    const parts = kv.parts.filter((p) => p.cpu[name]);
+    const size = parts.reduce((n, p) => n + p.cpu[name].data.byteLength, 0);
     const buf = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     let off = 0;
-    for (const p of kv.parts) {
+    for (const p of parts) {
       device.queue.writeBuffer(buf, off, p.cpu[name].data);
       off += p.cpu[name].data.byteLength;
     }
     bufs.push(buf);
-    feed[name] = ort.Tensor.fromGpuBuffer(buf, { dataType: "float16", dims: [1, kv.tokens, HIDDEN] });
+    feed[name] = ort.Tensor.fromGpuBuffer(buf, { dataType: "float16", dims: [1, parts.reduce((n, p) => n + p.tokens, 0), HIDDEN] });
   }
   kv.gpu = { device, bufs, feed };
   return feed;
@@ -491,11 +495,14 @@ async function uploadKv(kv) {
 // K/V 조각 하나 = (참조 이미지, 모드, 출력 해상도)의 레퍼런스 패스 결과. 출력 해상도마다 다르다(위치 오프셋).
 // 지금 고른 참조들의 조각을 최근 두 해상도까지 CPU에 들고 있어, 해상도를 번갈아 쓰거나 참조 하나만 바꿀 때 레퍼런스 패스(세션을 내렸다 올리는 것까지 수십 초)를
 // 다시 돌지 않는다 — 원본 노드(68f635b)의 캐시 2칸과 같은 생각. 조각 하나가 RAM 약 0.9GB(참조 1MP, fp16) → 참조 2장 × 해상도 2가지면 약 3.7GB.
+// 일부 블록만 읽는 조각(캐릭터 모드 — 7블록)은 그 4분의 1이다.
 // snap.kvCache = { base, sizes, parts }: base = 조각들이 함께 따르는 조건(모델·가중치 세대, WebNN이면 레이아웃도) — 바뀌면 전부 버린다.
-//   sizes = 최근에 쓴 출력 해상도("HxW" latent, 최근 것이 앞), parts = Map("<seq>|<모드>@<HxW>" → { sig, size, tokens, cpu }).
+//   sizes = 최근에 쓴 출력 해상도("HxW" latent, 최근 것이 앞), parts = Map("<seq>|<모드>[|trim][|b<첫>-<끝>]@<HxW>" → { sig, size, tokens, blocks, cpu }).
 // snap.kv = 지금 쓰는 묶음 { id, size, tokens(합), parts(참조 순서), gpu, layout } — GPU에는 이것만 올려 둔다.
 const KV_SIZES = 2;
-const refSig = (r) => `${r.image.seq}|${r.mode}${r.trim ? "|trim" : ""}`;
+const refSig = (r) => `${r.image.seq}|${r.mode}${r.trim ? "|trim" : ""}${r.blocks ? `|b${r.blocks.join("-")}` : ""}`;
+// 참조마다 읽을 블록을 붙인다(모드에 따라 — snapref-state.js READ_BLOCKS). all = 전부 읽는다(WebNN에서 줄인 그래프를 못 쓰는 장)
+const withBlocks = (refs, all = false) => refs.map((r) => ({ ...r, blocks: all ? null : (snap.readBlocks[r.mode] ?? null) }));
 function clearKv() {
   dropGpu(snap.kv);
   snap.kv = null;
@@ -595,8 +602,8 @@ async function snaprefForJob(job, latH, latW) {
   }
   try {
     const base = [job.modelKey, loadState.ditGen].join("|");
-    const kv = await ensureKv(base, `${latH}x${latW}`, job.snapref.refs, (todo) => runReferencePasses(job, latH, latW, todo));
-    const refFeed = await uploadKv(kv);
+    const kv = await ensureKv(base, `${latH}x${latW}`, withBlocks(job.snapref.refs), (todo) => runReferencePasses(job, latH, latW, todo));
+    const refFeed = await uploadKv(kv); // 읽지 않는 블록은 여기에 없다 → on.feed의 길이 0 입력이 간다
     idle.own.forEach(disposeTensor);
     const on = idleSnaprefFeed(sess.dit, [0, 1, 0]); // tgt 전용 LoRA는 참조를 쓰는 장의 모든 호출에 켠다
     return { pos: { ...on.feed, ...refFeed }, neg: on.feed, used: true, dispose: () => on.own.forEach(disposeTensor) };
@@ -619,13 +626,16 @@ async function snaprefForJob(job, latH, latW) {
 //   q·k 내적에 P칸(16)이 덧붙어 있다(q 쪽 1, 타깃 key 쪽 0). 참조 key 입력은 128 + P행이고, 덧붙인 행에 b/P를 넣으면 그 key의 점수에 b가 더해진다.
 //   조건 호출 = 레퍼런스 패스의 K에 0행을 붙인 것(b = 0), 무조건 호출 = 덧붙인 행이 −30000/P인 텐서 하나를 블록 28개에 같이 준다(내용은 0, V는 조건 쪽 그대로).
 //   스텝 시간은 같고 GPU를 약 2.4GB 더 쓴다(2026-11-29 실측) — 그래서 CFG 1인 장은 가림 없는 그래프를 쓴다.
+// 일부 블록만 읽기(READ_BLOCKS): 참조 토큰 수(ref_n)가 모든 블록 공용이라 블록별로 길이를 달리 줄 수 없다 → 참조가 전부 같은 범위만 읽는 장에서만,
+//   그 밖의 블록의 이어 붙이기를 걷어낸 변형(<그래프>_srT_b14-20 · _srTb_b14-20)으로 세션을 만든다(s.refTag). 변형이 없거나 범위가 섞이면 전부 읽는다.
 // queue.js runJob이 장을 시작할 때 부른다(동적 WebNN 세션일 때): 이 장의 해상도·참조에 맞는 세션으로 만들어 둔다.
 async function webnnSessionForJob(job) {
   const key = job.modelKey,
     H = job.pxH / 8,
     W = job.pxW / 8;
   const mask = job.cfg > 1; // 무조건 호출이 있는 장
-  const fits = (refN) => !sess.dit.released && (sess.dit.refN || 0) === refN && (!refN || !!sess.dit.refPad === mask) && sess.dit.staticLat.h === H && sess.dit.staticLat.w === W;
+  const fits = (refN, tag = "") =>
+    !sess.dit.released && (sess.dit.refN || 0) === refN && (!refN || (!!sess.dit.refPad === mask && (sess.dit.refTag || "") === tag)) && sess.dit.staticLat.h === H && sess.dit.staticLat.w === W;
   const plain = async () => {
     if (!fits(0)) await resizeWebnnDit(key, H, W);
   };
@@ -637,8 +647,15 @@ async function webnnSessionForJob(job) {
   try {
     // K/V는 가림 여부와 무관하다(레퍼런스 패스는 같다). 올려 둔 텐서의 모양만 다르다 → 가림 여부가 바뀌면 CPU 사본에서 다시 올린다(uploadKvWebnn)
     const base = ["webnn", key, loadState.ditGen].join("|");
-    const kv = await ensureKv(base, `${H}x${W}`, job.snapref.refs, (todo) => runReferencePassesWebnn(job, H, W, todo), "webnn");
-    if (!fits(kv.tokens) && !(await resizeWebnnDit(key, H, W, kv.tokens, mask))) throw new Error("타깃용 세션을 만들지 못함");
+    // 참조가 전부 같은 블록 범위만 읽고 그 변형 그래프가 있으면 줄여 읽는다. 아니면 전부 읽는다(조각도 28블록 것으로 만든다)
+    let refs = withBlocks(job.snapref.refs);
+    const tags = new Set(refs.map((r) => (r.blocks ? r.blocks.join("-") : "")));
+    let tag = tags.size === 1 ? [...tags][0] : "";
+    if (tag && !(await webnnSnaprefAvailable(key, mask, tag))) tag = "";
+    if (!tag) refs = withBlocks(job.snapref.refs, true);
+    const kv = await ensureKv(base, `${H}x${W}`, refs, (todo) => runReferencePassesWebnn(job, H, W, todo), "webnn");
+    kv.tag = tag;
+    if (!fits(kv.tokens, tag) && !(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag))) throw new Error("타깃용 세션을 만들지 못함");
   } catch (e) {
     console.error(e);
     log(`참조 이미지를 쓰지 못함 — ${e.message}. 참조 없이 생성`, "err");
@@ -726,7 +743,7 @@ async function snaprefFeedWebnn(job, none) {
   if (!job.snapref) return none;
   if (!s.wnnDyn) log("참조 이미지 — 이 모델의 WebNN 그래프(정적)에서는 쓰지 않음. 참조 없이 생성", "dim");
   else if (job.speed) log("참조 이미지 — SPEED(도중에 해상도가 바뀜)에서는 쓰지 않음. 참조 없이 생성", "dim");
-  if (!s.refN || !snap.kv || snap.kv.layout !== "webnn" || snap.kv.tokens !== s.refN) return none; // 참조 없이 만드는 까닭은 webnnSessionForJob이 이미 알렸다
+  if (!s.refN || !snap.kv || snap.kv.layout !== "webnn" || snap.kv.tokens !== s.refN || (snap.kv.tag || "") !== (s.refTag || "")) return none; // 참조 없이 만드는 까닭은 webnnSessionForJob이 이미 알렸다
   try {
     const g = await uploadKvWebnn(snap.kv, s);
     return { pos: g.feed, neg: g.feedNeg, used: true, dispose() {} };

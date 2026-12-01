@@ -1,4 +1,4 @@
-// 고급 옵션 모달 (모델 행의 톱니바퀴). 연산 정밀도(표준/빠르게/WebNN) + 속도 옵션(패딩 압축, EasyCache, Spectrum) + 메모리(픽셀 헤드 디코드, 저VRAM 모드).
+// 고급 옵션 모달 (모델 행의 톱니바퀴). 연산 정밀도(표준/빠르게/WebNN) + 속도 옵션(EasyCache, Spectrum) + 메모리(픽셀 헤드 디코드, 저VRAM 모드).
 // 설정은 settings.js에 저장되고, 실제 반영은 모델 로드 시점(loader.js loadAll — 상주 DiT의 요청 모드와 다르면 다시 올림).
 import { $ } from "./dom.js";
 import { ditNeedsReload, ditSessions, loadAll, loadState, sess } from "./loader.js";
@@ -43,15 +43,11 @@ function refresh() {
     btn.hidden = !pending;
     btn.disabled = queueBusy() || loadState.loading;
   }
-  // 패딩 압축은 그래프가 xattn_index 입력을 가질 때만 동작 (export/xattn_compact.py로 만든 그래프)
-  $("advXattn").checked = settings.xattnCompact;
-  if (dit && !dit.inputNames.includes("xattn_index"))
-    status += " · 패딩 압축: 이 모델 그래프는 미지원 (서버 그래프 갱신 필요)";
   $("advEasyCache").checked = settings.easyCache;
-  // Spectrum은 본체(+특징 출력)·머리 그래프를 올린 WebNN 세션에서만 동작 (export/webnn/spectrum_split.py)
+  // Spectrum은 특징 출력이 있는 본체와 머리 그래프가 있을 때 동작한다 — WebNN: <그래프>_sp + 머리(로드 때 올림) / 표준 커널: 로드할 때 붙인 특징 출력 + 머리(처음 쓸 때 올림, loader.js ensureSpectrumHead)
   $("advSpectrum").checked = settings.spectrum;
-  if (settings.spectrum && dit && !dit.spectrum)
-    status += " · Spectrum: 지금 로드된 모델에서는 쓸 수 없음 (WebNN + Spectrum 그래프 필요)";
+  if (settings.spectrum && dit && !dit.spectrum && !(dit.spHead && dit.outputNames.includes("spectrum_feat")))
+    status += " · Spectrum: 지금 로드된 모델에서는 쓸 수 없음 (이 모델에 Spectrum용 그래프가 없음)";
   // 픽셀 헤드는 특징 출력을 붙여 올린 세션(WebGPU, WebNN 동적 그래프) + 헤드 파일이 있을 때만 동작 (loader.js withPixelTap·loadPixelHead)
   $("advPixelHead").checked = settings.pixelHead;
   if (settings.pixelHead && dit && dit.requestedPixel) {
@@ -73,7 +69,6 @@ function initAdvanced() {
   dlg.addEventListener("change", (e) => {
     if (e.target.name === "precision") settings.precision = e.target.value;
     else if (e.target.name === "webnnWeights") settings.webnnWeights = e.target.value;
-    else if (e.target.id === "advXattn") settings.xattnCompact = e.target.checked;
     else if (e.target.id === "advEasyCache") settings.easyCache = e.target.checked;
     else if (e.target.id === "advSpectrum") settings.spectrum = e.target.checked;
     else if (e.target.id === "advLowVram") settings.lowVram = e.target.checked;

@@ -1,10 +1,12 @@
 // 체크포인트 변환 Worker: safetensors → 지정한 폴더(FileSystemDirectoryHandle)에 변형별 하위 폴더로 페이지용 DiT 그래프·샤드·manifest.
 // 폴더는 사용자가 고른 실제 폴더(showDirectoryPicker) 또는 OPFS(다운로드용 임시) — 둘 다 createWritable로 같은 경로를 탄다.
-// 계산은 convert-compute.js 풀에 텐서 단위로 나누고, 이 Worker는 파일 쓰기와 템플릿 패치를 맡는다.
-// 메시지: {type:"start", dir, folder, ckpt, lora, strength, variants, mapUrl, webnnMapUrls(선택 — WebNN용 파일도 만든다: fp16·int8 ConvRot 매핑표), templateDir}
+// 계산은 convert-compute.js 풀에 텐서 단위로 나누고, 이 Worker는 파일을 다루는 쪽(io)만 맡는다 — 무엇을 어떤 순서로 쓰는지는
+// convert-core.js convertMap이 정한다(Node 도구 tools/convert-folder.mjs와 같은 함수).
+// 메시지: {type:"start", dir, folder, ckpt, lora, strength, variants, mapUrl, webnnMapUrls(선택 — WebNN용 파일도 만든다: fp16·int8 ConvRot 매핑표),
+//         snapref(선택 — 참조 이미지용 그래프도 만든다), templateDir}
 //   ckpt/lora: File 또는 {url, size, name} (convert-core sourceReader), folder: 하위 폴더 이름 앞부분
-//   → {type:"progress", frac, stage} … {type:"done", meta, folders} | {type:"error", message}
-import { convertDit, patchGraph, shardManifest, sourceReader } from "../js/convert-core.js";
+//   → {type:"progress", frac, stage} … {type:"done", meta, folders, skipped} | {type:"error", message}
+import { convertMap, missingTemplates, sourceReader } from "../js/convert-core.js";
 
 const post = (m) => self.postMessage(m);
 
@@ -13,8 +15,10 @@ async function sha1Hex(bytes) {
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function fetchBytes(url) {
+// 템플릿 폴더의 파일. 없으면(404) null — 없어도 되는 파일인지는 convertMap이 가린다
+async function fetchTemplate(url) {
   const r = await fetch(url);
+  if (r.status === 404 || r.status === 410) return null;
   if (!r.ok) throw new Error(`${url} → HTTP ${r.status}`);
   return new Uint8Array(await r.arrayBuffer());
 }
@@ -70,79 +74,53 @@ async function writeFile(dir, name, bytes) {
   await w.close();
 }
 
-// 매핑표 하나만큼 변환한다: 템플릿 확인 → 샤드 쓰기 → 그래프 패치 → 샤드 목록·슬롯 목록.
-//   운영(WebGPU) 그래프용 매핑표와 WebNN 그래프용 매핑표(anima2b.wnn.map.json)가 같은 절차를 탄다.
-//   매핑표에 manifests·copies가 있으면(WebNN) 그것을 쓰고, 없으면 운영 그래프의 규칙(두 슬롯의 manifest + lora_manifest).
-async function runMap(map, { subs, ckpt, lora, strength, variants, templateDir, files, progress }) {
-  const templates = {},
-    copies = {};
-  for (const [gk, g] of Object.entries(map.graphs)) {
-    if (!variants.includes(gk.startsWith("turbo") ? "turbo" : "base")) continue;
-    const b = await fetchBytes(templateDir + g.file);
-    if ((await sha1Hex(b)) !== g.sha1) throw new Error(`템플릿 그래프가 매핑표와 다름: ${g.file}`);
-    templates[gk] = b;
-  }
-  const copyNames = map.copies ?? ["{stem}_q8a4fnLs.onnx.lora_manifest.json"];
-  for (const v of variants)
-    copies[v] = await Promise.all(copyNames.map(async (c) => [c.replace("{stem}", map.stems[v]), await fetchBytes(templateDir + c.replace("{stem}", map.stems[v]))]));
-
-  const outs = {};
-  let pool = null;
+// 매핑표 하나만큼 변환한다 (절차는 convert-core.js convertMap — 여기서는 Worker 풀과 폴더 쓰기를 붙인다).
+async function runMap(map, { subs, ckpt, lora, strength, variants, templateDir, snapref, progress }) {
+  const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  const pool = makePool(n, { ckpt, lora, variants, strength, block: map.block });
+  progress(0, "템플릿 그래프 받는 중");
+  let last = 0;
   try {
-    for (const v of variants) {
-      files[v] = [];
-      for (const s of map.shards) files[v].push(await openOut(subs[v], s.name.replace("{stem}", map.stems[v]), s.size));
-      const fv = files[v];
-      outs[v] = { write: (i, off, bytes) => fv[i].write(off, bytes) };
-    }
-    const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
-    pool = makePool(n, { ckpt, lora, variants, strength, block: map.block });
-    progress(0, `변환 중 (Worker ${n}개)`);
-    let last = 0;
-    const res = await convertDit({
+    return await convertMap({
       map,
+      variants,
       read: sourceReader(ckpt),
       lora: lora ? { read: sourceReader(lora), strength } : null,
-      outs,
+      snapref,
+      io: {
+        template: (name) => fetchTemplate(templateDir + name),
+        sha1: sha1Hex,
+        open: (v, name, size) => openOut(subs[v], name, size),
+        writeFile: (v, name, bytes) => writeFile(subs[v], name, bytes),
+      },
       compute: (job) => pool.run(job),
       concurrency: n,
       onProgress: (f) => {
         const now = performance.now();
         if (now - last > 250 || f === 1) {
           last = now;
-          progress(f, "변환 중");
+          progress(f, f === 1 ? "파일 마무리 중" : `변환 중 (Worker ${n}개)`);
         }
       },
     });
-    progress(1, "파일 마무리 중");
-    for (const fs of Object.values(files)) for (const f of fs) await f.close();
-    for (const k of Object.keys(files)) delete files[k];
-
-    for (const [gk, tpl] of Object.entries(templates)) {
-      const v = gk.startsWith("turbo") ? "turbo" : "base";
-      await writeFile(subs[v], map.graphs[gk].file, patchGraph(tpl, res.patches[gk]));
-    }
-    const enc = new TextEncoder();
-    const manis = map.manifests ?? ["_q8a4fns", "_q8a4fnLs"].map((slot) => ({ file: `{stem}${slot}.onnx.manifest.json`, shards: map.shards.map((_, i) => i) }));
-    for (const v of variants) {
-      const stem = map.stems[v];
-      for (const m of manis)
-        await writeFile(subs[v], m.file.replace("{stem}", stem), enc.encode(shardManifest(m.shards.map((i) => map.shards[i].name.replace("{stem}", stem)))));
-      for (const [name, bytes] of copies[v]) await writeFile(subs[v], name, bytes);
-    }
-    return res;
   } finally {
-    pool?.close();
+    pool.close();
   }
 }
 
 async function start(msg) {
   const t0 = performance.now();
-  const { dir, folder, ckpt, lora, strength, variants, mapUrl, webnnMapUrls = [], templateDir } = msg;
+  const { dir, folder, ckpt, lora, strength, variants, mapUrl, webnnMapUrls = [], snapref = false, templateDir } = msg;
   post({ type: "progress", frac: 0, stage: "매핑표·템플릿 그래프 받는 중" });
   // 매핑표: 운영(WebGPU) 그래프용은 항상, WebNN 그래프용(fp16·int8 ConvRot)은 요청한 것만 (같은 폴더에 파일이 더해진다)
   const maps = [await (await fetch(mapUrl)).json()];
   for (const u of webnnMapUrls) maps.push(await (await fetch(u)).json());
+  // 꼭 있어야 하는 템플릿이 서버에 다 있는지 먼저 본다(폴더를 만들기 전에 — 뒤쪽 매핑표에서 멈추면 앞쪽 변환이 버려진다)
+  const exists = async (name) => (await fetch(templateDir + name, { method: "HEAD" })).ok;
+  for (const map of maps) {
+    const miss = await missingTemplates({ map, variants, io: { exists }, snapref });
+    if (miss.length) throw new Error(`서버에 템플릿이 없음: ${miss.slice(0, 3).join(", ")}${miss.length > 3 ? ` 외 ${miss.length - 3}개` : ""}`);
+  }
 
   // 변형마다 하위 폴더 하나 = 생성 페이지 '사용자 설정'에서 한 번에 고를 파일 묶음. 이미 있으면 덮어쓰지 않는다.
   const folders = Object.fromEntries(variants.map((v) => [v, `${folder}_${v}`]));
@@ -158,32 +136,33 @@ async function start(msg) {
   const subs = {};
   for (const v of variants) subs[v] = await dir.getDirectoryHandle(folders[v], { create: true });
 
-  const files = {}; // 열려 있는 출력 파일 (실패 시 abort)
   try {
     let res = null;
+    const skipped = [];
     for (let k = 0; k < maps.length; k++) {
       const kind = k === 0 ? "기본" : maps[k].format.endsWith("-int8") ? "WebNN int8" : "WebNN fp16";
       const label = maps.length > 1 ? `[${k + 1}/${maps.length} ${kind}] ` : "";
       const r = await runMap(maps[k], {
-        subs, ckpt, lora, strength, variants, templateDir, files,
+        subs, ckpt, lora, strength, variants, templateDir, snapref,
         progress: (f, stage) => post({ type: "progress", frac: (k + f) / maps.length, stage: label + stage }),
       });
       res ??= r;
+      skipped.push(...r.skipped);
     }
     const enc = new TextEncoder();
     const meta = {
       format: maps[0].format,
       mapVersion: maps[0].version,
       webnn: maps.length > 1 ? maps.slice(1).map((m) => ({ format: m.format, mapVersion: m.version })) : null,
+      snapref: snapref ? { skipped } : null, // 참조 이미지용 그래프를 만들었는가 (skipped = 템플릿이 없어 빠진 파일)
       source: { name: ckpt.name, size: ckpt.size, lastModified: ckpt.lastModified ?? null, url: ckpt.url ?? null },
       lora: lora ? { name: lora.name, size: lora.size, strength, modules: res.loraModules } : null,
       created: new Date().toISOString(),
       seconds: +((performance.now() - t0) / 1000).toFixed(1),
     };
     for (const v of variants) await writeFile(subs[v], "convert-meta.json", enc.encode(JSON.stringify({ ...meta, variant: v }, null, 1)));
-    post({ type: "done", meta, folders });
+    post({ type: "done", meta, folders, skipped });
   } catch (e) {
-    for (const fs of Object.values(files)) for (const f of fs) await f.abort();
     for (const name of Object.values(folders))
       await dir.removeEntry(name, { recursive: true }).catch(() => {}); // 이 변환이 만든 폴더만 — 반쯤 쓴 결과는 남기지 않는다
     throw e;

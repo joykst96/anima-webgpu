@@ -65,6 +65,12 @@
           fp16과 int8은 같은 옵션 안의 'fp16 가중치'·'int8 가중치 (ConvRot)'에 대응하며, 둘 중 하나만 만들어도 됩니다.
           int8은 가중치를 회전한 뒤 양자화하는 계산이 더해져 변환이 더 걸립니다.
         </div>
+        <label class="row-chk"><input id="convSnapref" type="checkbox" checked />참조 이미지(SnapRef)용 그래프도 만들기 (변형당 약 50MB 추가, WebNN용 파일을 만들면 종류마다 약 270MB 더)</label>
+        <div class="note" id="convSnaprefNote">
+          생성 페이지의 '참조 이미지'(올린 그림의 캐릭터·그림체를 따라 그리기)를 이 모델에서도 쓸 수 있게 합니다.
+          가중치는 더 만들지 않고 같은 가중치를 쓰는 그래프만 더하므로 변환 시간은 거의 늘지 않습니다.
+          WebNN용 파일을 함께 만들면 WebNN에서 참조 이미지를 쓰는 그래프도 같이 만듭니다.
+        </div>
         <label for="convName">결과 폴더 이름</label>
         <input id="convName" type="text" placeholder="비우면 체크포인트 파일 이름" />
         <button id="btnConvert" disabled>변환</button>
@@ -80,6 +86,7 @@
           <code>…_turbo</code>) 안의 파일을 <b>전부</b> 선택한 뒤 모델 로드. LoRA·'빠르게' 모드도 서버 모델과 똑같이 동작합니다.
           크기는 변형당 2.3GB(Turbo 포함 4.6GB). WebNN용 파일을 함께 만들었으면 fp16은 3.7GB, int8은 2.1GB가 더해지고,
           고급 옵션에서 'WebNN (실험)'을 고르면 그 파일로 로드합니다(해상도 자유, LoRA·NegPip·Spectrum 포함).
+          참조 이미지용 그래프를 함께 만들었으면 '참조 이미지'도 서버 모델과 똑같이 씁니다(그림 두 장까지, 장마다 캐릭터·그림체 선택).
         </div>
       </div>
     </div>

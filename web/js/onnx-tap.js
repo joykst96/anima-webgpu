@@ -17,7 +17,12 @@
 // protobuf는 필요한 필드만 읽는다 — ModelProto.graph(7), GraphProto.node(1)/output(12), NodeProto.input(1)/output(2)/op_type(4), ValueInfoProto.name(1).
 // 쓰는 것은 NodeProto, ValueInfoProto, (WebNN) GraphProto.initializer(5)의 TensorProto { dims(1), data_type(2), int64_data(7), name(8) }.
 
+// Spectrum(spectrum.js)용 특징 출력 `spectrum_feat`도 같은 방식으로 붙인다(addSpectrumTap — 표준 커널 그래프만. WebNN은 서버의 <그래프>_sp.onnx를 쓴다).
+// 이쪽은 final_layer의 **LayerNorm 입력**(마지막 블록 출력, σ 변조 전)이다 — 머리(final_layer)를 그 스텝의 σ로 다시 돌려야 하므로
+// σ 변조를 거친 pixel_feat는 쓸 수 없다. 선형층의 입력 X = Add(Mul(LayerNorm(특징), 1 + scale), shift)에서 거슬러 올라가 찾는다.
+
 const PIXEL_FEAT = "pixel_feat";
+const SPECTRUM_FEAT = "spectrum_feat";
 const LINEAR_OPS = new Set(["MatMul", "MatMulNBits", "Gemm", "MatMulInteger"]);
 const FEAT_DIM = 2048;
 const dec = new TextDecoder(),
@@ -84,42 +89,77 @@ const intField = (field, v) => Uint8Array.from([...varint(field * 8), ...varint(
 
 // 그래프 바이트 → pixel_feat 출력을 붙인 새 바이트. 이미 있으면 그대로, 구조를 못 찾으면 null.
 // featHW: WebNN 그래프일 때 [feat_h, feat_w] (위 설명). 없으면 표준 그래프로 보고 X를 그대로 낸다.
-function addPixelTap(bytes, { featHW = null } = {}) {
+// 그래프 바이트 → { b, graph(GraphProto 필드), producer(출력 이름 → { op, in0, ins }), outputs(그래프 출력 이름들),
+//                 linearIn(첫 출력에서 입력 0번을 따라 거슬러 올라가 처음 만나는 선형층의 입력 = final_layer.linear의 입력) }. 구조를 못 읽으면 null.
+function readGraph(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let graph = null;
   for (const f of fields(b, 0, b.length)) if (f.field === 7 && f.wire === 2) graph = f;
   if (!graph) return null;
 
-  const producer = new Map(); // 출력 이름 → { op, in0 }
+  const producer = new Map();
   const outputs = [];
   for (const f of fields(b, graph.p0, graph.p1)) {
     if (f.wire !== 2) continue;
     if (f.field === 1) {
-      let in0 = null,
-        op = "";
-      const outs = [];
+      let op = "";
+      const ins = [],
+        outs = [];
       for (const g of fields(b, f.p0, f.p1)) {
         if (g.wire !== 2) continue;
-        if (g.field === 1 && in0 === null) in0 = str(b, g);
+        if (g.field === 1) ins.push(str(b, g));
         else if (g.field === 2) outs.push(str(b, g));
         else if (g.field === 4) op = str(b, g);
       }
-      for (const o of outs) producer.set(o, { op, in0 });
+      for (const o of outs) producer.set(o, { op, in0: ins[0] ?? null, ins });
     } else if (f.field === 12) {
       for (const g of fields(b, f.p0, f.p1)) if (g.field === 1 && g.wire === 2) outputs.push(str(b, g));
     }
   }
-  if (outputs.includes(PIXEL_FEAT)) return b;
   let cur = outputs[0],
-    feat = null;
+    linearIn = null;
   for (let hop = 0; hop < 64 && producer.has(cur); hop++) {
     const n = producer.get(cur);
     if (LINEAR_OPS.has(n.op)) {
-      feat = n.in0;
+      linearIn = n.in0;
       break;
     }
     cur = n.in0;
   }
+  return { b, graph, producer, outputs, linearIn };
+}
+// NodeProto: Cast(src → FLOAT) → out
+const castNode = (src, out, name) =>
+  concat([lenField(1, src), lenField(2, out), lenField(3, name), lenField(4, "Cast"), lenField(5, concat([lenField(1, "to"), intField(3, 1), intField(20, 2)]))]);
+// ValueInfoProto { name, type: TypeProto { tensor_type { elem_type: FLOAT, shape: dims } } } — dims의 문자열은 이름 있는 차원
+const floatInfo = (name, dims) => {
+  const dim = (d) => lenField(1, typeof d === "number" ? intField(1, d) : lenField(2, d));
+  return concat([lenField(1, name), lenField(2, lenField(1, concat([intField(1, 1), lenField(2, concat(dims.map(dim)))])))]);
+};
+// GraphProto 끝에 필드들을 덧붙인 새 모델 바이트
+const appendToGraph = ({ b, graph }, added) => concat([b.subarray(0, graph.start), lenField(7, concat([b.subarray(graph.p0, graph.p1), ...added])), b.subarray(graph.p1)]);
+
+// 그래프 바이트 → spectrum_feat 출력을 붙인 새 바이트(표준 커널 그래프). 이미 있으면 그대로, 구조를 못 찾으면 null(그 모델은 Spectrum을 못 쓴다).
+//   node   Cast(final_layer의 LayerNorm 입력, to=FLOAT) → spectrum_feat      output spectrum_feat: float32 [1, 1, feat_h, feat_w, 2048]
+// 다른 출력의 값은 바뀌지 않는다(2026-12-01 실측: 붙여도 Spectrum을 끈 생성의 해시가 같다). 읽어 오지 않으면 비용도 없다(큐가 v_pred만 받는다).
+function addSpectrumTap(bytes) {
+  const g = readGraph(bytes);
+  if (!g || !g.linearIn) return null;
+  if (g.outputs.includes(SPECTRUM_FEAT)) return g.b;
+  const via = (name, op) => (g.producer.get(name)?.ins ?? []).find((i) => g.producer.get(i)?.op === op); // name을 만든 노드의 입력 가운데 op가 만든 것
+  const add = g.producer.get(g.linearIn);
+  if (!add || add.op !== "Add") return null;
+  const ln = g.producer.get(via(via(g.linearIn, "Mul"), "LayerNormalization"));
+  if (!ln || !ln.in0) return null;
+  return appendToGraph(g, [lenField(1, castNode(ln.in0, SPECTRUM_FEAT, "spectrum_feat_out")), lenField(12, floatInfo(SPECTRUM_FEAT, [1, 1, "feat_h", "feat_w", FEAT_DIM]))]);
+}
+
+function addPixelTap(bytes, { featHW = null } = {}) {
+  const g = readGraph(bytes);
+  if (!g) return null;
+  const { b, producer, outputs } = g;
+  if (outputs.includes(PIXEL_FEAT)) return b;
+  let feat = g.linearIn;
   if (!feat) return null;
   if (featHW) {
     // 회전(ConvRot): feat ← Reshape ← MatMul ← Reshape ← X 이면 X로 (선형층 바로 앞에 다른 MatMul이 올 일은 없다 — 그 앞은 adaLN의 Add)
@@ -130,11 +170,9 @@ function addPixelTap(bytes, { featHW = null } = {}) {
   }
 
   // NodeProto { input: [feat], output: [out], name, op_type: "Cast", attribute: [{ name: "to", i: 1(FLOAT), type: INT(2) }] }
-  const attr = concat([lenField(1, "to"), intField(3, 1), intField(20, 2)]);
-  const cast = (out) => concat([lenField(1, feat), lenField(2, out), lenField(3, "pixel_feat_out"), lenField(4, "Cast"), lenField(5, attr)]);
+  const cast = (out) => castNode(feat, out, "pixel_feat_out");
   // ValueInfoProto { name, type: TypeProto { tensor_type { elem_type: FLOAT, shape: [1, 1, feat_h, feat_w, 2048] } } }
-  const dim = (d) => lenField(1, typeof d === "number" ? intField(1, d) : lenField(2, d));
-  const vinfo = (dims) => concat([lenField(1, PIXEL_FEAT), lenField(2, lenField(1, concat([intField(1, 1), lenField(2, concat(dims.map(dim)))])))]);
+  const vinfo = (dims) => floatInfo(PIXEL_FEAT, dims);
 
   let added;
   if (!featHW) added = [lenField(1, cast(PIXEL_FEAT)), lenField(12, vinfo([1, 1, "feat_h", "feat_w", FEAT_DIM]))];
@@ -147,8 +185,7 @@ function addPixelTap(bytes, { featHW = null } = {}) {
     const reshape = concat([lenField(1, flat), lenField(1, shapeName), lenField(2, PIXEL_FEAT), lenField(3, "pixel_feat_reshape"), lenField(4, "Reshape")]);
     added = [lenField(1, cast(flat)), lenField(1, reshape), lenField(5, init), lenField(12, vinfo(dims))];
   }
-  const newGraph = concat([b.subarray(graph.p0, graph.p1), ...added]);
-  return concat([b.subarray(0, graph.start), lenField(7, newGraph), b.subarray(graph.p1)]);
+  return appendToGraph(g, added);
 }
 
-export { PIXEL_FEAT, addPixelTap };
+export { PIXEL_FEAT, SPECTRUM_FEAT, addPixelTap, addSpectrumTap };

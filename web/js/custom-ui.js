@@ -62,7 +62,7 @@ function findModels(entries, rootName) {
   }
   const found = [];
   for (const [dir, list] of byDir) {
-    const stems = list.map((e) => /^(.*)_q8a4fns\.onnx$/.exec(e.name)?.[1]).filter(Boolean);
+    const stems = [...new Set(list.map((e) => /^(.*)_q8a4fns(?:_k)?\.onnx$/.exec(e.name)?.[1]).filter(Boolean))]; // _k = 새 형태 그래프의 별칭(loader.js ditGraphNames)
     const taken = new Set();
     for (const stem of stems) {
       const files = list.filter((e) => e.name.startsWith(stem + "_"));

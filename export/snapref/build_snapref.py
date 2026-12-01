@@ -13,10 +13,11 @@ ComfyUI portable(내보내기 환경) 루트에서, 운영 빌드(build_dit.bat 
 --name은 운영 그래프와 같은 접두(<key>_dit_dyn32 / <key>_dit_turbo32)여야 한다 — 가중치 샤드를 운영 것과 같은 이름으로 참조한다.
 
 만드는 것 (<out> 아래, 전부 그래프와 작은 곁파일 — **가중치 샤드는 만들지 않고 이미 배포한 것을 쓴다**):
-  dit/<name>_q8a4f{ns,nLs}_srT.onnx · _srT_x.onnx · _srT_f16.onnx    표준 커널 타깃용(전용 LoRA 가지 + 참조 K/V 입력). _x = 패딩 압축, _f16 = '빠르게'
+  dit/<name>_q8a4f{ns,nLs}_srT.onnx · _srT_f16.onnx                  표준 커널 타깃용(전용 LoRA 가지 + 참조 K/V 입력). _f16 = '빠르게'
   dit/<name>_q8a4f{ns,nLs}_srR.onnx                                  표준 커널 레퍼런스 패스용(ref 가지 + K/V 출력)
   dit/<name>_q8a4f{ns,nLs}_wnnd{,r}{,n}_srT.onnx · _srTb.onnx · _srR.onnx · _srT_sp.onnx · _srTb_sp.onnx
                                                                     WebNN용(fp16 · int8 ConvRot × NegPip 유무). _srTb = 참조 가림(CFG > 1), _sp = Spectrum 특징 출력
+  dit/…_wnnd{,r}{,n}_srT_b14-20.onnx · _srTb_b14-20.onnx · 그 _sp       WebNN 타깃용 가운데 블록 14~20만 참조를 읽는 변형('캐릭터' 모드, subset_ref_blocks.py — 그래프만, 곁파일 없음)
   그래프마다 .manifest.json(샤드 목록) · .lora_manifest.json(슬롯 그래프) · .snapref_manifest.json(전용 LoRA 가중치 파일 이름)
   snapref-assets/<adapter-name>.tgt.bin · .ref.bin · .json           전용 LoRA 가중치(fp16)와 어댑터 정보(모드 · ref_t · mode_embed) — 모델과 무관, 한 번만 올리면 된다
   (--style-adapter를 줬을 때) dit/…_srRs.onnx                         레퍼런스 패스용 + style 가지(표준 · WebNN 전부, add_style_branch.py)
@@ -33,6 +34,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,6 +65,19 @@ WORK = os.path.abspath(a.work or os.path.join(OUT, "snapref-work", a.name))
 os.makedirs(WORK, exist_ok=True)
 AD, ADN = a.adapter, a.adapter_name
 T0 = time.time()
+
+
+def char_blocks():
+    """'캐릭터' 모드가 참조를 읽는 블록 범위("14-20"). 페이지가 파일 이름의 범위로 변형 그래프를 찾으므로 값을 여기 따로 적지 않고
+    페이지의 상수(web/js/snapref-state.js READ_BLOCKS) 한 곳에서 읽는다."""
+    src = open(os.path.join(HERE, "..", "..", "web", "js", "snapref-state.js"), encoding="utf-8").read()
+    m = re.search(r"READ_BLOCKS\s*=\s*\{\s*char:\s*\[\s*(\d+)\s*,\s*(\d+)\s*\]", src)
+    if not m:
+        sys.exit("web/js/snapref-state.js에서 READ_BLOCKS(char 범위)를 찾지 못함")
+    return f"{m.group(1)}-{m.group(2)}"
+
+
+CHAR_BLOCKS = char_blocks()
 
 
 def step(title):
@@ -117,17 +132,15 @@ if a.only != "webnn":
         run(os.path.join(EX, "add_negpip.py"), "--src", B + "_q8a4f.onnx", "--out", B + "_q8a4fn.onnx")
         run(os.path.join(EX, "shard_onnx_data.py"), "--src", B + "_q8a4fn.onnx", "--out", fns, "--shard-mb", 400)
         run(os.path.join(EX, "add_lora_slots.py"), "--src", fns, "--out", fnLs, "--rank", 48, "--fuse-meta", meta)
-    step("표준: SnapRef 그래프 (타깃용 · 레퍼런스 패스용 · 패딩 압축 · 빠르게)")
+    step("표준: SnapRef 그래프 (타깃용 · 레퍼런스 패스용 · 빠르게)")
     M = ["--fuse-meta", meta, "--kv-f16"]
     for g, extra in ((fns, []), (fnLs, ["--map-src", fns])):
         stem = g[:-len(".onnx")]
         run(ADD, "--src", g, "--out", stem + "_srT.onnx", *SR_T, *M, *extra)
         run(ADD, "--src", g, "--out", stem + "_srR.onnx", *SR_R, *M, *extra)
-        run(os.path.join(EX, "xattn_compact.py"), stem + "_srT.onnx", stem + "_srT_x.onnx", isolated=True)
-        run(os.path.join(EX, "fp16_zones.py"), stem + "_srT_x.onnx", stem + "_srT_f16.onnx", "--fast", isolated=True)
-        for v in ("_x", "_f16"):
-            side_files(stem + "_srT.onnx", stem + f"_srT{v}.onnx")
-        for k in ("_srT", "_srT_x", "_srT_f16", "_srR"):
+        run(os.path.join(EX, "fp16_zones.py"), stem + "_srT.onnx", stem + "_srT_f16.onnx", "--fast", isolated=True)
+        side_files(stem + "_srT.onnx", stem + "_srT_f16.onnx")
+        for k in ("_srT", "_srT_f16", "_srR"):
             deliver_graph(stem + k + ".onnx")
 
 # ───────────────────────── WebNN ─────────────────────────
@@ -172,6 +185,11 @@ if a.only != "standard":
                     if k != "srR":      # Spectrum 특징 출력을 붙인 변형 — 머리는 운영 것을 그대로 쓴다
                         run(os.path.join(WN, "spectrum_split.py"), gg, isolated=True)
                         deliver.append(gg[:-len(".onnx")] + "_sp.onnx")
+    # WebNN은 참조 토큰 수가 모든 블록 공용이라 블록별로 길이 0을 줄 수 없다 → 일부 블록만 읽는 변형을 따로 둔다(표준 커널은 페이지가 길이 0을 준다)
+    step(f"WebNN: 블록 {CHAR_BLOCKS}만 참조를 읽는 타깃용 변형 (subset_ref_blocks.py)")
+    tgt = [f for f in deliver if re.search(r"_srTb?(_sp)?\.onnx$", f) and "_wnnd" in os.path.basename(f)]
+    run(os.path.join(HERE, "subset_ref_blocks.py"), "--blocks", CHAR_BLOCKS, *tgt)
+    deliver += [re.sub(r"(_srTb?)((?:_sp)?\.onnx)$", rf"\1_b{CHAR_BLOCKS}\2", f) for f in tgt]
 
 # ───────────────────────── style 가지 (선택) ─────────────────────────
 # v2s 어댑터는 v2a에 레퍼런스 쪽 style 가지만 더한 것이다 → 타깃용 그래프와 .tgt.bin · .ref.bin은 그대로 두고, 레퍼런스 패스용 그래프마다 가지를 붙인 변형(_srRs)만 더 만든다.

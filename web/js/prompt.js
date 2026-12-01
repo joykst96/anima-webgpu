@@ -1,7 +1,7 @@
 // 프롬프트 가중치 파싱 + 텍스트 인코딩(TE → 어댑터)
 import { log } from "./dom.js";
 import { CTX_DIM, CTX_LEN } from "./constants.js";
-import { HAS_F16, disposeRun, disposeTensor, f16ToF32, f32ToF16, makeF16Tensor, ort } from "./ort.js";
+import { HAS_F16, disposeRun, disposeTensor, f16ToF32, f32ToF16, ort } from "./ort.js";
 import { sess, tok } from "./loader.js";
 
 const QWEN_PAD_ID = 151643n; // Qwen3 패딩 토큰 (ComfyUI text_encoders/anima.py Qwen3Tokenizer의 pad_token)
@@ -61,33 +61,67 @@ function parsePromptWeights(text) {
   return tokenWeights(escapeImportant(text), 1.0).map(([t, w]) => ({ text: unescapeImportant(t), weight: w }));
 }
 
-// NegPip 자동 병합: 긍정 + 부정 프롬프트를 음수 가중치로. 부정 프롬프트의 구간마다 가중치에 w(<0)를 곱해 명시한다
-// — ComfyUI 규칙에선 "(부정:w)"로 감싸면 안쪽 (tag:1.2)가 +1.2로 덮어써지므로 구간별로 풀어 쓴다.
-// 구간 분할은 "(부정:w)"로 감쌌을 때와 같아 토큰화도 같다.
-const escapeParens = (t) => t.replaceAll("(", "\\(").replaceAll(")", "\\)");
-function mergeNegPip(pos, neg, w) {
-  const groups = parsePromptWeights(neg)
-    .filter((s) => s.text)
-    .map((s) => `(${escapeParens(s.text)}:${s.weight * w})`);
-  return pos + ", " + groups.join("");
+// 프롬프트 하나의 토큰 — ComfyUI의 Anima 토크나이저(text_encoders/anima.py)가 조건에 싣는 것과 같은 값.
+//   q: Qwen id(BigInt). 구간마다 따로 토큰화해 이어 붙인다(가중치는 Qwen엔 쓰지 않는다).
+//      문법을 지운 전체 문자열을 한 번에 토큰화하면 구간 경계의 BPE가 달라져 context가 5~12% 달라진다.
+//      빈 프롬프트면 길이 0(ComfyUI는 패딩 토큰 하나로 채운다 — qwenStates가 처리).
+//   t5 · tw: T5 id(BigInt)와 토큰별 가중치. 구간마다 따로 토큰화하고 EOS(</s>, 가중치 1)는 맨 끝에 한 번.
+function tokenizePrompt(text) {
+  const segs = parsePromptWeights(text).filter((s) => s.text);
+  const q = segs.flatMap((s) => Array.from(tok.qwen(s.text).input_ids.data));
+  const eosIds = Array.from(tok.t5("").input_ids.data);
+  const EOS_ID = eosIds.length ? eosIds[eosIds.length - 1] : null;
+  const t5 = [],
+    tw = [];
+  for (const sgm of segs) {
+    const enc = Array.from(tok.t5(sgm.text).input_ids.data);
+    if (EOS_ID !== null && enc.length && enc[enc.length - 1] === EOS_ID) enc.pop();
+    for (const id of enc) {
+      t5.push(id);
+      tw.push(sgm.weight);
+    }
+  }
+  for (const id of eosIds) {
+    t5.push(id);
+    tw.push(1);
+  }
+  return { q, t5, tw };
 }
 
-async function encodePrompt(text, negpipOK) {
-  const segs = parsePromptWeights(text);
+// ───────── NegPip ─────────
+// CFG 1(Turbo)에서도 듣는 부정 프롬프트, 그리고 (tag:-1) 같은 음수 가중치. 아이디어는 hako-mikan의 NegPiP이고,
+// 구현은 comfyui-kludge의 Anima NegPip(negpip.py, MIT — https://github.com/joykst96/comfyui-kludge)을 따른다. 두 부분이다:
+//   조건 쪽 (여기 negpipTokens — kludge의 _join과 같은 규칙):
+//     부정 프롬프트를 **따로** 토큰화 · 인코딩해 긍정 뒤에 잇는다. Qwen의 hidden state는 긍정 것 뒤에 부정 것을 그대로 이어 붙이고,
+//     T5 토큰은 긍정 것(끝의 </s> 포함) 뒤에 부정 것을 붙이되 가중치에 −strength를 곱한다. 어댑터는 이은 것 전체로 한 번 돈다.
+//     부정의 </s>(id 1)와 패딩(id 0)은 뺀다 — 부호가 뒤집힌 </s>는 그림 전체를 뿌옇게 만든다.
+//     부정에 진짜 토큰이 없으면(빈 칸) 아무것도 붙이지 않는다 — 긍정만 쓴 것과 같은 값.
+//   모델 쪽 (encodePrompt의 가중치 적용 + 그래프 export/add_negpip.py):
+//     cross-attention의 key는 그 태그를 평소대로 보고(가중치 |w|), value만 반대로 민다(가중치 w).
+//     kludge는 두 context [adapter·|w|, adapter·w]를 한 텐서에 쌓아 key · value에 나눠 준다. 그래프는 그 둘을 입력 둘로 받는다:
+//     context = adapter·|w| (k_proj가 읽는다) · context_v = adapter·w (v_proj가 읽는다). 음수 가중치가 없으면 둘은 같은 텐서다.
+// 반환 { pos, neg(붙였을 때만), t5, tw, joined } — pos · neg는 tokenizePrompt의 결과, t5 · tw는 어댑터에 줄 것
+function negpipTokens(text, negative = null) {
+  const pos = tokenizePrompt(text);
+  if (!negative) return { pos, neg: null, t5: pos.t5, tw: pos.tw, joined: false };
+  const neg = tokenizePrompt(negative.text);
+  const keep = neg.t5.map((id) => id > 1n); // T5: 0 패딩, 1 </s>
+  if (!keep.some(Boolean)) return { pos, neg: null, t5: pos.t5, tw: pos.tw, joined: false };
+  return {
+    pos,
+    neg,
+    t5: [...pos.t5, ...neg.t5.filter((_, i) => keep[i])],
+    tw: [...pos.tw, ...neg.tw.filter((_, i) => keep[i]).map((w) => w * -negative.strength)],
+    joined: true,
+  };
+}
 
-  // Qwen: ComfyUI처럼 구간마다 따로 토큰화해 이어 붙인다(가중치는 Qwen엔 쓰지 않음 — text_encoders/anima.py).
-  // 문법을 지운 전체 문자열을 한 번에 토큰화하면 구간 경계의 BPE가 달라져 context가 5~12% 달라진다.
-  const parts = segs.filter((s) => s.text).map((s) => tok.qwen(s.text).input_ids.data);
-  const nIds = parts.reduce((n, p) => n + p.length, 0);
+// Qwen id → 텍스트 인코더의 hidden state (fp16, (1, S, 1024)). 반환 { data, len }
+async function qwenStates(q) {
   let ids, mask;
-  if (nIds) {
-    ids = new BigInt64Array(nIds);
-    let o = 0;
-    for (const p of parts) {
-      ids.set(p, o);
-      o += p.length;
-    }
-    mask = new BigInt64Array(nIds).fill(1n);
+  if (q.length) {
+    ids = BigInt64Array.from(q);
+    mask = new BigInt64Array(q.length).fill(1n);
   } else {
     // 빈 프롬프트: ComfyUI는 Qwen 토큰을 최소 1개로 채우고(min_length = 1, 패딩 토큰 151643), 맨 앞의 패딩 토큰은
     // 어텐션 마스크가 0이다(sd1_clip.process_tokens의 left_pad). 토크나이저가 주는 길이 0 입력은 텍스트 인코더가 받지 못한다(Reshape 오류).
@@ -101,29 +135,33 @@ async function encodePrompt(text, negpipOK) {
     attention_mask: teMaskT,
   });
   const hidden = teOut[Object.keys(teOut)[0]]; // fp16 (1,S,1024)
+  const data = hidden.data.slice(); // Float16Array 또는 Uint16Array(비트패턴) — 복사해 두고 세션 텐서는 놓는다
+  disposeTensor(teIdsT);
+  disposeTensor(teMaskT);
+  disposeRun(teOut);
+  return { data, len: ids.length };
+}
 
-  // T5: 세그먼트별 토크나이즈 → 토큰 단위 가중치 벡터 (EOS는 마지막에 1회)
-  const eosIds = Array.from(tok.t5("").input_ids.data);
-  const EOS_ID = eosIds.length ? eosIds[eosIds.length - 1] : null;
-  const t5arr = [],
-    tw = [];
-  for (const sgm of segs) {
-    if (!sgm.text) continue;
-    const enc = Array.from(tok.t5(sgm.text).input_ids.data);
-    if (EOS_ID !== null && enc.length && enc[enc.length - 1] === EOS_ID)
-      enc.pop();
-    for (const id of enc) {
-      t5arr.push(id);
-      tw.push(sgm.weight);
-    }
+// 프롬프트 → cross-attention context. negative = { text, strength } 를 주면 NegPip으로 긍정 뒤에 붙인다(위 "NegPip" 절).
+async function encodePrompt(text, negpipOK, negative = null) {
+  const tk = negpipTokens(text, negative);
+  let { t5: t5arr, tw } = tk;
+
+  // Qwen: 긍정과 부정을 따로 인코딩하고 hidden state를 순서대로 잇는다(부정을 붙이지 않으면 긍정 것만)
+  let { data: hdata, len: hlen } = await qwenStates(tk.pos.q);
+  if (tk.joined) {
+    const n = await qwenStates(tk.neg.q);
+    const joined = new hdata.constructor(hdata.length + n.data.length);
+    joined.set(hdata);
+    joined.set(n.data, hdata.length);
+    hdata = joined;
+    hlen += n.len;
   }
-  for (const id of eosIds) {
-    t5arr.push(id);
-    tw.push(1);
-  }
+  const hidden = new ort.Tensor("float16", hdata, [1, hlen, CTX_DIM]);
+
   if (t5arr.length > CTX_LEN) {
-    t5arr.length = CTX_LEN;
-    tw.length = CTX_LEN;
+    t5arr = t5arr.slice(0, CTX_LEN);
+    tw = tw.slice(0, CTX_LEN);
   }
   const t5ids = BigInt64Array.from(t5arr);
 
@@ -148,7 +186,7 @@ async function encodePrompt(text, negpipOK) {
     const S = Math.min(tw.length, (cdata.length / CTX_DIM) | 0);
     const f = HAS_F16 ? cdata : f16ToF32(cdata); // 사실 3: u16 비트패턴 분기
     for (let t = 0; t < S; t++) {
-      // NegPip: 크기 |w|는 context에, 부호는 negpip_mask로 분리 (참조 구현과 동일)
+      // NegPip: key가 보는 context에는 크기 |w|를 싣는다. value가 보는 것(adapter·w)은 아래에서 음수 토큰의 부호만 뒤집어 만든다(위 "NegPip" 절)
       let w = negpipOK ? Math.abs(tw[t]) : Math.max(0, tw[t]);
       if (w === 1) continue;
       const off = t * CTX_DIM;
@@ -162,27 +200,29 @@ async function encodePrompt(text, negpipOK) {
     : new Uint16Array(CTX_LEN * CTX_DIM); // zero-pad → 512
   padded.set(cdata.subarray(0, Math.min(cdata.length, padded.length)));
 
-  // cdata 복사 완료 → TE/adapter 중간 텐서(입력·출력) 전부 반환.
+  // cdata 복사 완료 → 어댑터의 입력·출력 텐서를 반환(텍스트 인코더 것은 qwenStates가 이미 놓았다).
   // 반환되는 ctx는 아래에서 padded로 새로 만드는 별개 텐서이므로 여기서 원본을 놓아도 안전.
-  disposeTensor(teIdsT);
-  disposeTensor(teMaskT);
+  disposeTensor(hidden);
   disposeTensor(adT5T);
-  disposeRun(teOut); // hidden 포함
   disposeRun(adOut); // 원본 ctx 포함
 
-  // negpip 마스크: 토큰별 부호(±1), 패딩 구간은 1
-  let npMask = null;
-  if (negpipOK) {
-    const mf = new Float32Array(CTX_LEN).fill(1);
-    for (let t = 0; t < Math.min(tw.length, CTX_LEN); t++)
-      if (tw[t] < 0) mf[t] = -1;
-    npMask = makeF16Tensor(mf, [1, CTX_LEN, 1]);
+  // value용 context = adapter·w: 음수 가중치 토큰의 행만 부호를 뒤집은 사본(|w|를 곱한 뒤의 부호 뒤집기라 adapter·w와 비트까지 같다).
+  // 음수 가중치가 없으면 만들지 않는다 — 호출한 쪽이 key용 context를 그대로 넣는다.
+  let paddedV = null;
+  if (negpipOK && hasNeg) {
+    paddedV = padded.slice();
+    for (let t = 0; t < Math.min(tw.length, CTX_LEN); t++) {
+      if (!(tw[t] < 0)) continue;
+      const off = t * CTX_DIM;
+      if (HAS_F16) for (let d = 0; d < CTX_DIM; d++) paddedV[off + d] = -paddedV[off + d];
+      else for (let d = 0; d < CTX_DIM; d++) paddedV[off + d] ^= 0x8000; // fp16 비트패턴의 부호 비트
+    }
   }
   return {
-    ctx: new ort.Tensor("float16", padded, [1, CTX_LEN, CTX_DIM]),
-    mask: npMask,
-    len: Math.min(tw.length, CTX_LEN), // 실제 토큰 수 (나머지는 0 패딩) — cross-attention 패딩 압축용
+    ctx: new ort.Tensor("float16", padded, [1, CTX_LEN, CTX_DIM]), // key용 (adapter·|w|)
+    ctxV: paddedV ? new ort.Tensor("float16", paddedV, [1, CTX_LEN, CTX_DIM]) : null, // value용 (adapter·w). null이면 ctx와 같다
+    len: Math.min(tw.length, CTX_LEN), // 실제 토큰 수 (나머지는 0 패딩)
   };
 }
 
-export { encodePrompt, mergeNegPip, parsePromptWeights };
+export { encodePrompt, negpipTokens, parsePromptWeights };
