@@ -40,6 +40,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 
 **프롬프트**
 - 가중치 문법은 ComfyUI 규칙 그대로: `(태그:1.2)`(숫자는 바깥 괄호 가중치를 덮어씀), `(태그)` = 바깥 ×1.1, `\(` `\)`는 리터럴 괄호. 토큰화도 ComfyUI처럼 가중치 구간마다 따로 합니다.
+- `Ctrl+↑` / `Ctrl+↓`로 커서가 놓인 태그의 가중치를 0.1씩 바꿉니다(−3~3, 1이 되면 괄호를 벗깁니다). 커서가 괄호 안이면 그 괄호의 가중치를 바꿉니다.
 - **NegPip**: CFG 1(Turbo)에서는 부정 프롬프트가 원래 무시됩니다. 체크하면 부정 프롬프트를 음수 가중치로 긍정 프롬프트 뒤에 붙여 그 개념을 빼냅니다(`blurry`는 `(blurry:-1)`, `(blurry:1.3)`은 −1.3에 강도를 곱한 값). 긍정 프롬프트에 직접 쓴 `(태그:-1)`도 같은 식으로 동작합니다. [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)의 Anima NegPip과 같은 방식입니다.
 - 태그 자동완성: Danbooru 태그 + 한글 별칭(약 15만 개, [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))을 브라우저 안에서 검색합니다(Web Worker, IndexedDB 캐시). 영어 접두어(`long_h`, `school u`)나 한글(`긴 머리`, `교복`)로 찾을 수 있습니다.
 - **와일드카드**: `{smile|grin}`, `{3*red|blue}`(3:1), [와카아카](https://github.com/joykst96/wakaaka)의 와일드카드 `${이름}`을 긍정·부정 프롬프트에 쓸 수 있습니다. 장마다 그 시드로 펼치므로 같은 시드면 같은 프롬프트이고, 텍스트·시드·와일드카드 버전이 같으면 ComfyUI 노드 [Wakaaka Text](https://github.com/joykst96/comfyui-wakaaka)와 글자까지 같습니다. `#`로 시작하는 줄은 주석이고, 글자로 쓰려면 `\{` `\}` `\$`로 적습니다. 펼친 프롬프트는 그림 아래에서 볼 수 있습니다. 펼치기는 브라우저 안에서 하고, 와카아카에는 유저 아이디와 와일드카드 ID만 보냅니다.

@@ -1,6 +1,7 @@
 // 태그 자동완성 (Danbooru + 한글 alias, 전부 로컬)
 import { $, log } from "./dom.js";
 import { LIST_MESSAGES, extractId, fetchMeta, getUser, searchList, userList } from "./wildcard.js";
+import { handleWeightKey } from "./prompt-weight.js";
 import { escapeText, isComment, openRefBefore, tokenize } from "./vendor/wakaaka-text.js";
 
 // ═════════ 태그 자동완성 (Danbooru + 한글 alias, 전부 로컬) ═════════
@@ -383,6 +384,12 @@ function makeAutocomplete(taId, popId) {
     debounce = setTimeout(update, 150); // 타이핑 멈춘 뒤 검색
   });
   ta.addEventListener("keydown", (e) => {
+    // Ctrl+↑/↓ = 가중치. 목록의 위아래보다 먼저 보고, 이 편집으로는 목록을 띄우지 않는다
+    if (handleWeightKey(ta, e)) {
+      clearTimeout(debounce);
+      close();
+      return;
+    }
     if (!items.length) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();

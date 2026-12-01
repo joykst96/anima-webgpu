@@ -3,6 +3,7 @@ import { log } from "./dom.js";
 import { CTX_DIM, CTX_LEN } from "./constants.js";
 import { HAS_F16, disposeRun, disposeTensor, f16ToF32, f32ToF16, ort } from "./ort.js";
 import { sess, tok } from "./loader.js";
+import { FLOAT_RE } from "./prompt-weight.js";
 
 const QWEN_PAD_ID = 151643n; // Qwen3 패딩 토큰 (ComfyUI text_encoders/anima.py Qwen3Tokenizer의 pad_token)
 
@@ -37,7 +38,6 @@ function parseParentheses(s) {
   return result;
 }
 
-const FLOAT_RE = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/;
 function tokenWeights(s, current) {
   const out = [];
   for (let x of parseParentheses(s)) {
