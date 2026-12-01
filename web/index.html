@@ -257,7 +257,7 @@
                   <li>글자 그대로 쓰려면 <code>\{</code> <code>\}</code> <code>\$</code>로 적습니다</li>
                 </ul>
                 <div id="wcPrivacy" class="text-xs text-muted" hidden>
-                  펼치기는 이 브라우저에서 합니다. 와카아카에는 유저 아이디와 와일드카드 ID만 보냅니다.
+                  펼치기는 이 브라우저에서 합니다. 프롬프트는 보내지 않고, 와일드카드 내용을 받아 오느라 와카아카에 유저 아이디와 와일드카드 ID만 보냅니다.
                 </div>
               </div>
             </details>
@@ -386,6 +386,7 @@
             <div id="nxGpuSlot"><div id="gpuInfo">WebGPU 확인 중...</div></div>
             <p class="nx-empty-note">
               모든 연산은 이 기기의 GPU에서 실행되고, 프롬프트와 생성 결과는 서버로 전송되지 않습니다.
+              <span class="wc-send-note" hidden>와카아카 와일드카드(<code>${이름}</code>)를 쓸 때만, 그 내용을 받아 오느라 유저 아이디와 와일드카드 ID가 와카아카로 나갑니다(펼치기는 이 브라우저에서 합니다).</span>
             </p>
           </div>
         </div>
@@ -461,6 +462,7 @@
       <div id="nxSysBody"></div>
       <p class="nx-empty-note">
         모든 연산은 이 기기의 GPU에서 실행되고, 프롬프트와 생성 결과는 서버로 전송되지 않습니다.
+        <span class="wc-send-note" hidden>와카아카 와일드카드(<code>${이름}</code>)를 쓸 때만, 그 내용을 받아 오느라 유저 아이디와 와일드카드 ID가 와카아카로 나갑니다(펼치기는 이 브라우저에서 합니다).</span>
       </p>
     </div>
 
@@ -552,7 +554,7 @@
           <input type="radio" name="precision" value="standard" />
           <span>
             <b>표준</b>
-            <small>블록 내부까지 fp32로 계산합니다. '빠르게'보다 약 10% 느리고 GPU 메모리를 더 씁니다.</small>
+            <small>블록 내부까지 fp32로 계산합니다. '빠르게'보다 약 10% 느리고 GPU 메모리를 약 0.8GB 더 씁니다(생성 중 약 7GB).</small>
           </span>
         </label>
         <label class="adv-choice">
@@ -572,14 +574,14 @@
           <input type="radio" name="webnnWeights" value="fp16" />
           <span>
             <b>fp16 가중치</b> <span class="adv-tag">기본</span>
-            <small>더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다.</small>
+            <small>더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다. 생성 중 GPU 메모리는 약 8.5~9GB입니다.</small>
           </span>
         </label>
         <label class="adv-choice">
           <input type="radio" name="webnnWeights" value="int8" />
           <span>
             <b>int8 가중치 (ConvRot)</b>
-            <small>약 2GB를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 20~25% 느립니다.</small>
+            <small>약 2GB를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고(생성 중 약 7GB), 20~25% 느립니다.</small>
             <details class="adv-more">
               <summary>자세히</summary>
               <small>가중치를 회전(ConvRot)한 뒤 int8로 줄인 WebNN 전용 가중치(약 2GB)를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 생성은 약 20~25% 느립니다. 같은 시드라도 fp16과 그림의 세부가 조금 다릅니다. int8 그래프가 없는 모델은 fp16으로 로드됩니다.</small>
@@ -621,11 +623,11 @@
         <label class="adv-choice">
           <input type="checkbox" id="advPixelHead" />
           <span>
-            <b>픽셀 헤드 디코드 (실험)</b> <span class="adv-tag">다음 모델 로드부터</span>
-            <small id="advPixelHeadNote">생성 중 GPU 메모리 최대치가 약 10GB에서 6GB로 내려갑니다. 가는 무늬는 VAE보다 뭉개집니다. 기본으로 켜져 있고, 끄면 VAE로 변환합니다.</small>
+            <b>픽셀 헤드 디코드</b> <span class="adv-tag">다음 모델 로드부터</span>
+            <small id="advPixelHeadNote">이미지 변환을 VAE 대신 픽셀 헤드로 합니다(기본 켬). 끄면 VAE로 변환해 가는 무늬가 더 선명해지고, 생성 중 GPU 메모리가 약 4~5GB 더 듭니다(표준 커널 약 6GB → 10GB, WebNN 약 8.5GB → 13GB).</small>
             <details class="adv-more">
               <summary>자세히</summary>
-              <small>이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 변환이 1초 가까이에서 0.1초로 줄고, 생성 중 GPU 메모리 최대치가 1024² 기준 약 10GB에서 6GB로 내려갑니다. 대신 레이스·망사·스크린톤 같은 가는 무늬가 VAE보다 뭉개집니다. WebNN에서는 변환 시간은 거의 같고(원래 0.1초) GPU 메모리 최대치만 약 3.6GB 내려갑니다. 헤드 파일(약 90MB)을 한 번 내려받고, 다음 모델 로드부터 적용됩니다.</small>
+              <small>이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 이 페이지의 메모리 안내는 픽셀 헤드를 켠 상태가 기준입니다 — 1024² 생성 중 GPU 메모리 최대치가 표준 커널 '빠르게' 약 6GB · '표준' 약 7GB, WebNN fp16 약 8.5~9GB · int8 약 7GB입니다(RTX 5070 Ti에서 잰 값, 다른 프로그램이 쓰는 약 0.8GB 포함). 끄고 VAE로 변환하면 각각 약 10GB · 10.5GB · 13GB · 11.5GB로 올라가고, 표준 커널에서는 변환이 0.1초에서 1초 가까이로 늘어납니다. 대신 레이스·망사·스크린톤 같은 가는 무늬는 VAE가 더 선명합니다. 헤드 파일(약 90MB)을 한 번 내려받고, 다음 모델 로드부터 적용됩니다.</small>
             </details>
           </span>
         </label>
@@ -633,10 +635,10 @@
           <input type="checkbox" id="advLowVram" />
           <span>
             <b>저VRAM 모드 (GPU 메모리 8GB급)</b> <span class="adv-tag">다음 생성부터</span>
-            <small id="advLowVramNote">두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 몇 초가 더 듭니다.</small>
+            <small id="advLowVramNote">픽셀 헤드 디코드를 끄고 VAE로 변환할 때만 동작합니다. 그때 두 번째 그림부터 눈에 띄게 느려지면 켜세요. 그림은 같고, 장마다 몇 초가 더 듭니다.</small>
             <details class="adv-more">
               <summary>자세히</summary>
-              <small>이미지 변환(VAE) 직전에 모델을 GPU 메모리에서 내렸다가, 그림이 나온 뒤 다시 올립니다. GPU 메모리가 모자라 두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 다시 올리는 몇 초가 더 듭니다. 표준·빠르게에서만 동작하고 WebNN에는 적용되지 않습니다. 픽셀 헤드로 변환한 그림에서는 내리지 않습니다. 다음 생성부터 적용됩니다.</small>
+              <small>이미지 변환(VAE) 직전에 모델을 GPU 메모리에서 내렸다가, 그림이 나온 뒤 다시 올립니다. GPU 메모리가 모자라 두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 다시 올리는 몇 초가 더 듭니다. 표준·빠르게에서만 동작하고 WebNN에는 적용되지 않습니다. 픽셀 헤드로 변환한 그림에서는 VAE를 돌리지 않으므로 내리지 않습니다(픽셀 헤드 디코드가 켜져 있으면 이 모드는 하는 일이 없습니다). 다음 생성부터 적용됩니다.</small>
             </details>
           </span>
         </label>

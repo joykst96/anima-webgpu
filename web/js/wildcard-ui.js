@@ -29,6 +29,8 @@ async function refreshUser() {
 
 function initWildcardUI() {
   $("wcUserRow").hidden = $("wcRefHelp").hidden = $("wcPrivacy").hidden = !WAKAAKA_API;
+  // "서버로 전송되지 않습니다" 안내(첫 화면 · 기기 정보)에 붙는 단서 — 와카아카를 쓰는 배포에서만 보인다
+  for (const e of document.querySelectorAll(".wc-send-note")) e.hidden = !WAKAAKA_API;
   if (WAKAAKA_API) {
     const input = $("wcUser");
     input.value = getUser();
