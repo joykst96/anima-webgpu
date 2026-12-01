@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """SnapRef(참조 이미지)용 그래프·자산 빌드 — 모델 변형 하나(베이스 또는 Turbo)의 것을 한 번에 만든다.
 
 ComfyUI portable(내보내기 환경) 루트에서, 운영 빌드(build_dit.bat · webnn/build_webnn.bat)와 같은 파이썬으로:

@@ -3,6 +3,7 @@
 생성 페이지의 '참조 이미지' 묶음이 쓰는 그래프와 자산을 만든다. SnapRef([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef), 코드 Apache-2.0)는
 참조 이미지 한 장을 DiT에 한 번 통과시켜(σ = 0) 블록마다 self-attention의 key/value를 받아 두고, 생성할 때 그 K/V를 타깃의 self-attention key/value 앞에 이어 붙인다.
 **어댑터 가중치(Hugging Face `0ppxnhximxr/snapref-v2a`)는 Anima 파생물로 비상업 라이선스다 — 배포 전에 모델 카드의 조건을 직접 확인할 것.**
+배포할 때는 어댑터 저장소의 `LICENSE.md`(→ `LICENSE.txt`)와 `NOTICE.txt`(끝에 ONNX 변환 사실을 덧붙임)를 `out/snapref-assets/`에 함께 둔다. 페이지 푸터가 이 두 파일을 가리킨다.
 
 **가중치는 새로 만들지 않는다.** SnapRef용 그래프는 이미 배포한 DiT 샤드(표준 · WebNN fp16 · WebNN int8)를 그대로 가리키는 그래프 파일(4~8MB)이고,
 모델과 무관한 자산은 어댑터 가중치(364MiB)와 VAE 인코더(77MB)뿐이다.

@@ -1,3 +1,4 @@
+// Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 // SnapRef(참조 이미지): 전처리 → VAE 인코딩 → 레퍼런스 패스 → K/V 보관 → 생성 호출의 입력. 상태·그래프 설명은 snapref-state.js.
 //
 // 한 장을 만들 때의 흐름 (queue.js runJob이 snaprefForJob을 부른다):

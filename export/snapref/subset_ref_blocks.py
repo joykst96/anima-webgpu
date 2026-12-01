@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """SnapRef — WebNN 타깃용 그래프(<그래프>_srT.onnx · _srTb.onnx · 그 _sp 변형)에서 **일부 블록만 참조를 읽는** 변형을 만든다.
 
 왜: 캐릭터(생김새 · 옷)는 블록 28개 가운데 14~20이 나른다 — 그 밖의 블록에서는 참조를 읽지 않아도 같은 캐릭터가 나오고, 읽는 시간은 블록 수에 비례한다

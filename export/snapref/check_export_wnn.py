@@ -1,3 +1,4 @@
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """
 SnapRef WebNN 그래프(add_snapref.py --webnn)를 PyTorch 래퍼와 대조한다. 기준은 fp32로 돈 래퍼(원본 노드와 대조해 맞춘 것), 그래프는 ORT CPU.
 ComfyUI portable 루트에서:

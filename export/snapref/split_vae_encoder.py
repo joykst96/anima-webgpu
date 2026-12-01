@@ -1,3 +1,4 @@
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """
 SnapRef — VAE 인코더 ONNX를 front / back 두 그래프로 나눈다 (export/split_vae.py의 거울, 그래프 후처리만).
 

@@ -86,3 +86,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+SnapRef — https://github.com/ArcAnima/SnapRef
+
+Apache License 2.0 (full text: LICENSE-snapref)
+
+The reference-image feature (export/snapref/ and web/js/snapref*.js) follows the
+computation of the SnapRef ComfyUI node. It has been modified: rewritten as an
+ONNX export wrapper, graph surgery scripts and browser JavaScript. Any portion
+derived from SnapRef remains under the Apache License, Version 2.0. This covers
+the code only; the adapter weights are a derivative of the CircleStone Model
+under the CircleStone Labs Non-Commercial License and are not in this repository.

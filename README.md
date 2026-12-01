@@ -79,11 +79,11 @@ This repo contains code only, no model weights. To convert and host the models y
 
 ## License
 
-- **Code in this repo**: MIT (`LICENSE`).
+- **Code in this repo**: MIT, except third-party portions listed in `LICENSE`.
 - **The Anima model and every converted, quantized or merged derivative**: [CircleStone Labs Non-Commercial License](https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md). Non-commercial use only; distributing derivatives requires the specified notice, a "modified" statement, and not implying official endorsement (`web/index.html` includes the required notice). Generated images may be used commercially under the license. As a Cosmos derivative, the NVIDIA Open Model License also applies ("Built on NVIDIA Cosmos").
 - **Qwen3-0.6B-Base**: Apache 2.0.
 - **NegPip**: the idea is [NegPiP](https://github.com/hako-mikan/sd-webui-negpip) by hako-mikan. The implementation follows the Anima NegPip node of [comfyui-kludge](https://github.com/joykst96/comfyui-kludge) (MIT).
-- **SnapRef** ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): the code is Apache 2.0; the adapter weights are an Anima derivative under a non-commercial licence. The conversion code in `export/snapref/` is a rewrite that follows the computation of the original node.
+- **SnapRef** ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): the code is Apache 2.0; the adapter weights are an Anima derivative under a non-commercial licence. The code in `export/snapref/` and `web/js/snapref*.js` is a modified rewrite that follows the original node (`LICENSE-snapref`). When serving the adapter, also serve its `LICENSE.txt` and `NOTICE.txt` (`export/snapref/README.md`).
 - **Tag autocomplete data** ([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)): the Korean translations, classifications and keywords are CC BY-SA 4.0 per the dataset's [LICENSE](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr/blob/main/LICENSE) (the dataset card lists MIT); third-party material inside keeps its own terms. The page serves a modified copy: `tools/convert-tags-kr.py` only rewrites the keyword marker (`<키워드>` → `키워드:`) and drops the trailing period. The CSV is not in this repo.
 - **Wildcard engine** (`web/js/vendor/`): bundled from [wakaaka](https://github.com/joykst96/wakaaka), [comfyui-wakaaka](https://github.com/joykst96/comfyui-wakaaka) and zod, all MIT (`web/js/vendor/LICENSE.txt`).
 

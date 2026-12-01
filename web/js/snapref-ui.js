@@ -1,3 +1,4 @@
+// Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 // 참조 이미지(SnapRef) 묶음의 화면 동작: 칸 둘 — 파일 고르기(선택 · 끌어다 놓기 · 붙여넣기) · 칸마다 모드 · 지우기 · 모델에 반영
 // 참조를 켜고 끄면(칸이 하나라도 차 있는가) DiT 그래프가 달라진다(타깃용 ↔ 원래 그래프) — LoRA처럼 모델을 다시 올려야 적용된다.
 // 한가할 때는 바로 다시 올리고, 생성 중이면 "모델에 반영" 버튼을 남겨 둔다. 둘째 장을 더하거나 모드를 바꾸는 것은 다시 올리지 않는다(다음 생성 때 레퍼런스 패스만 돈다).

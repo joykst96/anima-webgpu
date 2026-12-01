@@ -1,3 +1,4 @@
+// Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 // SnapRef(참조 이미지) — 상태와, 로더·큐가 함께 쓰는 작은 도우미. 무거운 일(인코딩·레퍼런스 패스)은 snapref.js.
 //
 // SnapRef(ArcAnima/SnapRef, 코드 Apache-2.0 · 어댑터 가중치는 비상업)는 참조 이미지를 DiT에 한 번 통과시켜(σ = 0)

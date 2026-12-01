@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """SnapRef — 레퍼런스 패스용 그래프(<그래프>_srR.onnx)에 모드 전용 가지(style)를 붙인 <그래프>_srRs.onnx를 만든다.
 
 snapref_v2s_pre1은 v2a에 style 가지만 더한 파일이다(메타데이터 frozen_from: "ref / tgt LoRA and the cs / char mode rows are v2a, bit for bit"

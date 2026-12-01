@@ -1,3 +1,4 @@
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """
 SnapRef — 래퍼(snapref_wrapper.SnapRefDit)를 export_dit.py와 같은 경로(fp32 활성, 입출력 fp16, H/W 동적)로 내보낸다.
 ComfyUI portable(내보내기 환경) 루트에서:

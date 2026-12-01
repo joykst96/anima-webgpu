@@ -1,3 +1,4 @@
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """
 SnapRef — Qwen-Image VAE(= Wan 2.1 VAE) **인코더** → ONNX. export/export_vae_decoder.py의 거울.
 

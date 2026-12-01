@@ -1,3 +1,4 @@
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """
 SnapRef — 내보낸 그래프(export_snapref.py 또는 그 뒤 후처리·수술본)를 PyTorch 래퍼와 대조한다.
 기준은 패치하지 않은 ComfyUI 연산으로 돈 래퍼(원본 노드와 대조해 맞춘 것), 그래프는 ORT CPU.

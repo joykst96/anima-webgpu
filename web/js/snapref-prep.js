@@ -1,3 +1,4 @@
+// Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 // 참조 이미지(SnapRef)를 준비하는 동안의 진행 알림 — 화면은 page-ui.js가 anima:snapref-prep 이벤트로 그린다(그림 아래 바·문구, 상단 문구).
 // 준비는 수십 초 걸리고(레퍼런스 패스용 세션 · 생성용 세션을 만든다) 생성 스텝이 아직 없어, 알리지 않으면 멈춘 것처럼 보인다.
 // 큐는 한 장씩 돌므로 상태는 하나면 된다. detail: { title, index, count, label, frac(전체), sub(지금 단계), note, startedAt } — 끝나면 null.

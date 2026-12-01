@@ -1,3 +1,4 @@
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """
 SnapRef — 내보낼 그래프의 모양을 PyTorch로 적은 것(내보내기·대조의 기준).
 

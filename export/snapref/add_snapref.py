@@ -1,3 +1,4 @@
+# Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 """
 SnapRef — 표준(융합·샤딩된) 그래프에 snapref에 필요한 것 중 '가중치 matmul이 늘어나는 것'과
 '어텐션 입력을 바꾸는 것'을 그래프 수술로 붙인다. 트레이스에 넣으면 후처리 스크립트의 구조 식별이 깨지기 때문이다
