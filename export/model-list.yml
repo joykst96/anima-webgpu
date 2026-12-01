@@ -28,7 +28,7 @@ paths:
   # 선택: 참조 이미지(SnapRef, export/snapref/build_snapref.py). 두 줄을 다 적으면 페이지에 '참조 이미지' 묶음이 나온다.
   # 모델마다 SnapRef용 그래프(<dit>_srT.onnx 등)도 있어야 한다 — 없는 모델은 참조 없이 생성한다.
   # 어댑터 가중치는 비상업 라이선스(ArcAnima/SnapRef)다 — 배포 전에 확인할 것.
-  # snapref_adapter: out/snapref-assets/snapref_v2a
+  # snapref_adapter: out/snapref-assets/snapref_v2a          # style 모드까지: snapref_v2s_pre1 (+ _srRs 그래프 — export/snapref/README.md 'style 모드')
   # snapref_encoder: out/vae/qwen_image_vae_encoder_dyn32_2d
 
 defaults:

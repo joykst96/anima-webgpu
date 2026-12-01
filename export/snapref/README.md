@@ -13,6 +13,7 @@
 | `snapref_wrapper.py` | 내보낼 그래프의 모양을 PyTorch로 적은 것(`SnapRefDit`)과 어댑터 파일 읽기(`load_adapter`). 원본 노드와 대조해 맞춘 기준 구현 |
 | `export_snapref.py` | DiT를 `pos_off`(RoPE 위치 오프셋) · `mode_vec` 입력을 더해 내보낸다. `--f16` = WebNN용(fp16 로드). 전용 LoRA·참조 K/V는 트레이스에 넣지 않는다 |
 | `add_snapref.py` | 그래프 수술. 전용 LoRA 가지, 참조 K/V 입력(타깃용), K/V 출력(레퍼런스 패스용)을 붙인다. `--webnn` = WebNN용 fp16 그래프, `--bias-rows` = 참조 가림, `--const` = 입력을 상수로 |
+| `add_style_branch.py` | 그래프 수술. 이미 만든 레퍼런스 패스용 그래프(`_srR`)에 style 가지를 붙여 `_srRs`를 만든다(아래 'style 모드'). 체크포인트 없이 그래프만 고친다 |
 | `export_vae_encoder.py` · `split_vae_encoder.py` | 참조 이미지를 latent로 바꾸는 VAE 인코더(디코더의 거울)와, 띠 단위로 돌리기 위한 front/back 분할 |
 | `check_export.py` · `check_export_wnn.py` | 만든 그래프를 PyTorch 래퍼와 ORT CPU에서 대조한다(표준 / WebNN) |
 
@@ -46,7 +47,32 @@ python_embeded\python.exe <repo>\export\snapref\build_snapref.py ^
 | `snapref-assets/<adapter-name>.tgt.bin`(56MiB) · `.ref.bin`(308MiB) · `.json` | 전용 LoRA 가중치(fp16)와 어댑터 정보. 모델과 무관 — `paths.snapref_adapter`가 접두를 가리킨다 |
 | `vae/qwen_image_vae_encoder_dyn32_2d_front.onnx` · `_back.onnx` · `.onnx.data` | VAE 인코더 — `paths.snapref_encoder`가 접두를 가리킨다 |
 
-변형 하나에 그래프 48개(표준 8 + WebNN 40)와 곁파일, 합쳐 약 330MB다.
+변형 하나에 그래프 48개(표준 8 + WebNN 40)와 곁파일, 합쳐 약 330MB다. style 모드까지 만들면 `_srRs` 10개(약 60MB)가 는다.
+
+## style 모드 (v2s 어댑터)
+
+`snapref_v2s_pre1`은 v2a에 **레퍼런스 쪽 style 가지(랭크 64, ref LoRA와 같은 모듈 224개)만 더한** 어댑터다 — ref · tgt LoRA와 cs · char의 모드 벡터는 v2a와 비트까지 같다
+(파일 메타데이터 `frozen_from`, 2026-12-01에 텐서 1008개 대조). 그래서 타깃용 그래프와 `.tgt.bin` · `.ref.bin`은 그대로 두고, 레퍼런스 패스용 그래프에 가지를 붙인 변형만 더 만든다.
+
+```bat
+:: 새로 빌드할 때 같이 (build_snapref.py가 add_style_branch.py를 부른다)
+python_embeded\python.exe <repo>\export\snapref\build_snapref.py … --adapter <snapref_v2a.safetensors> --style-adapter <snapref_v2s_pre1.safetensors>
+
+:: 이미 배포한 그래프에 붙일 때 — 체크포인트·중간 산출물이 필요 없다(그래프와 곁파일만 읽는다)
+python_embeded\python.exe <repo>\export\snapref\add_style_branch.py --adapter <snapref_v2s_pre1.safetensors> --adapter-name snapref_v2s_pre1 ^
+  --assets out\snapref-assets --ref-bin out\snapref-assets\snapref_v2a.ref.bin out\dit\*_srR.onnx
+```
+
+| 산출물 | 내용 |
+|---|---|
+| `dit/…_srRs.onnx` (+ 곁파일) | `_srR`의 ref 가지 바로 뒤에 `+ lora_scale3[2] · MatMul(MatMul(x, A_style), B_style)`를 이은 것. 표준 · WebNN fp16 · WebNN int8 모두 노드 이름 규칙으로 찾아 붙인다. `.snapref_manifest.json`의 `bins`에 가중치 파일 둘(ref · style) |
+| `snapref-assets/<이름>.style.bin` (154MiB, fp16) | 가지의 가중치. style 모드의 참조가 있을 때만 받는다 |
+| `snapref-assets/<이름>.json` | 모드 셋(cs · char · style)의 `mode_embed`와 `branches.style`(그 모드는 `_srRs`로 돈다) |
+
+- `--ref-bin`은 이 어댑터의 ref 가중치가 배포한 `.ref.bin`과 바이트까지 같은지 확인한다 — 다르면 멈춘다(가지만 붙여 쓸 수 없는 어댑터).
+- 페이지에 켜기: `paths.snapref_adapter`를 `out/snapref-assets/snapref_v2s_pre1`로 바꾼다(어댑터 정보를 그 `.json`에서 읽는다). 기존 `.tgt.bin` · `.ref.bin`은 그래프의 manifest가 이름으로 부르므로 그대로 둔다.
+  `_srRs`가 없는 모델에서 style 모드를 고르면 안내를 남기고 참조 없이 생성한다.
+- 대조(Anima Turbo 표준, ORT CPU): style 스케일 0이면 `_srR`과 K/V 출력 56개가 **비트 단위로 같다**. style 모드의 레퍼런스 패스는 PyTorch 래퍼 대비 K 1.8% / V 2.8%(cs의 1.6% / 2.9%와 같은 수준).
 
 ## 페이지에 켜기
 

@@ -8,6 +8,7 @@ ComfyUI portable(내보내기 환경) 루트에서, 운영 빌드(build_dit.bat 
       --name animav10_dit_dyn32 --adapter <snapref_v2a.safetensors> --out out
   (Turbo: --lora ComfyUI\\models\\loras\\anima-turbo-lora-v0.2.safetensors --name animav10_dit_turbo32)
   (VAE 인코더도 같이: --encoder-vae ComfyUI\\models\\vae\\qwen_image_vae.safetensors — 한 번만 만들면 된다)
+  (style 모드도 같이: --style-adapter <snapref_v2s_pre1.safetensors> — v2a에 style 가지만 더한 어댑터. 레퍼런스 패스용 그래프마다 가지를 붙인 _srRs를 더 만든다)
 
 --name은 운영 그래프와 같은 접두(<key>_dit_dyn32 / <key>_dit_turbo32)여야 한다 — 가중치 샤드를 운영 것과 같은 이름으로 참조한다.
 
@@ -18,6 +19,8 @@ ComfyUI portable(내보내기 환경) 루트에서, 운영 빌드(build_dit.bat 
                                                                     WebNN용(fp16 · int8 ConvRot × NegPip 유무). _srTb = 참조 가림(CFG > 1), _sp = Spectrum 특징 출력
   그래프마다 .manifest.json(샤드 목록) · .lora_manifest.json(슬롯 그래프) · .snapref_manifest.json(전용 LoRA 가중치 파일 이름)
   snapref-assets/<adapter-name>.tgt.bin · .ref.bin · .json           전용 LoRA 가중치(fp16)와 어댑터 정보(모드 · ref_t · mode_embed) — 모델과 무관, 한 번만 올리면 된다
+  (--style-adapter를 줬을 때) dit/…_srRs.onnx                         레퍼런스 패스용 + style 가지(표준 · WebNN 전부, add_style_branch.py)
+                             snapref-assets/<style-adapter-name>.style.bin · .json   가지의 가중치와, style 모드가 든 어댑터 정보 — 페이지의 paths.snapref_adapter를 이 이름으로 바꾼다
   vae/qwen_image_vae_encoder_dyn32_2d_front.onnx · _back.onnx · .onnx.data   (--encoder-vae를 줬을 때)
 
 중간 산출물은 <work>(기본 <out>/snapref-work/<name>/, 변형당 약 15GB)에 둔다 — 남겨 두면 다시 돌릴 때 내보내기·양자화를 건너뛴다. 거기 생기는 <name>_q8a4fns.onnx · …_wnnd.onnx 등(접미사 _sr* 없는 것)은
@@ -50,6 +53,8 @@ ap.add_argument("--out", default="out", help="산출물 폴더(그 아래 dit/ �
 ap.add_argument("--work", default=None, help="중간 산출물 폴더(기본 <out>/snapref-work/<name>)")
 ap.add_argument("--only", choices=["standard", "webnn"], default=None, help="한쪽 경로만 만든다")
 ap.add_argument("--encoder-vae", default=None, dest="encoder_vae", help="VAE 체크포인트를 주면 참조 이미지용 VAE 인코더도 만든다")
+ap.add_argument("--style-adapter", default=None, dest="style_adapter", help="style 가지가 있는 어댑터(.safetensors, snapref_v2s_pre1). 주면 _srRs 그래프와 가지 가중치도 만든다")
+ap.add_argument("--style-adapter-name", default="snapref_v2s_pre1", dest="style_adapter_name", help="style 어댑터의 자산 이름(<이름>.style.bin · <이름>.json)")
 a = ap.parse_args()
 
 PY = sys.executable
@@ -72,7 +77,7 @@ def run(script, *args, isolated=False):
     if r.returncode:
         sys.exit(f"[실패] {os.path.basename(script)} {' '.join(str(x) for x in args)}\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
     for line in r.stdout.splitlines():
-        if line.startswith(("[save]", "[identify]", "[insert]", "[webnn_q8", "[sanity]")):
+        if line.startswith(("[save]", "[identify]", "[insert]", "[webnn_q8", "[sanity]", "[style]", "[check]", "[assets]")):
             print("   " + line[:200])
     return r.stdout
 
@@ -167,6 +172,18 @@ if a.only != "standard":
                     if k != "srR":      # Spectrum 특징 출력을 붙인 변형 — 머리는 운영 것을 그대로 쓴다
                         run(os.path.join(WN, "spectrum_split.py"), gg, isolated=True)
                         deliver.append(gg[:-len(".onnx")] + "_sp.onnx")
+
+# ───────────────────────── style 가지 (선택) ─────────────────────────
+# v2s 어댑터는 v2a에 레퍼런스 쪽 style 가지만 더한 것이다 → 타깃용 그래프와 .tgt.bin · .ref.bin은 그대로 두고, 레퍼런스 패스용 그래프마다 가지를 붙인 변형(_srRs)만 더 만든다.
+# 가지의 가중치는 따로 둔다(<style-adapter-name>.style.bin) — style 모드를 쓰지 않으면 받지 않는다. --ref-bin 대조가 "ref 가중치가 같은 어댑터"임을 확인한다.
+if a.style_adapter:
+    step("style 가지: 레퍼런스 패스용 그래프 → _srRs (add_style_branch.py)")
+    ref_graphs = [f for f in deliver if f.endswith("_srR.onnx")]
+    os.makedirs(os.path.join(OUT, "snapref-assets"), exist_ok=True)
+    run(os.path.join(HERE, "add_style_branch.py"), "--adapter", a.style_adapter, "--adapter-name", a.style_adapter_name,
+        "--assets", os.path.join(OUT, "snapref-assets"), "--ref-bin", os.path.join(WORK, ADN + ".ref.bin"), *ref_graphs)
+    for f in ref_graphs:
+        deliver_graph(f[:-len("_srR.onnx")] + "_srRs.onnx")
 
 # ───────────────────────── 배포할 파일 모으기 ─────────────────────────
 step("산출물 모으기")
