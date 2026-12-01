@@ -93,9 +93,7 @@ async function acEnsureLoaded() {
     const result = await new Promise((resolve, reject) => {
       wk.onmessage = (ev) => {
         const m = ev.data;
-        if (m.type === "progress")
-          $("loadStat").textContent = `자동완성 ${m.stage}...`;
-        else if (m.type === "done") resolve(m);
+        if (m.type === "done") resolve(m);
         else if (m.type === "error") reject(new Error(m.message));
       };
       wk.onerror = (e) => reject(new Error(e.message || "worker 오류"));

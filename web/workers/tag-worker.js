@@ -32,7 +32,6 @@ self.onmessage = async (ev) => {
     const res = await fetch(url);
     if (!res.ok) throw new Error('CSV HTTP ' + res.status);
     const text = await res.text();
-    self.postMessage({ type: 'progress', stage: '파싱' });
     const lines = text.split('\n');
     const tags = [];      // { tag, pc, desc, alias, cat }
     for (let i = 0; i < lines.length; i++) {
@@ -50,7 +49,6 @@ self.onmessage = async (ev) => {
     }
     // post_count 내림차순 (검색은 이 순서대로 훑어 상위부터 채움)
     tags.sort((a, b) => b.pc - a.pc);
-    self.postMessage({ type: 'progress', stage: '인덱스' });
     // 한글 bigram 역인덱스: desc의 연속 2글자(공백 미포함) → 정렬 후 행 인덱스
     // 검색 시 쿼리 앞 2글자로 후보를 좁힌 뒤 desc.includes로 확정.
     const bi = new Map();
