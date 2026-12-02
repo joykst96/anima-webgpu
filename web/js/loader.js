@@ -873,7 +873,7 @@ async function warmup(label) {
     const lat = makeF16Tensor(new Float32Array(LAT_C * WARMUP_LAT * WARMUP_LAT), [1, LAT_C, 1, WARMUP_LAT, WARMUP_LAT]);
     tensors.push(lat);
     const names = sess.dit.inputNames;
-    // 정적 그래프(WebNN)는 자기 해상도만 받는다 — DiT 워밍업만 그 크기로 (VAE는 아래에서 종전대로 256²)
+    // 정적 그래프(WebNN)는 자기 해상도만 받는다 — DiT와 픽셀 헤드는 그 크기로 (VAE는 아래에서 종전대로 256²)
     const sl = sess.dit.staticLat;
     const ditLat = sl ? makeF16Tensor(new Float32Array(LAT_C * sl.h * sl.w), [1, LAT_C, 1, sl.h, sl.w]) : lat;
     if (sl) tensors.push(ditLat);
@@ -902,7 +902,9 @@ async function warmup(label) {
     outs.push(ditOut);
     if (sess.pixelHead && ditOut[PIXEL_FEAT]) {
       // 픽셀 헤드로 디코드할 구성: 헤드를 데우고 VAE는 돌리지 않는다 — VAE를 한 번이라도 돌리면 그 중간 버퍼가 GPU 캐시에 남는다(releaseDit 주석)
-      outs.push(await sess.pixelHead.run({ feat: ditOut[PIXEL_FEAT], latent: lat }));
+      // latent는 DiT에 넣은 것과 같은 크기여야 한다(헤드가 특징의 크기에 맞춰 latent를 나눈다). WebNN은 256²가 아니라 세션의 크기라
+      // lat을 넘기면 헤드의 Reshape가 실패해 워밍업이 매번 건너뛰어졌다(2026-12-02 고침)
+      outs.push(await sess.pixelHead.run({ feat: ditOut[PIXEL_FEAT], latent: ditLat }));
     } else {
       if (sess.vaeWebnn) {
         const wl = makeF16Tensor(new Float32Array(LAT_C * sess.vaeWebnn.lat.h * sess.vaeWebnn.lat.w), [1, LAT_C, 1, sess.vaeWebnn.lat.h, sess.vaeWebnn.lat.w]);
