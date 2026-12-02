@@ -7,7 +7,7 @@ import { MODELS } from "./config.js";
 import { ditSessions, loadAll } from "./loader.js";
 import { HAS_WEBNN } from "./ort.js";
 import { saveSettings, settings } from "./settings.js";
-import { webnnSuggestMuted } from "./webnn-suggest.js";
+import { int8Default, switchToWebnn, webnnSuggestMuted, weightsNote } from "./webnn-suggest.js";
 import { hasWebnnGraph } from "./webnn-support.js";
 
 // 베이스 모델인가: Turbo가 아니고 기본 CFG가 1보다 큰 서버 모델. 사용자 설정(직접 고른) 모델은 묻지 않는다.
@@ -28,9 +28,12 @@ function ask() {
   const dlg = $("kernelDialog");
   $("kernelSkip").checked = false;
   $("btnKernelWebnn").hidden = !HAS_WEBNN;
+  // 'int8 가중치로' 체크(8GB 그래픽카드용): 'WebNN으로 바꿔서 로드'가 가중치도 함께 정한다 (webnn-suggest.js 머리말)
+  $("kernelInt8Row").hidden = !HAS_WEBNN;
+  $("kernelInt8").checked = int8Default();
   $("kernelNote").textContent = HAS_WEBNN
-    ? "WebNN 전용 가중치(약 3.7GB)를 처음 한 번 따로 내려받습니다. GPU 메모리가 8GB 이하이면 권하지 않습니다. 고급 옵션(톱니바퀴)에서 언제든 되돌릴 수 있습니다."
-    : "이 브라우저에서는 WebNN이 꺼져 있습니다. 'WebNN 켜는 방법'대로 켜고(브라우저를 한 번 다시 시작합니다) 돌아와, 고급 옵션(톱니바퀴)에서 WebNN을 고르세요.";
+    ? `${weightsNote(true)} 고급 옵션(톱니바퀴)에서 언제든 되돌릴 수 있습니다.`
+    : "이 브라우저에서는 WebNN이 꺼져 있습니다. 'WebNN 켜는 방법'대로 켜고(브라우저를 한 번 다시 시작합니다) 돌아와, 고급 옵션(톱니바퀴)에서 WebNN을 고르세요. GPU 메모리가 8GB이면 그 아래의 int8 가중치도 고르세요(8GB보다 작으면 권하지 않습니다).";
   return new Promise((resolve) => {
     $("btnKernelWebnn").onclick = () => dlg.close("webnn");
     $("btnKernelKeep").onclick = () => dlg.close("keep");
@@ -56,10 +59,7 @@ async function loadWithKernelCheck() {
   if (!(await shouldWarn(key).catch(() => false))) return loadAll();
   const choice = await ask();
   if (choice === "cancel") return;
-  if (choice === "webnn") {
-    settings.precision = "webnn";
-    saveSettings();
-  }
+  if (choice === "webnn") switchToWebnn($("kernelInt8").checked);
   return loadAll();
 }
 

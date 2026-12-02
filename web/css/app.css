@@ -818,6 +818,9 @@ label.adv-choice small {
   margin-top: var(--space-3);
   font-size: var(--font-size-sm);
 }
+.kernel-row[hidden] {
+  display: none;
+}
 .kernel-skip {
   display: flex;
   align-items: center;

@@ -1237,7 +1237,7 @@ async function loadAll() {
 // 캐시를 비우고 VAE만 다시 만들어 디코드한 뒤, 장이 끝나면(queue.js pumpQueue) 나머지를 재료(recipe)로 다시 만든다.
 // 8GB 흉내 실측(2026-11-14, Turbo 1024², 2장째부터): 35~38s → 약 19.4s(그림 14.8s + 다시 만들기 4.6s), 그림 비트 동일(LoRA 포함).
 // 16GB에서는 다시 만드는 시간(3.7~4.3s)과 그 뒤 첫 실행의 셰이더 준비(약 1s)만큼 느려진다(12.6 → 약 18s). 다시 읽은 가중치 사본 때문에 물리 RAM이 약 3GB 더 잡힌다(GC 전까지).
-// WebNN DiT에는 쓰지 않는다(별도 장치라 이 캐시와 무관하고, 8GB에서는 WebNN 자체가 맞지 않음).
+// WebNN DiT에는 쓰지 않는다(별도 장치라 이 캐시와 무관하다. 8GB에서 WebNN은 픽셀 헤드 디코드 + int8 가중치일 때만 들어간다 — 2026-12-02 흉내 실측).
 let lowVramParked = null; // 내린 상태: { key, dit: { recipe, meta }, items: [[sess 키, recipe]] }
 function lowVramReady() {
   if (!settings.lowVram || lowVramParked || !sess.dit || sess.dit.staticLat) return false;
@@ -1346,6 +1346,9 @@ async function lowVramRestore(onProgress = () => {}) {
 
 // 동적 WebNN DiT를 다른 모양으로 다시 만든다: 세션을 내리고, 같은 그래프에 가중치를 OPFS 캐시(사용자 설정 모델은 고른 파일)에서 다시 읽어 차원만 바꿔 생성한다.
 // 가중치를 JS에 들고 있지 않으므로 생성 중 RAM은 정적 그래프와 같다(2026-11-14 실측: Turbo fp16 6.7GB, 들고 있으면 10.4~11.4GB). 전환 비용은 다시 읽기만큼 +1s 안팎.
+// 걸리는 시간(2026-12-02, RTX 5070 Ti · Chrome 158, Turbo fp16 · int8): DiT 10~12초(OPFS 읽기 1~2.5초 + 세션 만들기 8~10초) + 머리 0.3~1.3초 + VAE 0.8~1.1초
+// = 생성을 눌러 그림이 나올 때까지 평소보다 약 12초 더(잰 범위 11~14초). 세션 만들기는 그래프에 붙은 출력마다 늘었다 — 아무것도 안 붙인 그래프 6~7.5초,
+// 픽셀 헤드용 특징 출력 +약 1.5초, Spectrum 특징 출력(+ 페이지가 만든 MLContext) +약 1초. 화면 · 문서의 "약 12초"가 이 값이다.
 // Spectrum 머리와 VAE(WebNN)도 그 크기로 다시 만든다.
 // refTokens > 0이면 SnapRef 타깃용 그래프(<그래프>_srT.onnx — 참조 K/V 입력 + tgt 전용 LoRA 가지)로 만들고 참조 토큰 수를 고정한다(s.refN).
 // WebNN은 형상이 고정이라 참조를 쓰는 장과 안 쓰는 장의 세션이 다르다(snapref.js webnnSessionForJob).

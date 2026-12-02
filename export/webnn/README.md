@@ -33,7 +33,7 @@ ComfyUI portable 루트에서(운영 빌드와 같은 환경):
 | `out\vae\<vae>_wnn16.onnx` | `<운영 VAE 그래프>_wnn16.onnx` (`loader.js loadWebnnVae`) — 원래 동적 그래프라 해상도마다 다시 만든다 |
 
 - 베이스와 Turbo를 둘 다 만든다(변형당 샤드 fp16 약 3.6GB + int8 약 2.0GB). 네 번째 인자 `base` / `turbo`로 하나만 고를 수 있다.
-- 해상도 전환: 페이지가 세션을 내린 뒤 가중치를 OPFS 캐시에서 다시 읽어 새 크기로 만든다(약 8초, 다운로드 없음 — `loader.js resizeWebnnDit`).
+- 해상도 전환: 페이지가 세션을 내린 뒤 가중치를 OPFS 캐시에서 다시 읽어 새 크기로 만든다(약 12초, 다운로드 없음 — `loader.js resizeWebnnDit`).
   이전 정적 그래프(`_wnn1024*`, 1024² 전용)만 있는 모델도 페이지는 그대로 로드한다(이 스크립트는 더 만들지 않는다).
 - Spectrum(`web/js/spectrum.js`)은 `_sp` 본체와 머리가 둘 다 있을 때만 켤 수 있다. 없으면 그 기능만 빠진다.
 - LoRA 슬롯은 운영과 같은 `export/add_lora_slots.py`로 넣는다(랭크 48). 융합 전 그래프라 `--fuse-meta` 없이 식별하고, 타깃이 fp16이라 브랜치도 fp16이다.

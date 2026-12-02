@@ -56,9 +56,11 @@ function standardHtml(dit) {
 function webnnHtml(weights, custom, dit) {
   const z = WEBNN_SIZE[weights] ?? WEBNN_SIZE.fp16;
   const down = custom ? "" : ` · 최초 로드 시 ~${z.first}GB 다운로드, 다른 모델은 ~${z.more}GB씩 추가 (이후 캐시)`;
+  // 8GB 그래픽카드: int8 가중치 + 픽셀 헤드 디코드면 들어가고 fp16은 넘친다 (8GB 흉내 실측 2026-12-02 — webnn-suggest.js 머리말)
+  const int8 = weights === "int8";
   return (
     `WebGPU OK · shader-f16 <span class="text-success">지원</span> · 엔진 <span class="text-success">WebNN (${weights} 가중치)</span> · 텍스트 인코더는 WebGPU` +
-    `<br><span class="text-muted">권장: VRAM 8GB 초과 (${vramNote(WEBNN_SIZE[weights] ? weights : "fp16", dit)})${down}</span>`
+    `<br><span class="text-muted">권장: VRAM ${int8 ? "8GB 이상" : "8GB 초과"} (${vramNote(int8 ? "int8" : "fp16", dit)})${int8 ? "" : " · 8GB 그래픽카드는 int8 가중치"}${down}</span>`
   );
 }
 

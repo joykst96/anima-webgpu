@@ -492,6 +492,9 @@
         <b>WebNN으로 바꾸면 3배쯤 빠릅니다</b> (RTX 5070 Ti · 1024×1024 실측: 78초 → 26초).
       </p>
       <p class="adv-note" id="kernelNote"></p>
+      <div class="kernel-row" id="kernelInt8Row">
+        <label class="kernel-skip"><input type="checkbox" id="kernelInt8" />GPU 메모리가 8GB입니다 — int8 가중치로</label>
+      </div>
       <div class="kernel-row">
         <label class="kernel-skip"><input type="checkbox" id="kernelSkip" />다시 보지 않기</label>
         <a id="lnkKernelGuide" class="link" href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a>
@@ -524,6 +527,9 @@
         <p class="adv-note">RTX 5070 Ti · 1024×1024 · Chrome 158에서 잰 값입니다(표준 커널은 '빠르게', WebNN은 fp16 가중치). 기기에 따라 다릅니다.</p>
       </figure>
       <p class="adv-note" id="webnnNote"></p>
+      <div class="kernel-row" id="webnnInt8Row">
+        <label class="kernel-skip"><input type="checkbox" id="webnnInt8" />GPU 메모리가 8GB입니다 — int8 가중치로</label>
+      </div>
       <div class="kernel-row">
         <label class="kernel-skip"><input type="checkbox" id="webnnSkip" />3일간 열지 않기</label>
       </div>
@@ -565,11 +571,11 @@
           <input type="radio" name="precision" value="webnn" />
           <span>
             <b>WebNN (실험)</b>
-            <small id="advWebnnNote">브라우저의 WebNN으로 계산합니다. 해상도를 바꾸면 첫 장이 약 8초 더 걸립니다.</small>
+            <small id="advWebnnNote">브라우저의 WebNN으로 계산합니다. 해상도를 바꾸면 첫 장이 약 12초 더 걸립니다.</small>
             <small><a href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a></small>
             <details class="adv-more">
               <summary>자세히</summary>
-              <small>브라우저의 WebNN으로 모델을 계산합니다. WebNN 그래프가 있는 모델에서 쓸 수 있고, 해상도를 바꾸면 그 크기로 모델을 다시 만드느라 첫 장이 약 8초 더 걸립니다(이전 그래프만 있는 모델은 1024×1024 전용). SPEED는 쓸 수 없고, NegPip과 LoRA는 표준과 같은 방식으로 씁니다. 쓸 수 없으면 표준으로 로드됩니다. 같은 시드라도 그림의 세부가 달라집니다.</small>
+              <small>브라우저의 WebNN으로 모델을 계산합니다. WebNN 그래프가 있는 모델에서 쓸 수 있고, 해상도를 바꾸면 그 크기로 모델을 다시 만드느라 첫 장이 약 12초 더 걸립니다(전에 쓰던 크기로 돌아가도 같습니다. 이전 그래프만 있는 모델은 1024×1024 전용). SPEED는 쓸 수 없고, NegPip과 LoRA는 표준과 같은 방식으로 씁니다. 쓸 수 없으면 표준으로 로드됩니다. 같은 시드라도 그림의 세부가 달라집니다.</small>
             </details>
           </span>
         </label>
@@ -578,17 +584,17 @@
           <input type="radio" name="webnnWeights" value="fp16" />
           <span>
             <b>fp16 가중치</b> <span class="adv-tag">기본</span>
-            <small>더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다. 생성 중 GPU 메모리는 약 8.5~9GB입니다.</small>
+            <small>더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다. 생성 중 GPU 메모리는 약 8.5~9GB라 8GB 그래픽카드에는 다 들어가지 않습니다.</small>
           </span>
         </label>
         <label class="adv-choice">
           <input type="radio" name="webnnWeights" value="int8" />
           <span>
             <b>int8 가중치 (ConvRot)</b>
-            <small>약 2GB를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고(생성 중 약 7GB), 20~25% 느립니다.</small>
+            <small>약 2GB를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고(생성 중 약 7GB), 20~25% 느립니다. 8GB 그래픽카드는 이쪽을 고르세요.</small>
             <details class="adv-more">
               <summary>자세히</summary>
-              <small>가중치를 회전(ConvRot)한 뒤 int8로 줄인 WebNN 전용 가중치(약 2GB)를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 생성은 약 20~25% 느립니다. 같은 시드라도 fp16과 그림의 세부가 조금 다릅니다. int8 그래프가 없는 모델은 fp16으로 로드됩니다.</small>
+              <small>가중치를 회전(ConvRot)한 뒤 int8로 줄인 WebNN 전용 가중치(약 2GB)를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 생성은 약 20~25% 느립니다. 같은 시드라도 fp16과 그림의 세부가 조금 다릅니다. int8 그래프가 없는 모델은 fp16으로 로드됩니다. 8GB 그래픽카드: 16GB 카드에서 8GB를 흉내 내 재면 1024×1024에서 int8은 16GB일 때와 속도가 같았고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 1280×1280은 int8도 메모리가 넘쳐 조금 느려집니다(7.4초 → 8~10초). 픽셀 헤드 디코드(기본값)를 켠 기준이고, 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에는 WebNN을 권하지 않습니다.</small>
             </details>
           </span>
         </label>

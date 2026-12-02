@@ -41,12 +41,18 @@ const SMALL_GPU = [
 ];
 // info: GPUAdapter.info(vendor·architecture), renderer: WebGL의 그래픽 이름. 두 GPU를 쓰는 노트북에서는 WebGL이 다른 GPU를
 // 가리킬 수 있으므로, 이름은 제조사가 같을 때만 본다.
+// GPU 메모리가 8GB 이하인 것이 확실한가 (내장 그래픽 포함). 8GB 카드에서 WebNN은 int8 가중치여야 들어간다(webnn-suggest.js 머리말) —
+// 방문 모달은 이런 GPU에 먼저 권하지 않고(gpuOk), 베이스 모델 안내는 'int8 가중치로'를 미리 체크해 둔다.
+function isSmallGpu(info, renderer) {
+  const vendor = (info?.vendor ?? "").toLowerCase();
+  if (vendor === "intel" && /^gen-|lpg/.test(info.architecture ?? "")) return true; // 내장 그래픽
+  const name = String(renderer ?? "");
+  return !!vendor && name.toLowerCase().includes(vendor) && SMALL_GPU.some((re) => re.test(name));
+}
 function gpuOk(info, renderer) {
   const vendor = (info?.vendor ?? "").toLowerCase();
   if (!["nvidia", "amd", "intel"].includes(vendor)) return false;
-  if (vendor === "intel" && /^gen-|lpg/.test(info.architecture ?? "")) return false; // 내장 그래픽
-  const name = String(renderer ?? "");
-  return !(name.toLowerCase().includes(vendor) && SMALL_GPU.some((re) => re.test(name)));
+  return !isSmallGpu(info, renderer);
 }
 function webglRenderer() {
   try {
@@ -69,4 +75,4 @@ const isHidden = (at, now) => {
   return t > 0 && t <= now && now - t < HIDE_MS;
 };
 
-export { HIDE_KEY, gpuOk, hasWebnnGraph, isGuidedChrome, isHidden, isWindowsDesktop, webglRenderer };
+export { HIDE_KEY, gpuOk, hasWebnnGraph, isGuidedChrome, isHidden, isSmallGpu, isWindowsDesktop, webglRenderer };

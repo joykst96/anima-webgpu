@@ -210,7 +210,7 @@ async function runJob(job) {
     return;
   }
   // 정적 그래프(WebNN)는 한 해상도만 받는다. SPEED는 도중에 해상도가 바뀌어 쓸 수 없다.
-  // 동적 그래프(loader.js loadWebnnDit)면 해상도가 다를 때 세션을 그 크기로 다시 만든다(약 8초, 다운로드 없음).
+  // 동적 그래프(loader.js loadWebnnDit)면 해상도가 다를 때 세션을 그 크기로 다시 만든다(약 12초, 다운로드 없음 — loader.js resizeWebnnDit).
   // 참조 이미지(SnapRef)를 쓰는 장이면 여기서 레퍼런스 패스를 돌고 타깃용 그래프의 세션으로 바꾼다(snapref.js webnnSessionForJob).
   if (sess.dit.staticLat && sess.dit.wnnDyn && !job.speed) await webnnSessionForJob(job);
   const sl = sess.dit.staticLat;
