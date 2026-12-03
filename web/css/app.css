@@ -1364,6 +1364,11 @@ label.nx-inline {
   background: var(--color-accent-subtle);
   color: var(--color-accent);
 }
+.nx-seg button:disabled {
+  background: var(--button-disabled-bg);
+  color: var(--button-disabled-fg);
+  cursor: not-allowed;
+}
 .nx-seg button:focus-visible {
   outline-offset: calc(-1 * var(--focus-ring-width));
 }

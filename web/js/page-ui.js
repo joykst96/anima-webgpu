@@ -47,17 +47,26 @@ function initModelPicker() {
     seg.textContent = "";
     const variants = families.get(family) ?? [];
     seg.hidden = !variants.length;
-    for (const v of variants) {
-      if (v.key === key && variants.length > 1) wantTurbo = v.turbo; // 하나뿐인 계열은 고른 것이 아니다
+    if (!variants.length) return;
+    // 버튼은 늘 베이스 · Turbo 두 개. 배포 목록에 없는 쪽(예: Turbo만 있는 모델)은 보이되 누를 수 없다.
+    for (const turbo of [false, true]) {
+      const v = variants.find((x) => x.turbo === turbo);
+      if (v && v.key === key && variants.length > 1) wantTurbo = v.turbo; // 하나뿐인 계열은 고른 것이 아니다
       const b = document.createElement("button");
       b.type = "button";
-      b.setAttribute("aria-pressed", String(v.key === key));
-      b.append(variants.length > 1 ? (v.turbo ? "Turbo" : "베이스") : "");
-      const s = document.createElement("small");
-      s.textContent = `${v.steps}스텝`;
-      b.append(s);
-      b.title = v.turbo ? "빠른 생성 (스텝 수가 적다)" : "원래 모델 (느리지만 CFG·부정 프롬프트가 온전히 동작)";
-      b.onclick = () => pick(v.key);
+      b.append(turbo ? "Turbo" : "베이스");
+      if (v) {
+        const s = document.createElement("small");
+        s.textContent = `${v.steps}스텝`;
+        b.append(s);
+        b.setAttribute("aria-pressed", String(v.key === key));
+        b.title = turbo ? "빠른 생성 (스텝 수가 적다)" : "원래 모델 (느리지만 CFG·부정 프롬프트가 온전히 동작)";
+        b.onclick = () => pick(v.key);
+      } else {
+        b.disabled = true;
+        b.setAttribute("aria-pressed", "false");
+        b.title = turbo ? "이 모델은 Turbo가 없습니다" : "이 모델은 베이스가 없습니다";
+      }
       seg.append(b);
     }
   };
