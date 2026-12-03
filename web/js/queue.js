@@ -3,7 +3,7 @@ import { $, log } from "./dom.js";
 import { genQueue, jobState } from "./queue-state.js";
 import { CTX_LEN, LAT_C } from "./constants.js";
 import { disposeRun, disposeTensor, makeF16Tensor, ort, toF32 } from "./ort.js";
-import { gaussianFill, mulberry32, normalSchedule, sampleCfgppUd10Ab, sampleErSde, sampleEuler, simpleSchedule } from "./sampling.js";
+import { gaussianFill, mulberry32, sampleCfgppUd10Ab, sampleErSde, sampleEuler, sampleEulerAncestral, SCHEDULES } from "./sampling.js";
 import { sampleSpeed } from "./speed.js";
 import { createEasyCache } from "./easycache.js";
 import { createSpectrum, predictedSteps } from "./spectrum.js";
@@ -235,7 +235,9 @@ async function runJob(job) {
 
     const precision = sess.dit.precision; // 같은 시드라도 모드가 다르면 그림이 달라 메타데이터에 남긴다
     const weights = sess.dit.weights; // 저VRAM 모드는 VAE 직전에 sess.dit를 내리므로 미리 읽어 둔다
-    const steps = job.steps,
+    // 시그마 스케줄. beta는 스텝이 많으면 겹치는 칸을 빼 요청보다 짧아질 수 있어(ComfyUI와 같음) 실제 스텝 수는 시그마 수로 센다.
+    const sigmas = (SCHEDULES[job.scheduler] || SCHEDULES.simple)(job.steps);
+    const steps = sigmas.length - 1,
       cfg = job.cfg;
     let seed = job.seed;
     const rand = mulberry32(seed);
@@ -293,10 +295,6 @@ async function runJob(job) {
 
     const x = new Float32Array(LAT_N);
     gaussianFill(x, rand); // σ_max = 1.0
-
-    const sigmas = (
-      job.scheduler === "simple" ? simpleSchedule : normalSchedule
-    )(steps);
 
     // 픽셀 헤드(선택): 마지막 모델 호출의 특징(pixel_feat)과 그 호출의 입력 latent로 VAE 없이 디코드한다 (pixel-head.js).
     // DiT 세션이 특징 출력을 가지고(로드 때 옵션이 켜져 있었음) 헤드가 올라와 있을 때만. 특징을 못 받은 장은 VAE로 디코드한다.
@@ -481,7 +479,7 @@ async function runJob(job) {
       });
     } else {
       const sampler =
-        job.sampler === "er_sde" ? sampleErSde : job.sampler === "cfgpp_ud10_ab" ? sampleCfgppUd10Ab : sampleEuler;
+        { er_sde: sampleErSde, cfgpp_ud10_ab: sampleCfgppUd10Ab, euler_ancestral: sampleEulerAncestral }[job.sampler] || sampleEuler;
       try {
         xf = await sampler(denoise, x, sigmas, rand, onStep);
       } finally {

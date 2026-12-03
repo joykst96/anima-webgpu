@@ -50,6 +50,88 @@ function normalSchedule(steps) {
   sigs.push(0);
   return sigs;
 }
+// ComfyUI beta_scheduler(alpha = beta = 0.6, arXiv:2407.12173) 포팅:
+//   ts = rint(BetaPPF(1 − linspace(0, 1, steps, endpoint=False)) · 999) → model_sampling.sigmas[ts] (위 simple의 1000칸 표),
+//   바로 앞과 같은 칸은 건너뛰고 0을 붙인다. 그래서 스텝이 많으면(Anima 표에서 139스텝부터) 시그마가 요청보다 적다 — ComfyUI도 같다.
+//   scipy.stats.beta.ppf는 정칙화 불완전 베타 I_x(a, b)를 이분법으로 뒤집어 계산하고, numpy.rint처럼 .5는 짝수 쪽으로 반올림한다.
+function lnGamma(z) {
+  // Lanczos (g = 7, n = 9)
+  const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+    12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - lnGamma(1 - z);
+  z -= 1;
+  let a = c[0];
+  const t = z + 7.5;
+  for (let i = 1; i < 9; i++) a += c[i] / (z + i);
+  return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(a);
+}
+// 정칙화 불완전 베타 I_x(a, b) — 연분수(Lentz), Numerical Recipes betacf
+function betaInc(x, a, b) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const front = Math.exp(lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  if (x > (a + 1) / (a + b + 2)) return 1 - betaInc(1 - x, b, a);
+  const TINY = 1e-300;
+  let c = 1,
+    d = 1 - ((a + b) * x) / (a + 1);
+  if (Math.abs(d) < TINY) d = TINY;
+  d = 1 / d;
+  let f = d;
+  for (let m = 1; m <= 500; m++) {
+    const m2 = 2 * m;
+    let num = (m * (b - m) * x) / ((a + m2 - 1) * (a + m2));
+    d = 1 + num * d;
+    if (Math.abs(d) < TINY) d = TINY;
+    c = 1 + num / c;
+    if (Math.abs(c) < TINY) c = TINY;
+    d = 1 / d;
+    f *= d * c;
+    num = (-(a + m) * (a + b + m) * x) / ((a + m2) * (a + m2 + 1));
+    d = 1 + num * d;
+    if (Math.abs(d) < TINY) d = TINY;
+    c = 1 + num / c;
+    if (Math.abs(c) < TINY) c = TINY;
+    d = 1 / d;
+    const del = d * c;
+    f *= del;
+    if (Math.abs(del - 1) < 1e-16) break;
+  }
+  return (front * f) / a;
+}
+function betaPpf(q, a, b) {
+  if (q <= 0) return 0;
+  if (q >= 1) return 1;
+  let lo = 0,
+    hi = 1;
+  for (let i = 0; i < 100; i++) {
+    const mid = (lo + hi) / 2;
+    if (betaInc(mid, a, b) < q) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+function rintHalfEven(v) {
+  const f = Math.floor(v),
+    r = v - f;
+  if (r > 0.5) return f + 1;
+  if (r < 0.5) return f;
+  return f % 2 === 0 ? f : f + 1;
+}
+function betaSchedule(steps, alpha = 0.6, beta = 0.6) {
+  const table = Array.from({ length: 1000 }, (_, j) => shiftSigma((j + 1) / 1000));
+  const total = table.length - 1;
+  const sigs = [];
+  let last = -1;
+  for (let i = 0; i < steps; i++) {
+    const t = rintHalfEven(betaPpf(1 - i / steps, alpha, beta) * total);
+    if (t !== last) sigs.push(table[t]);
+    last = t;
+  }
+  sigs.push(0);
+  return sigs;
+}
+const SCHEDULES = { simple: simpleSchedule, normal: normalSchedule, beta: betaSchedule };
+
 // ───────── 샘플러 (run_pipeline.py 포팅) ─────────
 // denoise(x, σ, curH, curW, last): last = 이번이 마지막 모델 호출(다음 σ가 0) — 픽셀 헤드가 그 호출의 특징을 읽는다(queue.js). 해상도는 기본값(전체).
 async function sampleEuler(denoise, x, sigmas, rand, onStep) {
@@ -61,6 +143,36 @@ async function sampleEuler(denoise, x, sigmas, rand, onStep) {
     else
       for (let k = 0; k < x.length; k++)
         x[k] += ((sn - s) * (x[k] - den[k])) / s;
+    if ((await onStep(i, s, sn, den)) === false) return null; // 중단
+  }
+  return x;
+}
+
+// ComfyUI k_diffusion/sampling.py sample_euler_ancestral 포팅. Anima는 CONST(flow)라 ComfyUI 안에서 sample_euler_ancestral_RF로
+// 갈라지므로 그 식을 옮겼다(eta 1, s_noise 1 × model_sampling.noise_scale(Anima는 1)):
+//   σ↓ = σ_{i+1}·(1 + (σ_{i+1}/σ_i − 1)·eta),  x ← (σ↓/σ_i)·x + (1 − σ↓/σ_i)·den,
+//   x ← ((1−σ_{i+1})/(1−σ↓))·x + 잡음·s_noise·√(σ_{i+1}² − σ↓²·(1−σ_{i+1})²/(1−σ↓)²).  마지막 스텝(σ_{i+1} = 0)은 x = den.
+// 잡음은 er_sde처럼 시드 RNG에서 스텝마다 뽑는다(fillNoise는 대조 시험이 미리 정한 잡음을 넣을 때만 바꾼다).
+async function sampleEulerAncestral(denoise, x, sigmas, rand, onStep, eta = 1.0, sNoise = 1.0, fillNoise = (arr) => gaussianFill(arr, rand)) {
+  const noise = new Float32Array(x.length);
+  for (let i = 0; i < sigmas.length - 1; i++) {
+    const s = sigmas[i],
+      sn = sigmas[i + 1];
+    const den = await denoise(x, s, undefined, undefined, sn === 0);
+    if (sn === 0) x.set(den);
+    else {
+      const sDown = sn * (1 + (sn / s - 1) * eta);
+      const aNext = 1 - sn,
+        aDown = 1 - sDown;
+      const r = sDown / s;
+      if (eta > 0) {
+        const renoise = Math.sqrt(sn * sn - (sDown * sDown * aNext * aNext) / (aDown * aDown));
+        const k = aNext / aDown,
+          c = sNoise * renoise;
+        fillNoise(noise);
+        for (let j = 0; j < x.length; j++) x[j] = k * (r * x[j] + (1 - r) * den[j]) + c * noise[j];
+      } else for (let j = 0; j < x.length; j++) x[j] = r * x[j] + (1 - r) * den[j];
+    }
     if ((await onStep(i, s, sn, den)) === false) return null; // 중단
   }
   return x;
@@ -205,4 +317,4 @@ async function sampleCfgppUd10Ab(denoise, x, sigmas, rand, onStep) {
   return x;
 }
 
-export { gaussianFill, mulberry32, normalSchedule, sampleCfgppUd10Ab, sampleErSde, sampleEuler, simpleSchedule };
+export { betaSchedule, gaussianFill, mulberry32, normalSchedule, sampleCfgppUd10Ab, sampleErSde, sampleEuler, sampleEulerAncestral, SCHEDULES, simpleSchedule };

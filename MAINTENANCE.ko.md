@@ -29,6 +29,7 @@ ComfyUI v0.43 + anima-base-v1.0을 기준(PyTorch fp32)으로 직접 대조한 �
 | 항목 | 결과 |
 |---|---|
 | 스케줄러 `simple`·`normal`, 샘플러 `euler`·`er_sde`·`cfgpp_ud10_ab` | 원본 수식을 옮긴 기준과 ≤2.5e-7 (float32 반올림 수준) |
+| 스케줄러 `beta`, 샘플러 `euler_ancestral` | ComfyUI 함수 자체와 ≤2.2e-7 (`beta_scheduler` 1~200스텝 — 겹치는 칸을 빼 짧아지는 길이까지, `sample_euler_ancestral`은 흉내 모델과 같은 잡음을 넣어서) |
 | SPEED(DCT·스펙트럼 확장) | 원본 `spd_core` 대비 4~6e-8 |
 | 프롬프트 가중치·토큰화 | ComfyUI `token_weights`와 구간·가중치 일치, Qwen 토큰열 일치 |
 | DiT 1회 출력 (같은 입력) | 베이스 0.8~1.7%, Turbo 1.6~3.0% |
@@ -239,6 +240,8 @@ out/
 - `denoised = x − σ·v`(CONST). CFG는 v 공간과 denoised 공간에서 같습니다.
 - `simple`: t = j/1000의 `σ(t) = 3t/(1+2t)` 테이블 1000개에서 위부터 균등 추출 후 0 추가. `normal`: σ_max~σ_min을 선형 분할한 뒤 shift를 한 번 더 적용(ComfyUI 그대로).
 - er_sde(CONST): λ = σ/(1−σ), α = 1−σ, σ₀ = 1이면 shift(1−10⁻⁴)로 옮김.
+- `beta`(α = β = 0.6): 같은 1000칸 테이블에서 rint(BetaPPF(1 − i/steps)·999)번째를 고르고 바로 앞과 같은 칸은 건너뛴 뒤 0 추가 — 139스텝부터는 요청보다 짧아집니다(ComfyUI도 같음).
+- euler_ancestral: CONST 모델이면 ComfyUI는 `sample_euler_ancestral_RF`를 씁니다 — σ↓ = σ_{i+1}·(1 + (σ_{i+1}/σ_i − 1)·eta)까지 Euler 한 걸음, 그다음 x·(1−σ_{i+1})/(1−σ↓)에 잡음 × √(σ_{i+1}² − σ↓²(1−σ_{i+1})²/(1−σ↓)²)을 더함. 잡음은 시드 RNG라 ComfyUI(torch RNG)와 그림이 같지는 않습니다.
 - 텍스트 경로는 이중 토큰화(Qwen3 → hidden, T5 → 어댑터 쿼리), 어댑터 출력 × T5 토큰 가중치 후 512로 0 패딩.
 - 초기 latent는 `randn`(σ₀ = 1), Wan21 latent(16채널, 공간 /8). 픽셀은 16의 배수.
 

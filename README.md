@@ -34,7 +34,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 **Generation**
 - Model picker: choose a model family, then switch between Base (er_sde · 30 steps · CFG 5) and Turbo (Turbo LoRA merged, euler · 8 steps · CFG 1). A deployment can add fine-tunes. Switching to a model that is already downloaded loads it right away (can be turned off in the advanced options).
 - Resolution: multiples of 16, aspect-ratio presets. One graph handles every resolution (dynamic H/W).
-- Samplers: `euler`, `er_sde`, `cfgpp_ud10_ab` (for Base, CFG 2 recommended — 20 steps is 31–34% faster than er_sde at 30). Schedulers: `simple`, `normal`.
+- Samplers: `euler`, `euler_ancestral` (Euler a), `er_sde`, `cfgpp_ud10_ab` (for Base, CFG 2 recommended — 20 steps is 31–34% faster than er_sde at 30). Schedulers: `simple`, `normal`, `beta`.
 - Batch and queue: 1–100 images per click. A `-1` seed is redrawn for every image, and one button puts the seed of the image on screen back in. Queued jobs can be cancelled one by one. `Ctrl+Enter` generates, and the remaining time is shown while generating.
 - **SPEED** (opt-in): starts at low resolution and grows to full resolution mid-schedule via DCT spectrum expansion ([Xiao et al.](https://arxiv.org/abs/2605.18736)). About 45% faster for Turbo at 1024²/1280², with some risk of losing fine detail such as hands. 1024² and 1280² presets only.
 
