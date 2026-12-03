@@ -315,7 +315,9 @@ async function runJob(job) {
 
     // Spectrum(선택): 일부 스텝은 블록 계산을 건너뛰고, 저장한 특징으로 예측한 특징을 머리(sess.ditHead)에만 통과시킨다 (spectrum.js).
     // 본체가 특징 출력을 가진 세션이고(WebNN: <그래프>_sp · 표준 커널: 로드할 때 붙인 spectrum_feat), 머리가 있고,
-    // 스텝당 모델을 한 번 부르는 샘플러(euler·er_sde)일 때만. 기본값이 켬이라 못 쓰는 경우는 조용히 넘어간다:
+    // 스텝당 모델을 한 번 부르는 샘플러(euler·er_sde, 그리고 simple 스케줄러의 euler_ancestral)일 때만. 기본값이 켬이라 못 쓰는 경우는 조용히 넘어간다:
+    //   euler_ancestral은 normal·beta에서 켜면 그림이 흐려지거나 얼룩진다(베이스 30스텝 실측: 선명도 −27~−49%, er_sde·euler는 같은 스케줄러에서 −15~+15%).
+    //   예측한 스텝이 직전에 넣은 잡음에 반응하지 못하는 탓으로 본다 — 참조 구현이 SDE 다단계 샘플러를 막는 까닭과 같다.
     //   건너뛸 스텝이 없는 스텝 수(Turbo 8스텝 등)는 아무 말도 하지 않고, 그 밖의 까닭은 로드한 모델당 한 번만 알린다.
     let sp = null;
     if (job.spectrum && predictedSteps(steps).length) {
@@ -324,7 +326,8 @@ async function runJob(job) {
         sess.dit.spNoted = m;
         log(m, "dim");
       };
-      if (job.speed || !(job.sampler === "euler" || job.sampler === "er_sde")) note("Spectrum — euler·er_sde 샘플러에서만 동작(SPEED와는 같이 쓰지 않음). 끄고 진행");
+      const spSampler = job.sampler === "euler" || job.sampler === "er_sde" || (job.sampler === "euler_ancestral" && job.scheduler === "simple");
+      if (job.speed || !spSampler) note("Spectrum — euler·er_sde 샘플러와 simple 스케줄러의 euler_ancestral에서만 동작(SPEED와는 같이 쓰지 않음). 끄고 진행");
       else if (!(await ensureSpectrumHead())) note(`Spectrum — 지금 로드된 모델에서는 쓸 수 없음${sess.dit.spWhy ? `(${sess.dit.spWhy})` : ""}. 끄고 진행`);
       else sp = createSpectrum(steps);
     }

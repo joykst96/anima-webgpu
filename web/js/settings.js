@@ -7,7 +7,7 @@ const KEY = "anima.settings.v1";
 //   설정을 한 번이라도 저장한 브라우저는 저장된 값을 따른다.
 // easyCache: 변화가 작은 스텝의 DiT 호출 건너뛰기 (다음 생성부터)
 // spectrum: 건너뛰는 스텝의 특징을 예측해 머리만 돌리기 (다음 생성부터, 기본 켬 — spectrum.js). 건너뛸 스텝이 있는 스텝 수(베이스 30스텝 등)와
-//   euler·er_sde 샘플러에서만 듣고, 아니면 조용히 그냥 계산한다. 표준 커널(로드할 때 특징 출력을 붙인다)과 WebNN(<그래프>_sp) 모두.
+//   euler·er_sde 샘플러(euler_ancestral은 simple 스케줄러일 때만)에서만 듣고, 아니면 조용히 그냥 계산한다. 표준 커널(로드할 때 특징 출력을 붙인다)과 WebNN(<그래프>_sp) 모두.
 // webnnWeights: "fp16" | "int8" — WebNN 가중치 (다음 로드부터). int8은 ConvRot(회전 후 int8) 가중치의 동적 그래프(<dit>_wnndr*.onnx,
 //   export/webnn/webnn_q8.py --rot)로 자기 샤드(약 2.1GB)를 따로 받는다. 그 그래프가 없으면 fp16으로 로드한다(loader.js loadWebnnDit).
 // lowVram: VAE 직전에 세션을 전부 내렸다가 장이 끝나면 다시 올린다(VRAM 8GB급용, 다음 생성부터. 표준·빠르게에서만 — loader.js lowVramBeforeVae).
