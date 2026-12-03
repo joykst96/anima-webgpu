@@ -53,6 +53,13 @@ selected: anima_turbo
 # wakaaka_url: https://wakaaka.example.com      # 프롬프트 ${와일드카드}를 받아 올 와카아카 서버 (기본: ${} 참조를 쓰지 않음)
 # sources_title: "파인튜닝 모델 출처"            # 하단 출처 링크 묶음의 제목
 
+# 모델 항목의 선택 필드:
+#   source: https://...                        # 하단 출처 링크
+#   prompt:                                    # 그 모델의 권장 프롬프트 (빠진 쪽은 prompt_defaults). overrides.<variant>.prompt로 변형마다 따로 줄 수도 있다.
+#     positive: "masterpiece, best quality, score_7, safe"
+#     negative: "worst quality, low quality, score_1, score_2, score_3, nsfw"
+#   모델을 바꾸면 프롬프트 칸이 이전 모델의 권장 프롬프트로 시작할 때만 그 앞부분을 새 모델 것으로 갈아 끼운다(뒤에 쓴 내용은 그대로).
+
 models:
   - key: anima
     label: Anima

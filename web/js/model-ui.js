@@ -3,6 +3,7 @@ import { $ } from "./dom.js";
 import { MODELS } from "./config.js";
 import { ditSessions, sess } from "./loader.js";
 import { lora, LORA_DIRTY_MSG } from "./lora.js";
+import { swapPromptDefaults } from "./site.js";
 
 function applyModelSettings() {
   const m = MODELS[$("modelSel").value];
@@ -41,7 +42,11 @@ function updateModelUI() {
   }
 }
 
+let _prevModel = null; // 프롬프트 권장 태그 교체용 직전 모델 (initModelUI에서 초기 선택으로 맞춘다)
 function onModelChange() {
+  const next = $("modelSel").value;
+  if (_prevModel !== null) swapPromptDefaults(_prevModel, next);
+  _prevModel = next;
   applyModelSettings();
   _prevCfg = +$("cfg").value; // 모델 전환으로 바뀐 CFG 동기화
   // 모델 전환 시 CFG=1이면 NegPip 자동 활성화 — 안 켜면 부정 프롬프트가 무시되므로.
@@ -63,6 +68,7 @@ function onModelChange() {
   if (lora.dirty) $("loraStat").textContent = LORA_DIRTY_MSG;
 }
 export function initModelUI() {
+  _prevModel = $("modelSel").value;
   $("negpipChk").addEventListener("change", updateModelUI);
   // CFG 직접 변경: 1 이하로 내려오면 NegPip 자동 활성화(최초), 1 초과면 updateModelUI가 해제.
   _prevCfg = +$("cfg").value;

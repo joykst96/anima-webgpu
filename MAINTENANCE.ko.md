@@ -189,11 +189,14 @@ models:
     label: My Model
     variants: [base, turbo]
     source: https://...       # 선택: 하단 출처 링크
+    prompt:                   # 선택: 이 모델의 권장 프롬프트 (빠진 쪽은 prompt_defaults)
+      positive: "masterpiece, best quality, score_7, safe"
+      negative: "worst quality, low quality, nsfw"
     overrides:                # 선택: variant별 steps·cfg·sampler나 그래프 경로(dit/ditLora)
       turbo: { steps: 6 }
 ```
 
-최상위 `defaults:`는 변형별 스텝·CFG·샘플러 기본값(사용자 설정 모델에도 적용), `selected:`는 처음 선택될 모델, `convert_url:`은 변환 페이지 주소(비우면 `convert/`)입니다. `tag_helper_url:`을 적으면 긍정 프롬프트 옆에 그 주소로 가는 '태그 도우미' 배지가 보이고(비우면 숨김), `sources_title:`은 하단 출처 링크 묶음의 제목입니다(기본 "파인튜닝 모델 출처"). `wakaaka_url:`은 프롬프트의 `${와일드카드}`를 받아 올 와카아카 서버 주소입니다(비우면 `{a|b}`만 쓸 수 있음). 브라우저가 직접 부르므로 그 서버가 `/api/w/{id}/bundle`, `/api/w/{id}/meta`, `/api/users/{username}/wildcards`에 CORS 헤더(`Access-Control-Allow-Origin`)를 붙여야 합니다.
+`prompt:`는 `overrides.<variant>` 아래에도 둘 수 있습니다. 모델을 바꾸면 프롬프트 칸이 이전 모델의 권장 프롬프트로 시작할 때만 그 부분을 새 모델 것으로 갈아 끼웁니다(뒤에 쓴 내용은 그대로, 앞부분을 고쳤으면 그대로 둠). 최상위 `prompt_defaults:`는 사이트 전체 기본값입니다. 최상위 `defaults:`는 변형별 스텝·CFG·샘플러 기본값(사용자 설정 모델에도 적용), `selected:`는 처음 선택될 모델, `convert_url:`은 변환 페이지 주소(비우면 `convert/`)입니다. `tag_helper_url:`을 적으면 긍정 프롬프트 옆에 그 주소로 가는 '태그 도우미' 배지가 보이고(비우면 숨김), `sources_title:`은 하단 출처 링크 묶음의 제목입니다(기본 "파인튜닝 모델 출처"). `wakaaka_url:`은 프롬프트의 `${와일드카드}`를 받아 올 와카아카 서버 주소입니다(비우면 `{a|b}`만 쓸 수 있음). 브라우저가 직접 부르므로 그 서버가 `/api/w/{id}/bundle`, `/api/w/{id}/meta`, `/api/users/{username}/wildcards`에 CORS 헤더(`Access-Control-Allow-Origin`)를 붙여야 합니다.
 
 ## 배포
 

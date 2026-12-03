@@ -107,6 +107,11 @@ def build_model_entries(cfg):
                 "sampler": d.get("sampler", "euler"),
                 "scheduler": d.get("scheduler", "simple"),
             }
+            # 모델별 권장 프롬프트(선택): overrides.<variant>.prompt > 모델의 prompt. 빠진 쪽은 페이지가 prompt_defaults로 채운다.
+            prompt = ov.get("prompt") or m.get("prompt") or {}
+            for k in ("positive", "negative"):
+                if k in prompt:
+                    fields[k] = prompt[k]
             entries.append((model_key, fields))
             options.append((model_key, label))
 
@@ -127,6 +132,9 @@ def render_models_js(entries, base=HTML_INDENT):
         lines.append(f"{base}    cfg: {float(f['cfg'])},")
         lines.append(f"{base}    sampler: {js_str(f['sampler'])},")
         lines.append(f"{base}    scheduler: {js_str(f['scheduler'])},")
+        for k in ("positive", "negative"):
+            if k in f:
+                lines.append(f"{base}    {k}: {js_str(f[k])},")
         lines.append(f"{base}  }},")
     return "\n".join(lines)
 

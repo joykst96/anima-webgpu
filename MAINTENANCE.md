@@ -189,11 +189,14 @@ models:
     label: My Model
     variants: [base, turbo]
     source: https://...       # optional: footer source link
+    prompt:                   # optional: this model's recommended prompts (a missing one falls back to prompt_defaults)
+      positive: "masterpiece, best quality, score_7, safe"
+      negative: "worst quality, low quality, nsfw"
     overrides:                # optional, per variant: steps/cfg/sampler or graph paths (dit/ditLora)
       turbo: { steps: 6 }
 ```
 
-Top-level `defaults:` sets steps/CFG/sampler per variant (also used for custom models), `selected:` the initially selected model, and `convert_url:` the converter page address (empty = `convert/`). `tag_helper_url:` shows a "tag helper" badge next to the positive prompt linking to that address (hidden when empty), and `sources_title:` is the heading of the source links in the footer (the default is the Korean for "Fine-tuned model sources"). `wakaaka_url:` is the wakaaka server that `${wildcard}` references are fetched from (empty = only `{a|b}` works). The browser calls it directly, so that server must send a CORS header (`Access-Control-Allow-Origin`) on `/api/w/{id}/bundle`, `/api/w/{id}/meta` and `/api/users/{username}/wildcards`.
+`prompt:` can also go under `overrides.<variant>`. When the user switches models, the page swaps the old model's recommended prompt for the new one only if the prompt box still starts with it (anything written after it is kept; an edited start is left alone). Top-level `prompt_defaults:` is the site-wide fallback. Top-level `defaults:` sets steps/CFG/sampler per variant (also used for custom models), `selected:` the initially selected model, and `convert_url:` the converter page address (empty = `convert/`). `tag_helper_url:` shows a "tag helper" badge next to the positive prompt linking to that address (hidden when empty), and `sources_title:` is the heading of the source links in the footer (the default is the Korean for "Fine-tuned model sources"). `wakaaka_url:` is the wakaaka server that `${wildcard}` references are fetched from (empty = only `{a|b}` works). The browser calls it directly, so that server must send a CORS header (`Access-Control-Allow-Origin`) on `/api/w/{id}/bundle`, `/api/w/{id}/meta` and `/api/users/{username}/wildcards`.
 
 ## Deployment
 
