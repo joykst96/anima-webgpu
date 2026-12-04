@@ -30,12 +30,15 @@ ComfyUI v0.43 + anima-base-v1.0을 기준(PyTorch fp32)으로 직접 대조한 �
 |---|---|
 | 스케줄러 `simple`·`normal`, 샘플러 `euler`·`er_sde`·`cfgpp_ud10_ab` | 원본 수식을 옮긴 기준과 ≤2.5e-7 (float32 반올림 수준) |
 | 스케줄러 `beta`, 샘플러 `euler_ancestral` | ComfyUI 함수 자체와 ≤2.2e-7 (`beta_scheduler` 1~200스텝 — 겹치는 칸을 빼 짧아지는 길이까지, `sample_euler_ancestral`은 흉내 모델과 같은 잡음을 넣어서) |
+| 초기 잡음 (`web/js/torch-randn.js`) | `torch.manual_seed(seed)` + CPU `torch.randn` float32(torch 2.14.1, Windows, AVX2)와 비트까지 같음 — 32가지: 해상도 4종, 시드 0~2⁶⁴−1·음수, 16의 배수가 아닌 길이, batch 2 |
 | SPEED(DCT·스펙트럼 확장) | 원본 `spd_core` 대비 4~6e-8 |
 | 프롬프트 가중치·토큰화 | ComfyUI `token_weights`와 구간·가중치 일치, Qwen 토큰열 일치 |
 | DiT 1회 출력 (같은 입력) | 베이스 0.8~1.7%, Turbo 1.6~3.0% |
 | 그 오차의 출처 | 가중치 int8(블록 32)은 1% 미만. 활성 int8(DP4A)이 대부분이고, 그중 가장 큰 타임스텝 임베딩 2개 층은 fp32로 둡니다 |
 
-같은 시드라도 ComfyUI와 **같은 그림은 아닙니다.** 초기 잡음 난수(mulberry32 vs `torch.randn`)가 다르기 때문입니다. 같은 초기 잡음을 넣으면 같은 그림이 나옵니다.
+같은 시드면 ComfyUI KSampler(batch 1)와 같은 초기 잡음이 나오므로, `euler`에서는 ComfyUI와 같은 그림이 됩니다. Turbo v1.2b, WebNN fp16, 1024², 8스텝, CFG 1, NegPip, 10장면 × 프롬프트 4가지에서 ComfyUI bf16과의 픽셀 평균 절대 차이는 7.9~12.8입니다. ComfyUI 자체의 int8 ↔ bf16(7.4~13.0)과 같은 크기이고, 예전 난수로는 62~70(다른 그림)이었습니다. 스텝마다 잡음을 더하는 샘플러(`euler_ancestral`, `er_sde`, SPEED의 재잡음)는 여전히 다릅니다. ComfyUI는 그 잡음을 그래픽카드에서 뽑고(`default_noise_sampler`, CUDA `torch.Generator`), torch의 CUDA 커널은 원소를 GPU의 SM 수에 따라 나누므로 값이 그래픽카드마다 달라 페이지에서 재현할 수 없습니다. 페이지는 스텝 잡음에 시드 mulberry32를 그대로 씁니다. `euler_ancestral`(Turbo, 8스텝)에서는 장면·화면 구성·인물 위치는 ComfyUI를 따르고 자세·세부는 다릅니다(차이 43~61, int8 ↔ bf16 5~26).
+
+torch가 잡음을 만드는 방식(2.14.1, 헤더 `ATen/core/MT19937RNGEngine.h`, `ATen/core/TransformationHelper.h`, `ATen/native/cpu/DistributionTemplates.h`, `ATen/native/cpu/avx_mathfun.h`에서 확인): 시드의 하위 32비트로 mt19937을 초기화합니다. 먼저 모든 원소를 균등 난수 `(u32 & 0xFFFFFF)·2⁻²⁴`로 채운 뒤 16개씩 Box–Muller를 합니다(u1 = 1 − x[0..7], u2 = x[8..15], out[j] = r·cos θ, out[j+8] = r·sin θ). 길이가 16의 배수가 아니면 마지막 16칸을 새 균등 난수 16개로 다시 만듭니다(16개 미만은 다른 경로). AVX2 CPU에서 log·sin·cos는 libm이 아니라 `avx_mathfun.h`의 Cephes float32 다항식입니다. 정확한 `Math.log/cos/sin`으로는 17%가 마지막 비트에서 달라집니다. 그 특수화는 AVX2 빌드에만 있습니다. `torch.backends.cpu.get_cpu_capability()`가 다른 값(AVX-512, ARM 등)인 PC에서는 `std::log/cos/sin`을 쓰는 스칼라 판이라, 그런 PC의 ComfyUI는 페이지와 마지막 비트가 다를 수 있습니다(재 보지 않음).
 
 ## 포함하지 않은 것 — 직접 채우기
 
@@ -241,9 +244,9 @@ out/
 - `simple`: t = j/1000의 `σ(t) = 3t/(1+2t)` 테이블 1000개에서 위부터 균등 추출 후 0 추가. `normal`: σ_max~σ_min을 선형 분할한 뒤 shift를 한 번 더 적용(ComfyUI 그대로).
 - er_sde(CONST): λ = σ/(1−σ), α = 1−σ, σ₀ = 1이면 shift(1−10⁻⁴)로 옮김.
 - `beta`(α = β = 0.6): 같은 1000칸 테이블에서 rint(BetaPPF(1 − i/steps)·999)번째를 고르고 바로 앞과 같은 칸은 건너뛴 뒤 0 추가 — 139스텝부터는 요청보다 짧아집니다(ComfyUI도 같음).
-- euler_ancestral: CONST 모델이면 ComfyUI는 `sample_euler_ancestral_RF`를 씁니다 — σ↓ = σ_{i+1}·(1 + (σ_{i+1}/σ_i − 1)·eta)까지 Euler 한 걸음, 그다음 x·(1−σ_{i+1})/(1−σ↓)에 잡음 × √(σ_{i+1}² − σ↓²(1−σ_{i+1})²/(1−σ↓)²)을 더함. 잡음은 시드 RNG라 ComfyUI(torch RNG)와 그림이 같지는 않습니다.
+- euler_ancestral: CONST 모델이면 ComfyUI는 `sample_euler_ancestral_RF`를 씁니다 — σ↓ = σ_{i+1}·(1 + (σ_{i+1}/σ_i − 1)·eta)까지 Euler 한 걸음, 그다음 x·(1−σ_{i+1})/(1−σ↓)에 잡음 × √(σ_{i+1}² − σ↓²(1−σ_{i+1})²/(1−σ↓)²)을 더함. 스텝 잡음은 시드 RNG라(ComfyUI는 그래픽카드에서 뽑음) ComfyUI와 같은 것은 초기 잡음까지입니다.
 - 텍스트 경로는 이중 토큰화(Qwen3 → hidden, T5 → 어댑터 쿼리), 어댑터 출력 × T5 토큰 가중치 후 512로 0 패딩.
-- 초기 latent는 `randn`(σ₀ = 1), Wan21 latent(16채널, 공간 /8). 픽셀은 16의 배수.
+- 초기 latent는 `randn`(σ₀ = 1) — 그 시드의 ComfyUI CPU `torch.randn`과 같은 값(`torch-randn.js`), Wan21 latent(16채널, 공간 /8). 픽셀은 16의 배수.
 
 ## 함정 (다시 구현하기 전에)
 

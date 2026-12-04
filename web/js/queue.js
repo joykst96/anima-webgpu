@@ -3,8 +3,9 @@ import { $, log } from "./dom.js";
 import { genQueue, jobState } from "./queue-state.js";
 import { CTX_LEN, LAT_C } from "./constants.js";
 import { disposeRun, disposeTensor, makeF16Tensor, ort, toF32 } from "./ort.js";
-import { gaussianFill, mulberry32, sampleCfgppUd10Ab, sampleErSde, sampleEuler, sampleEulerAncestral, SCHEDULES } from "./sampling.js";
+import { mulberry32, sampleCfgppUd10Ab, sampleErSde, sampleEuler, sampleEulerAncestral, SCHEDULES } from "./sampling.js";
 import { sampleSpeed } from "./speed.js";
+import { torchRandn } from "./torch-randn.js";
 import { createEasyCache } from "./easycache.js";
 import { createSpectrum, predictedSteps } from "./spectrum.js";
 import { previewLatent } from "./preview.js";
@@ -41,8 +42,11 @@ function enqueueGenerate(expandFor = null) {
     );
     return false;
   }
-  let seed = +$("seed").value;
+  const seedIn = $("seed").value.trim();
+  let seed = +seedIn;
   if (seed < 0) seed = (Math.random() * 0x7fffffff) | 0;
+  // ComfyUI 시드는 2^64−1까지다. Number로 정확하지 않은 큰 정수는 글자 그대로 둔다 — 시작 잡음(torch-randn.js)이 하위 32비트를 정확히 써야 같은 그림이 나온다
+  else if (/^\d+$/.test(seedIn) && !Number.isSafeInteger(seed)) seed = seedIn;
 
   // SPEED 스케줄 파싱 (개발패널 입력). 켜졌을 때만.
   const speedOn = $("speedChk").checked;
@@ -240,6 +244,7 @@ async function runJob(job) {
     const steps = sigmas.length - 1,
       cfg = job.cfg;
     let seed = job.seed;
+    // 스텝 잡음(er_sde · euler_ancestral · SPEED)의 시드 RNG. 시작 잡음은 아래 torchRandn — ComfyUI와 같은 값(스텝 잡음은 ComfyUI가 GPU 생성기로 만들어 맞추지 않는다)
     const rand = mulberry32(seed);
     const useCfg = cfg > 1.0;
 
@@ -294,7 +299,7 @@ async function runJob(job) {
     const sr = await snaprefForJob(job, H, W);
 
     const x = new Float32Array(LAT_N);
-    gaussianFill(x, rand); // σ_max = 1.0
+    torchRandn(x, seed); // σ_max = 1.0. ComfyUI KSampler와 같은 시작 잡음: torch.manual_seed(seed) → torch.randn(CPU float32), batch 1
 
     // 픽셀 헤드(선택): 마지막 모델 호출의 특징(pixel_feat)과 그 호출의 입력 latent로 VAE 없이 디코드한다 (pixel-head.js).
     // DiT 세션이 특징 출력을 가지고(로드 때 옵션이 켜져 있었음) 헤드가 올라와 있을 때만. 특징을 못 받은 장은 VAE로 디코드한다.

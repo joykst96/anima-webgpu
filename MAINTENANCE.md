@@ -30,12 +30,15 @@ Checked directly against ComfyUI v0.43 + anima-base-v1.0 (PyTorch fp32).
 |---|---|
 | Schedulers `simple`/`normal`, samplers `euler`/`er_sde`/`cfgpp_ud10_ab` | ≤2.5e-7 vs a line-by-line port of the originals (float32 rounding) |
 | Scheduler `beta`, sampler `euler_ancestral` | ≤2.2e-7 vs ComfyUI's own functions (`beta_scheduler` at 1–200 steps, including the shorter schedules from dropped duplicates; `sample_euler_ancestral` with a stand-in model and injected noise) |
+| Initial noise (`web/js/torch-randn.js`) | bit-identical to `torch.manual_seed(seed)` + CPU `torch.randn` float32 (torch 2.14.1, Windows, AVX2) — 32 cases: four resolutions, seeds 0 to 2⁶⁴−1 and negative, lengths that are not multiples of 16, batch 2 |
 | SPEED (DCT, spectrum expansion) | 4–6e-8 vs the original `spd_core` |
 | Prompt weighting and tokenization | same spans and weights as ComfyUI `token_weights`, same Qwen token sequence |
 | One DiT call (same input) | Base 0.8–1.7%, Turbo 1.6–3.0% |
 | Where that error comes from | int8 weights (block 32) are under 1%. Most of it is int8 activations (DP4A); the two timestep-embedding layers that contribute the most are kept in fp32 |
 
-The same seed does **not** give the same image as ComfyUI, because the initial-noise RNG differs (mulberry32 vs `torch.randn`). Fed the same initial noise, the images match.
+The same seed gives the same initial noise as ComfyUI's KSampler (batch 1), so with `euler` the image matches ComfyUI's: Turbo v1.2b, WebNN fp16, 1024², 8 steps, CFG 1, NegPip, 10 scenes × 4 prompt sets — mean absolute pixel difference to ComfyUI bf16 7.9–12.8, the same size as ComfyUI's own int8 vs bf16 (7.4–13.0); with the old RNG it was 62–70 (a different image). The samplers that add noise every step (`euler_ancestral`, `er_sde`, and SPEED's re-noise) still differ: ComfyUI draws that noise on the GPU (`default_noise_sampler`, a CUDA `torch.Generator`), and torch's CUDA kernels split the elements by the GPU's SM count, so the values depend on the graphics card and cannot be reproduced in the page. The page keeps its seeded mulberry32 stream for step noise. With `euler_ancestral` (Turbo, 8 steps) the scene, framing and subject placement follow ComfyUI but pose and details differ (difference 43–61, int8 vs bf16 5–26).
+
+How torch makes the noise (2.14.1, read from the headers, `ATen/core/MT19937RNGEngine.h`, `ATen/core/TransformationHelper.h`, `ATen/native/cpu/DistributionTemplates.h`, `ATen/native/cpu/avx_mathfun.h`): mt19937 seeded with the low 32 bits of the seed; every element first gets a uniform `(u32 & 0xFFFFFF)·2⁻²⁴`; then each block of 16 does Box–Muller with u1 = 1 − x[0..7], u2 = x[8..15], out[j] = r·cos θ, out[j+8] = r·sin θ; if the length is not a multiple of 16, the last 16 values are redrawn from 16 new uniforms (lengths under 16 take a different path). On AVX2 CPUs log/sin/cos are the Cephes float32 polynomials in `avx_mathfun.h`, not libm — with exact `Math.log/cos/sin` 17% of the values differ in the last bits. Only the AVX2 build has that specialization: where `torch.backends.cpu.get_cpu_capability()` reports something else (AVX-512, ARM, …) torch uses the scalar version with `std::log/cos/sin`, so ComfyUI on such a machine can differ from the page in the last bits (not measured).
 
 ## Not included — supply your own
 
@@ -241,9 +244,9 @@ out/
 - `simple`: build a 1000-entry table `σ(t) = 3t/(1+2t)` for t = j/1000, sample evenly from the top, append 0. `normal`: split σ_max…σ_min linearly, then apply the shift again (exactly as ComfyUI does).
 - er_sde (CONST): λ = σ/(1−σ), α = 1−σ; σ₀ = 1 is moved to shift(1−10⁻⁴).
 - `beta` (α = β = 0.6): index = rint(BetaPPF(1 − i/steps)·999) into the same 1000-entry table, skipping an index equal to the previous one, then 0 — from 139 steps on the schedule is shorter than requested (ComfyUI does the same).
-- euler_ancestral: for a CONST model ComfyUI runs `sample_euler_ancestral_RF` — σ↓ = σ_{i+1}·(1 + (σ_{i+1}/σ_i − 1)·eta), an Euler step to σ↓, then x·(1−σ_{i+1})/(1−σ↓) plus noise × √(σ_{i+1}² − σ↓²(1−σ_{i+1})²/(1−σ↓)²). Noise comes from the seeded RNG, so images do not match ComfyUI's torch RNG.
+- euler_ancestral: for a CONST model ComfyUI runs `sample_euler_ancestral_RF` — σ↓ = σ_{i+1}·(1 + (σ_{i+1}/σ_i − 1)·eta), an Euler step to σ↓, then x·(1−σ_{i+1})/(1−σ↓) plus noise × √(σ_{i+1}² − σ↓²(1−σ_{i+1})²/(1−σ↓)²). Step noise comes from the seeded RNG (ComfyUI draws it on the GPU), so only the initial noise matches ComfyUI.
 - Dual tokenization on the text path (Qwen3 → hidden, T5 → adapter queries); adapter output × T5 token weights, then zero-padded to 512.
-- Initial latent is `randn` (σ₀ = 1); Wan21 latent (16 channels, spatial /8). Pixel sizes must be multiples of 16.
+- Initial latent is `randn` (σ₀ = 1) — the same values as ComfyUI's CPU `torch.randn` for the seed (`torch-randn.js`); Wan21 latent (16 channels, spatial /8). Pixel sizes must be multiples of 16.
 
 ## Pitfalls (read before reimplementing)
 
