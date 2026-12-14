@@ -1,18 +1,20 @@
 // Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
-// 참조 이미지(SnapRef) 묶음의 화면 동작: 칸 둘 — 파일 고르기(선택 · 끌어다 놓기 · 붙여넣기) · 칸마다 모드 · 지우기 · 모델에 반영
+// 참조 이미지(SnapRef) 묶음의 화면 동작: 칸 셋 — 파일 고르기(선택 · 끌어다 놓기 · 붙여넣기) · 칸마다 모드 · 지우기 · 모델에 반영
 // 참조를 켜고 끄면(칸이 하나라도 차 있는가) DiT 그래프가 달라진다(타깃용 ↔ 원래 그래프) — LoRA처럼 모델을 다시 올려야 적용된다.
-// 한가할 때는 바로 다시 올리고, 생성 중이면 "모델에 반영" 버튼을 남겨 둔다. 둘째 장을 더하거나 모드를 바꾸는 것은 다시 올리지 않는다(다음 생성 때 레퍼런스 패스만 돈다).
+// 한가할 때는 바로 다시 올리고, 생성 중이면 "모델에 반영" 버튼을 남겨 둔다. 장을 더하거나 모드를 바꾸는 것은 다시 올리지 않는다(다음 생성 때 레퍼런스 패스만 돈다).
 // WebNN으로 올린 모델은 다시 올릴 것이 없다 — 참조를 쓰는 장을 시작할 때 세션을 맞춰 만든다(snapref.js webnnSessionForJob).
 import { $, log } from "./dom.js";
 import { ditNeedsReload, ditSessions, loadAll } from "./loader.js";
 import { queueBusy } from "./queue-state.js";
 import { saveSettings, settings } from "./settings.js";
 import { adapterInfo, clearSnaprefCache, referenceTokens, setSnaprefImage } from "./snapref.js";
-import { SNAPREF_SLOTS, snap, snaprefAvailable } from "./snapref-state.js";
+import { DUO_MAX, SNAPREF_SLOTS, duoCount, snap, snaprefAvailable } from "./snapref-state.js";
 
 const SLOTS = Array.from({ length: SNAPREF_SLOTS }, (_, i) => i);
-// 모드의 화면 이름. style은 가지가 있는 어댑터(v2s)에만 있다 — 어댑터 정보를 읽은 뒤 선택지에 더한다.
+// 모드의 화면 이름. style은 가지가 있는 어댑터(v2s · v3)에만 있다 — 어댑터 정보를 읽은 뒤 선택지에 더한다.
+// duo는 칸의 선택지가 아니라 '두 캐릭터' 체크로 고른다(v3) — 켜면 캐릭터 칸의 모드가 두 캐릭터 모드로 바뀐다(snapref.js snapshotSnapref).
 const MODE_LABEL = { cs: "캐릭터 + 그림체", char: "캐릭터", style: "그림체" };
+const NOT_A_CHOICE = new Set(["duo"]);
 const thumbUrls = SLOTS.map(() => null);
 const files = SLOTS.map(() => null); // 칸에 넣은 원본 파일 — 참조 크기를 바꾸면 다시 줄인다
 
@@ -36,6 +38,12 @@ function refresh() {
       tokens = used.reduce((n, s) => n + referenceTokens(s.image), 0); // 단색 배경을 빼면 읽는 토큰이 준다
     notes.push(`${used.map((s) => `${s.image.width}×${s.image.height}`).join(" + ")}로 씀 (토큰 ${tokens}${tokens < all ? ` — 배경 ${all - tokens}개 뺌` : ""})`);
     if (new Set(used.map((s) => s.mode)).size > 1) notes.push("따라 할 것을 섞는 것은 실험 기능입니다(어댑터가 학습한 적 없는 조합)");
+    if (snap.duo) {
+      const chars = duoCount();
+      if (chars > DUO_MAX) notes.push(`두 캐릭터: 캐릭터 칸은 ${DUO_MAX}장까지입니다 — 셋째 장은 '그림체'로 두세요(지금은 두 캐릭터 없이 읽습니다)`);
+      else notes.push(chars > 1 ? "두 캐릭터: 캐릭터 칸마다 다른 캐릭터로 읽습니다" : "두 캐릭터: 다른 한 사람은 프롬프트로 적으세요");
+      if (used.some((s) => s.mode === "char")) notes.push("'캐릭터'와 두 캐릭터를 함께 쓰는 것은 실험 기능입니다(학습한 것은 '캐릭터 + 그림체')");
+    }
     if (pending) notes.push("모델을 다시 올려야 적용됩니다");
   }
   $("snaprefStat").textContent = notes.join(" · ");
@@ -75,7 +83,7 @@ async function onFile(i, e) {
   await applyIfIdle();
 }
 
-// 끌어다 놓거나 붙여넣은 것 중 이미지를 칸에 넣는다(두 장까지) — 빈 칸부터, 다 차 있으면 앞 칸부터 바꾼다. first = 먼저 채울 칸(붙여넣기를 받은 칸).
+// 끌어다 놓거나 붙여넣은 것 중 이미지를 칸에 넣는다(세 장까지) — 빈 칸부터, 다 차 있으면 앞 칸부터 바꾼다. first = 먼저 채울 칸(붙여넣기를 받은 칸).
 // 이미지가 없으면 false. 넣기와 모델 반영은 뒤에서 이어진다(한 번에 반영하려고 차례로 넣은 뒤 한 번만 다시 올린다).
 const isRefImage = (f) => ["image/png", "image/jpeg", "image/webp"].includes(f.type);
 function pickSnaprefFile(files, first = null) {
@@ -140,8 +148,9 @@ async function fillModes() {
     const info = await adapterInfo();
     for (const i of SLOTS) {
       const sel = $(`snaprefMode${i}`);
-      for (const m of info.modes) if (![...sel.options].some((o) => o.value === m)) sel.add(new Option(MODE_LABEL[m] ?? m, m));
+      for (const m of info.modes) if (!NOT_A_CHOICE.has(m) && ![...sel.options].some((o) => o.value === m)) sel.add(new Option(MODE_LABEL[m] ?? m, m));
     }
+    $("snaprefDuoRow").hidden = !(info.modes.includes("duo") && Object.values(info.branches ?? {}).some((b) => b.modes.includes("duo")));
   } catch (e) {
     console.warn(e);
   }
@@ -159,6 +168,11 @@ function initSnaprefUI() {
     $(`btnSnaprefClear${i}`).addEventListener("click", () => onClear(i));
   }
   $("nxSnapref").addEventListener("paste", onPaste);
+  // 두 캐릭터를 켜고 끄면 표준 커널은 타깃용 그래프가 바뀐다(_srT ↔ _srTd) — 참조처럼 한가하면 바로 다시 올린다
+  $("snaprefDuo").addEventListener("change", async (e) => {
+    snap.duo = e.target.checked;
+    await applyIfIdle();
+  });
   $("btnSnaprefApply").addEventListener("click", async () => {
     await loadAll(); // 생성 중이면 loadAll이 안내하고 그만둔다
     refresh();

@@ -186,7 +186,10 @@ def identify_modules(graph, ctx_input="context", fuse_meta=None):
     init_shapes = {i.name: tuple(i.dims) for i in graph.initializer}
     producer, consumers = build_maps(graph)
     node_idx = {id(n): i for i, n in enumerate(graph.node)}
-    ctx_reach = reachable_fwd([ctx_input], consumers, init_names)
+    # NegPip 새 형태(add_negpip.py v4)는 cross-attention의 v_proj가 context_v를 읽는다 — 그것도 context로 본다
+    # (빼면 Softmax 앵커 폴백에서 cross가 self로 잡혀 "self 56 vs cross 0"으로 멈춘다 — WebNN NegPip 그래프를 새로 빌드할 때)
+    ctx_inputs = [ctx_input] + [i.name for i in graph.input if i.name == ctx_input + "_v"]
+    ctx_reach = reachable_fwd(ctx_inputs, consumers, init_names)
 
     # ── attention 그룹: 메타 우선, 실패 시 Softmax 앵커 폴백 ──
     groups = _groups_from_meta(graph, fuse_meta, init_names, init_shapes, node_idx) \

@@ -25,13 +25,16 @@ from safetensors.torch import load_file
 
 def load_adapter(path):
     """anima_ref_kv/1 파일을 읽는다(원본 _Adapter와 따로 쓴 파서 — 나중에 브라우저 워커가 같은 일을 한다).
-    -> dict(meta, ref_t, modes, mode_embed [M, 2048], lora {module: {stream: (down [r, in], up [out, r], scale)}})
-    stream = "ref" | "tgt" | "style"(= branch.style, 레퍼런스 쪽 가지)"""
+    -> dict(meta, ref_t, modes, mode_embed [M, 2048], lora {module: {stream: (down [r, in], up [out, r], scale)}},
+            branches {가지: dict(stream="ref"|"tgt", modes=[…])})
+    stream = "ref" | "tgt" | 가지 이름(anima_ref_kv.branch.<가지> — v2s의 style, v3의 style · duo_ref · duo_tgt).
+    가지는 자기 stream(ref = 레퍼런스 패스, tgt = 타깃 호출) 쪽 LoRA 바로 뒤에 더해진다(원본 _Adapter._read_branches · install)."""
     t = load_file(path)
     with safe_open(path, "pt") as h:
         md = h.metadata() or {}
     meta = json.loads(md.get("snapref") or md.get("anima_ref_kv") or "{}")
     assert meta.get("format") == "anima_ref_kv/1", meta.get("format")
+    specs = meta.get("branches") or {}
     lora = {}
     for key in t:
         if key.endswith(".lora_down"):            # anima_ref_kv.<ref|tgt>.<module>.lora_down
@@ -41,15 +44,28 @@ def load_adapter(path):
         elif key.startswith("anima_ref_kv.branch.") and key.endswith(".down"):   # anima_ref_kv.branch.<branch>.<module>.down
             root = key[: -len("down")]
             stream, name = root[len("anima_ref_kv.branch."):-1].split(".", 1)
-            spec = (meta.get("branches") or {}).get(stream) or {}
-            assert spec.get("stream") == "ref" and spec.get("combine", "add") == "add", spec
+            spec = specs.get(stream) or {}
+            assert spec.get("stream") in ("ref", "tgt") and spec.get("combine", "add") == "add", (stream, spec)
             down, up = t[root + "down"].float(), t[root + "up"].float()
         else:
             continue
         assert not any(k.endswith("_scale") for k in (root + "lora_down_scale", root + "down_scale") if k in t), "FP8 파일은 지원 안 함"
         lora.setdefault(name, {})[stream] = (down, up, float(t[root + "alpha"]) / down.shape[0])
+    found = {s for v in lora.values() for s in v}
+    branches = {b: dict(stream=s["stream"], modes=list(s.get("modes") or [])) for b, s in specs.items() if b in found}
     return dict(meta=meta, ref_t=int(meta.get("ref_t", 10)), modes=list(meta.get("modes", ["cs"])),
-                mode_embed=t["anima_ref_kv.mode_embed"].float(), lora=lora)
+                mode_embed=t["anima_ref_kv.mode_embed"].float(), lora=lora, branches=branches)
+
+
+def branches_for(adapter, mode):
+    """그 모드에서 도는 가지(메타데이터 순서) — 원본 _Adapter.branches_for. char_duo는 duo의 가지를 쓴다."""
+    mode = "duo" if mode == "char_duo" else mode
+    return tuple(b for b, s in adapter["branches"].items() if mode in s["modes"])
+
+
+def row_mode(mode):
+    """레퍼런스 패스가 더하는 mode_embed 행 — 원본 _Adapter.row_mode. char_duo는 char 행."""
+    return "char" if mode == "char_duo" else mode
 
 
 def ref_offsets(adapter, target_lat_hw, ref_lat_hw):
@@ -59,15 +75,22 @@ def ref_offsets(adapter, target_lat_hw, ref_lat_hw):
     return (adapter["ref_t"], round((target_lat_hw[0] // 2) / 2 - hp / 2), round((target_lat_hw[1] // 2) / 2 - wp / 2))
 
 
-STREAMS = ("ref", "tgt", "style")
+STREAMS = ("ref", "tgt", "style")   # lora_scale3의 세 칸. 셋째 칸("style")은 이름만 남은 것 — 지금 모드의 가지 칸이다(style · duo_ref · duo_tgt)
 
 
 class SnapRefDit(torch.nn.Module):
-    def __init__(self, dit, adapter, bake_lora=True, concat=True):
+    def __init__(self, dit, adapter, bake_lora=True, concat=True, branches=None):
         """bake_lora=False: 전용 LoRA 가지를 넣지 않는다(lora_scale 무시). concat=False: 참조 K/V를 잇지 않는다(ref_k/v 무시).
-        둘 다 '트레이스에 넣을 것 / 그래프 수술로 붙일 것'을 가르는 스위치다(내보낼 때는 둘 다 끈다 — export_snapref.py)."""
+        둘 다 '트레이스에 넣을 것 / 그래프 수술로 붙일 것'을 가르는 스위치다(내보낼 때는 둘 다 끈다 — export_snapref.py).
+        branches: lora_scale[2](가지 칸)로 켜는 가지 이름들(branches_for(adapter, mode)). 기본은 style(있으면) — 예전 동작.
+        가지는 자기 stream의 LoRA 바로 뒤에 lora_scale[2] · lora_scale[자기 stream 칸]으로 더한다 — 레퍼런스 패스 (1, 0, 1)에서는 ref 쪽 가지만,
+        타깃 호출 (0, 1, 1)에서는 tgt 쪽 가지만 걸린다(원본: 가지는 자기 stream이 도는 호출에서만). 그래프는 한쪽 가지만 품으므로 lora_scale[2]만 곱한다 — stream 칸이 1일 때 같은 값."""
         super().__init__()
         self.dit = dit
+        if branches is None:
+            branches = tuple(b for b in ("style",) if b in adapter.get("branches", {"style": dict(stream="ref")}))
+        bmeta = adapter.get("branches") or {"style": dict(stream="ref")}
+        self.branches = [(b, STREAMS.index(bmeta[b]["stream"])) for b in branches]
         self.n_blocks = len(dit.blocks)   # 28. 축소본(앞 N블록만)도 받는다 — 40블록(2.9B) 매핑은 넣지 않았다
         self.bake_lora, self.concat = bake_lora, concat
         self.lora = {}          # module name -> {stream: (down, up, scale)} (모델과 같은 device·dtype으로 옮겨 둔다)
@@ -122,10 +145,14 @@ class SnapRefDit(torch.nn.Module):
         def make_hook(streams):
             def hook(mod, args, out):
                 x_ = args[0]
-                for si, s in enumerate(STREAMS):
+                for si, s in enumerate(STREAMS[:2]):
                     if s in streams:
                         down, up, sc = streams[s]
                         out = out + F.linear(F.linear(x_, down), up) * (sc * lora_scale[si])
+                for b, si in self.branches:       # 가지: 메타데이터 순서, 자기 stream 칸이 켜진 호출에서만
+                    if b in streams:
+                        down, up, sc = streams[b]
+                        out = out + F.linear(F.linear(x_, down), up) * (sc * lora_scale[2] * lora_scale[si])
                 return out
             return hook
 

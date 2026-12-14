@@ -32,7 +32,7 @@ WebNN용 그래프(export/webnn/build_webnn.bat 산출물 — 동적 그래프)�
   … --build <그래프가 모여 있는 폴더> --out <매핑표> [--webnn | --webnn-int8] --add-snapref --check
   같은 샤드를 쓰는 그래프라 가중치 배치는 그대로고, 그래프 안 인라인 텐서의 자리만 뽑는다(샤드를 읽지 않는다 — 그래프와 체크포인트만 있으면 된다).
   매핑표에 "snapref": { graphs, copies }가 생기고, 변환기는 '참조 이미지용 그래프도 만들기'를 켰을 때만 그 템플릿을 받아 패치한다.
-  없어도 되는 그래프(optional — style 가지 _srRs, 일부 블록만 읽는 WebNN 변형 _srT_b<범위>)는 --build에 있는 것만 싣고,
+  없어도 되는 그래프(optional — 가지 변형 _srRs · _srRd · _srTd…, 일부 블록만 읽는 WebNN 변형 _srT_b<범위>)는 --build에 있는 것만 싣고,
   변환기는 템플릿 폴더에 없으면 건너뛴다(생성 페이지도 그 그래프가 없으면 그 기능만 빼고 동작한다).
 """
 import argparse
@@ -88,14 +88,16 @@ def snapref_sets(w, build, stem):
     일부 블록만 읽는 WebNN 변형(_srT_b<범위> — subset_ref_blocks.py)은 범위를 여기 적지 않고 --build에 있는 것을 찾는다
     (범위는 web/js/snapref-state.js READ_BLOCKS 한 곳에서 정한다)."""
     out = []
+    # 없어도 되는 것: 가지 변형 — style(_srRs) · 두 캐릭터(v3 duo: _srRd 레퍼런스 패스용, _srTd 타깃용 · 그 '빠르게'/가림/Spectrum 변형)
     if w is None:
         for slot in ("_q8a4fns", "_q8a4fnLs"):
-            out += [(slot + k, False) for k in ("_srT", "_srT_f16", "_srR")] + [(slot + "_srRs", True)]
+            out += [(slot + k, False) for k in ("_srT", "_srT_f16", "_srR")] + [(slot + k, True) for k in ("_srRs", "_srRd", "_srTd", "_srTd_f16")]
         return out
     for slot in ("_q8a4fns", "_q8a4fnLs"):
         for n in ("", "n"):
             g = f"{slot}{w}{n}"
-            out += [(g + k, False) for k in ("_srT", "_srTb", "_srR", "_srT_sp", "_srTb_sp")] + [(g + "_srRs", True)]
+            out += [(g + k, False) for k in ("_srT", "_srTb", "_srR", "_srT_sp", "_srTb_sp")]
+            out += [(g + k, True) for k in ("_srRs", "_srRd", "_srTd", "_srTbd", "_srTd_sp", "_srTbd_sp")]
             ga = actual(build, stem, g) if n else g      # 블록 변형은 실제 파일(별칭)에서 찾고 논리 이름으로 싣는다
             for f in sorted(glob.glob(os.path.join(glob.escape(build), f"{stem}{ga}_srT*_b*.onnx"))):
                 out.append((g + os.path.basename(f)[len(stem) + len(ga):-len(".onnx")], True))
@@ -519,7 +521,7 @@ def add_snapref(args, cand, resolve, w, sd):
     # — initializer 이름은 내보내기가 달라 겹치지 않으므로(값으로 찾는다) 패치 대상 (체크포인트 키, 형식)의 집합으로 견준다.
     def base_patches(variant, suf):
         b, kind = suf.split("_sr", 1)
-        for cand_key in (variant + b + {"T_f16": "_f16"}.get(kind, ""), variant + b):
+        for cand_key in (variant + b + {"T_f16": "_f16", "Td_f16": "_f16"}.get(kind, ""), variant + b):
             if cand_key in m["graphs"]:
                 return cand_key, sorted((pt["key"], pt["kind"]) for pt in m["graphs"][cand_key]["patches"])
         raise SystemExit(f"[snapref] {variant}{suf}: 매핑표에 바탕 그래프가 없음")

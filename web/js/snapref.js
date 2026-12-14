@@ -8,9 +8,13 @@
 //      블록마다 self-attention K/V를 받는다 — (이미지, 모드, 출력 해상도, 모델·LoRA)가 바뀔 때만. 출력 해상도는 최근 두 가지 것을 들고 있다("K/V 보관" 절)
 //   4) K/V를 GPU 버퍼로 올려 두고, 조건 호출의 ref_k_i·ref_v_i에 준다. 무조건 호출은 참조 길이 0(tgt 전용 LoRA는 양쪽 다 켠다).
 // 출력 해상도가 조건인 이유: 참조 토큰의 위치(RoPE)를 타깃 가운데에 맞춰 옮기는데, 그 오프셋이 타깃 크기에 달렸다.
-// 참조는 두 장까지(snap.slots): 2)·3)을 장마다 따로 돌고 K/V를 토큰 축으로 이어 붙인다(원본 노드의 image_2와 같다). 모드는 장마다 고른다 —
+// 참조는 세 장까지(snap.slots): 2)·3)을 장마다 따로 돌고 K/V를 토큰 축으로 이어 붙인다(원본 노드의 image_2 · kludge 노드의 image_3과 같다). 모드는 장마다 고른다 —
 // 원본은 노드 하나에 모드 하나이고 "캐릭터 참조와 그림체 참조를 함께 쓰는 것은 학습한 적이 없다"고 적는다(장마다 다른 모드는 kludge 노드의 mode_2와 같은 실험 기능).
-// style 모드는 가지가 있는 어댑터(snapref_v2s_pre1)에서만: 레퍼런스 패스를 가지가 붙은 그래프(<그래프>_srRs.onnx)로 돈다.
+// style 모드는 가지가 있는 어댑터(snapref_v2s_pre1 · v3)에서만: 레퍼런스 패스를 가지가 붙은 그래프(<그래프>_srRs.onnx)로 돈다.
+// '두 캐릭터'(v3의 duo 모드, snap.duo): 칸마다 캐릭터 하나 — 캐릭터 칸의 모드가 cs → duo · char → char_duo(char의 mode 행)로 바뀐다(원본 노드 DUO_OF).
+//   캐릭터 칸은 두 장까지(DUO_MAX — kludge 노드와 같다). 셋째 장은 '그림체'로 넣는다. 캐릭터 칸이 셋이면 두 캐릭터 없이 읽는다(duoActive).
+//   레퍼런스 패스는 duo_ref 가지가 붙은 그래프(<그래프>_srRd), 타깃은 duo_tgt 가지가 붙은 그래프(<그래프>_srTd)로 돈다. duo_tgt는 참조를 읽는 호출에만 켠다
+//   (lora_scale3[2] = 1 — 무조건 호출은 0. tgt LoRA 자체는 종전대로 모든 호출). style 칸은 그대로 style. '캐릭터' 블록 줄이기(READ_BLOCKS)는 char_duo에 쓰지 않는다.
 // WebNN으로 올린 모델은 3)·4)가 다르다 — 이 파일의 "WebNN 경로" 절.
 import { log } from "./dom.js";
 import { PATHS } from "./config.js";
@@ -20,7 +24,7 @@ import { cachedFetch, cacheTally, createSession, createWebnnRefSession, loadSnap
 import { loraGraphScale } from "./lora.js";
 import { encodePrompt } from "./prompt.js";
 import { beginPrep, endPrep, prepProgress, prepStep } from "./snapref-prep.js";
-import { hasSnaprefInputs, idleSnaprefFeed, inBlocks, snap } from "./snapref-state.js";
+import { DUO_MAX, adapterInfo, branchFor, duoActive, duoCount, duoMode, hasSnaprefInputs, idleSnaprefFeed, inBlocks, rowMode, snap } from "./snapref-state.js";
 
 const REF_MEGAPIXELS = 1.0; // 원본 노드의 기본값 (참조를 이 넓이 이하로 줄인다 — 키우지는 않는다)
 const ENC_HALO = 16; // 인코더 앞부분을 띠로 나눌 때의 겹침(latent 줄). 수용영역이 위 11 / 아래 10줄이라 11 이상이면 한 번에 돌린 것과 같다
@@ -333,17 +337,14 @@ function refOffsets(info, latH, latW, refH, refW) {
     wp = Math.floor(refW / 2);
   return [info.ref_t, roundHalfEven(Math.floor(latH / 2) / 2 - hp / 2), roundHalfEven(Math.floor(latW / 2) / 2 - wp / 2)];
 }
-async function adapterInfo() {
-  if (!snap.info) {
-    const res = await fetch(PATHS.snapref.adapter + ".json");
-    if (!res.ok) throw new Error(`어댑터 정보(${PATHS.snapref.adapter}.json)를 받지 못함: ${res.status}`);
-    snap.info = await res.json();
-  }
-  return snap.info;
-}
 const f16 = (f32) => (HAS_F16 ? new Float16Array(f32) : f32ToF16(f32));
-// 그 모드가 타는 어댑터의 전용 가지(v2s의 style). 가지를 타는 모드는 가지가 붙은 레퍼런스 패스용 그래프(<그래프>_srRs.onnx)로 돈다. 없으면 null.
-const branchOf = (info, mode) => Object.keys(info.branches ?? {}).find((b) => info.branches[b].modes.includes(mode)) ?? null;
+// 그 모드의 레퍼런스 패스가 타는 가지의 접미("s" = style, "d" = duo_ref, "" = 가지 없음). 가지를 타는 모드는 가지가 붙은 레퍼런스 패스용 그래프(<그래프>_srR<접미>.onnx)로 돈다.
+const refSfx = (info, mode) => branchFor(info, mode, "ref")?.suffix ?? "";
+// 이 참조들의 타깃 호출이 duo_tgt 가지를 타는가(캐릭터 칸이 두 캐릭터 모드) — 원본 mix: 읽는 그림 가운데 하나라도 그 모드면 켠다
+const usesTgtBranch = (info, refs) => refs.some((r) => branchFor(info, r.mode, "tgt"));
+// 두 캐릭터용 그래프가 없는 모델: 칸의 모드를 두 캐릭터 이전으로 돌린다(duo → cs, char_duo → char)
+const UNDUO = { duo: "cs", char_duo: "char" };
+const withoutDuo = (refs) => refs.map((r) => (UNDUO[r.mode] ? { ...r, mode: UNDUO[r.mode] } : r));
 const sayRef = (m) => log(m, "dim"); // 화면 표시는 prepStep(snapref-prep.js)이 한다
 // 아직 잠재가 없는 참조를 인코딩한다 (snap.latents: 이미지 seq → 잠재)
 async function ensureLatents(refs) {
@@ -356,7 +357,10 @@ async function ensureLatents(refs) {
   }
 }
 function checkModes(info, todo) {
-  for (const { ref } of todo) if (!info.modes.includes(ref.mode)) throw new Error(`이 어댑터에는 "${ref.mode}" 모드가 없음 (있는 모드: ${info.modes.join(", ")})`);
+  for (const { ref } of todo) {
+    const ok = info.modes.includes(rowMode(ref.mode)) && (!UNDUO[ref.mode] || (info.modes.includes("duo") && !!branchFor(info, ref.mode, "ref")));
+    if (!ok) throw new Error(`이 어댑터에는 "${ref.mode}" 모드가 없음 (있는 모드: ${info.modes.join(", ")})`);
+  }
 }
 
 // todo([{ ref: { image, mode, trim, blocks } }])의 K/V 조각을 만든다 → [{ tokens, blocks, cpu: { ref_k_i / ref_v_i: { data(fp16 배열), dims } } }] (todo 순서).
@@ -375,7 +379,7 @@ async function runReferencePasses(job, latH, latW, todo) {
   try {
     await prepStep("encode");
     await ensureLatents(todo.map((t) => t.ref));
-    const open = (lat, branch) => loadSnaprefRefSession(job.modelKey, prepProgress, branch);
+    const open = (lat, sfx) => loadSnaprefRefSession(job.modelKey, prepProgress, sfx);
     return await referencePasses(latH, latW, todo, info, ctx, open, groups);
   } finally {
     disposeTensor(ctx.ctx);
@@ -387,20 +391,20 @@ async function runReferencePasses(job, latH, latW, todo) {
     endPrep();
   }
 }
-// 세션 하나로 돌 수 있는 참조끼리 묶어 돈다(groupRefs) — sessionKey(lat, branch)가 같은 것끼리: 가지 유무(그래프가 다르다), WebNN이면 참조 크기도(형상 고정).
-// openRef(lat, branch) = 레퍼런스 패스용 세션을 만든다(표준: _srR / _srRs 그래프의 WebGPU 세션 · WebNN: 참조 크기로 고정한 WebNN 세션). 없으면 null.
+// 세션 하나로 돌 수 있는 참조끼리 묶어 돈다(groupRefs) — sessionKey(lat, sfx)가 같은 것끼리: 가지(그래프가 다르다), WebNN이면 참조 크기도(형상 고정).
+// openRef(lat, sfx) = 레퍼런스 패스용 세션을 만든다(표준: _srR · _srRs · _srRd 그래프의 WebGPU 세션 · WebNN: 참조 크기로 고정한 WebNN 세션). 없으면 null.
 function groupRefs(todo, info, sessionKey) {
   const groups = new Map();
   todo.forEach((t, i) => {
     const { image } = t.ref,
-      k = sessionKey({ h: image.height / 8, w: image.width / 8 }, !!branchOf(info, t.ref.mode)); // 잠재의 크기 = 참조 크기 / 8 (encodeReference)
+      k = sessionKey({ h: image.height / 8, w: image.width / 8 }, refSfx(info, t.ref.mode)); // 잠재의 크기 = 참조 크기 / 8 (encodeReference)
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(i);
   });
   return [...groups.values()];
 }
-const stdKey = (lat, branch) => (branch ? "s" : "");
-const wnnKey = (lat, branch) => `${branch ? "s" : ""}|${lat.h}x${lat.w}`;
+const stdKey = (lat, sfx) => sfx;
+const wnnKey = (lat, sfx) => `${sfx}|${lat.h}x${lat.w}`;
 // 화면에 보일 준비 단계 (snapref-prep.js): 인코딩(할 것이 있으면) → 묶음마다 세션 올리기 · 패스 → 생성용 세션 되돌리기
 const prepSteps = (todo, groups, restore) => [
   ...(todo.some((t) => !snap.latents.has(t.ref.image.seq)) ? ["encode"] : []),
@@ -411,11 +415,11 @@ async function referencePasses(latH, latW, todo, info, ctx, openRef, groups) {
   const out = new Array(todo.length);
   for (const idx of groups) {
     const first = todo[idx[0]].ref,
-      branch = !!branchOf(info, first.mode);
+      sfx = refSfx(info, first.mode);
     sayRef("참조 이미지 — 레퍼런스 패스용 모델 올리는 중...");
     await prepStep("load");
-    const ref = await openRef(snap.latents.get(first.image.seq), branch);
-    if (!ref) throw new Error(branch ? `이 모델에는 "${first.mode}" 모드의 레퍼런스 패스용 그래프가 없음` : "이 모델에는 SnapRef 레퍼런스 패스용 그래프가 없음");
+    const ref = await openRef(snap.latents.get(first.image.seq), sfx);
+    if (!ref) throw new Error(sfx ? `이 모델에는 "${first.mode}" 모드의 레퍼런스 패스용 그래프가 없음` : "이 모델에는 SnapRef 레퍼런스 패스용 그래프가 없음");
     try {
       await prepStep("pass");
       for (const [n, i] of idx.entries()) {
@@ -431,7 +435,7 @@ async function referencePasses(latH, latW, todo, info, ctx, openRef, groups) {
 // 참조 하나를 레퍼런스용 세션에 한 번 통과시킨다. K/V는 그래프가 낸 레이아웃 그대로 받아 둔다: 표준 (1, 토큰, 2048) / WebNN K (1,16,128,토큰) · V (1,16,토큰,128).
 async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW, info, ctx) {
   const lat = snap.latents.get(img.seq),
-    mi = info.modes.indexOf(mode),
+    mi = info.modes.indexOf(rowMode(mode)), // char_duo는 char 행(원본 row_mode)
     own = [];
   const t = (type, data, dims) => {
     const x = new ort.Tensor(type, data, dims);
@@ -447,7 +451,7 @@ async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW
       context: ctx.ctx,
       pos_off: t("float32", Float32Array.from(refOffsets(info, latH, latW, lat.h, lat.w)), [3]),
       mode_vec: t("float32", Float32Array.from(info.mode_embed[mi]), [1, 1, HIDDEN]),
-      lora_scale3: t("float32", Float32Array.of(1, 0, branchOf(info, mode) ? 1 : 0), [3]), // (ref, tgt, style 가지)
+      lora_scale3: t("float32", Float32Array.of(1, 0, refSfx(info, mode) ? 1 : 0), [3]), // (ref, tgt, 가지 — style · duo_ref)
     };
     if (ref.inputNames.includes("context_v")) feed.context_v = ctx.ctx; // 참조 쪽 문맥에는 음수 가중치가 없다 — value용도 같은 텐서
     if (ref.inputNames.includes("negpip_mask")) feed.negpip_mask = t("float16", f16(new Float32Array(CTX_LEN).fill(1)), [1, CTX_LEN, 1]); // 옛 형태의 그래프
@@ -594,11 +598,14 @@ function clearSnaprefCache() {
 
 // ───────── 생성 한 장의 입력 ─────────
 // 큐에 넣을 때의 참조 상태 (queue.js enqueueGenerate): { refs: [{ image, mode, trim }, …] } — 칸 순서대로, 채운 칸만. 참조를 쓰지 않으면 null.
+// '두 캐릭터'를 켰으면(어댑터에 duo가 있고 캐릭터 칸이 두 장 이하일 때만 켜진다) 캐릭터 칸의 모드를 두 캐릭터 모드로 적는다(cs → duo, char → char_duo).
 function snapshotSnapref() {
-  const refs = snap.slots.filter((s) => s.image).map((s) => ({ image: s.image, mode: s.mode, trim: !!snap.trimBg }));
+  const duo = duoActive();
+  if (snap.duo && !duo && duoCount() > DUO_MAX) log(`참조 이미지 — 두 캐릭터는 캐릭터 칸 ${DUO_MAX}장까지(지금 ${duoCount()}장). 두 캐릭터 없이 생성`, "err");
+  const refs = snap.slots.filter((s) => s.image).map((s) => ({ image: s.image, mode: duoMode(s.mode, duo), trim: !!snap.trimBg }));
   return snap.enabled && refs.length ? { refs } : null;
 }
-// 생성 정보에 적을 말: "cs" / "char+style"
+// 생성 정보에 적을 말: "cs" / "char+style" / "duo+duo"
 const snaprefLabel = (sr) => sr.refs.map((r) => r.mode).join("+");
 
 // 이 장의 DiT 호출에 더할 입력 { pos, neg, used, dispose }. pos = 조건 호출, neg = 무조건 호출(참조 길이 0).
@@ -626,12 +633,23 @@ async function snaprefForJob(job, latH, latW) {
     return off;
   }
   try {
+    const info = await adapterInfo();
+    let refs = job.snapref.refs;
+    // '두 캐릭터': duo_tgt 가지가 붙은 타깃용 그래프(_srTd)로 올라와 있어야 한다. 아니면(그 모델에 없음 · 켜기 전에 올린 모델) 두 캐릭터 없이
+    if (usesTgtBranch(info, refs) && sess.dit.snaprefKind !== "Td") {
+      log(sess.dit.requestedSnapref === "Td" ? "참조 이미지 — 이 모델에는 두 캐릭터용 그래프가 없음. 두 캐릭터 없이 생성" : "참조 이미지 — 지금 로드된 모델에는 두 캐릭터가 적용되지 않음(모델을 다시 로드하면 적용). 두 캐릭터 없이 생성", "dim");
+      refs = withoutDuo(refs);
+    }
+    const duo = usesTgtBranch(info, refs);
     const base = [job.modelKey, loadState.ditGen].join("|");
-    const kv = await ensureKv(base, `${latH}x${latW}`, withBlocks(job.snapref.refs), (todo) => runReferencePasses(job, latH, latW, todo));
+    const kv = await ensureKv(base, `${latH}x${latW}`, withBlocks(refs), (todo) => runReferencePasses(job, latH, latW, todo));
     const refFeed = await uploadKv(kv); // 읽지 않는 블록은 여기에 없다 → on.feed의 길이 0 입력이 간다
     idle.own.forEach(disposeTensor);
-    const on = idleSnaprefFeed(sess.dit, [0, 1, 0]); // tgt 전용 LoRA는 참조를 쓰는 장의 모든 호출에 켠다
-    return { pos: { ...on.feed, ...refFeed }, neg: on.feed, used: true, dispose: () => on.own.forEach(disposeTensor) };
+    // tgt 전용 LoRA는 참조를 쓰는 장의 모든 호출에 켠다. duo_tgt 가지(셋째 칸)는 참조를 읽는 호출(조건 호출)에만
+    const on = idleSnaprefFeed(sess.dit, [0, 1, 0]),
+      onRef = duo ? idleSnaprefFeed(sess.dit, [0, 1, 1]) : on;
+    const dispose = () => new Set([...on.own, ...onRef.own]).forEach(disposeTensor);
+    return { pos: { ...onRef.feed, ...refFeed }, neg: on.feed, used: true, dispose };
   } catch (e) {
     console.error(e);
     log(`참조 이미지를 쓰지 못함 — ${e.message}. 참조 없이 생성`, "err");
@@ -644,7 +662,7 @@ async function snaprefForJob(job, latH, latW) {
 //   참조를 쓰는 장   생성용 세션 내림 → 인코딩(WebGPU) → 레퍼런스 패스용 세션(<그래프>_srR, 참조 크기) → K/V를 CPU로 → 내림
 //                    → 타깃용 세션(<그래프>_srT, 타깃 크기 + 참조 토큰 수 고정) → K/V를 GPU 텐서(MLTensor)로 올림
 //   참조를 안 쓰는 장 원래 그래프의 세션(해상도만 맞춘다)
-// 참조가 두 장이면 레퍼런스 패스용 세션을 참조 크기마다 만든다(크기가 같으면 한 번). 타깃용 세션의 참조 토큰 수는 두 장의 합이다.
+// 참조가 여러 장이면 레퍼런스 패스용 세션을 참조 크기마다 만든다(크기가 같으면 한 번). 타깃용 세션의 참조 토큰 수는 모든 장의 합이다.
 // K/V는 그래프의 MatMul 피연산자 레이아웃 그대로다: ref_k_i (1,16,128,토큰) · ref_v_i (1,16,토큰,128), fp16.
 // 타깃용 그래프에는 pos_off·mode_vec·tgt 전용 LoRA 스케일이 상수로 굳혀 있어 입력은 참조 K/V뿐이다.
 // 무조건 호출(CFG > 1)은 참조를 읽지 않아야 하는데 참조 길이를 0으로 줄 수 없다 → 가림 변형(<그래프>_srTb)을 쓴다:
@@ -659,8 +677,12 @@ async function webnnSessionForJob(job) {
     H = job.pxH / 8,
     W = job.pxW / 8;
   const mask = job.cfg > 1; // 무조건 호출이 있는 장
-  const fits = (refN, tag = "") =>
-    !sess.dit.released && (sess.dit.refN || 0) === refN && (!refN || (!!sess.dit.refPad === mask && (sess.dit.refTag || "") === tag)) && sess.dit.staticLat.h === H && sess.dit.staticLat.w === W;
+  const fits = (refN, tag = "", duo = false) =>
+    !sess.dit.released &&
+    (sess.dit.refN || 0) === refN &&
+    (!refN || (!!sess.dit.refPad === mask && (sess.dit.refTag || "") === tag && !!sess.dit.refDuo === duo)) &&
+    sess.dit.staticLat.h === H &&
+    sess.dit.staticLat.w === W;
   // 해상도가 바뀌었거나 참조를 지운 장 — 세션을 다시 만드는 10초 안팎도 준비로 보인다
   const plain = async () => {
     if (fits(0)) return;
@@ -681,17 +703,26 @@ async function webnnSessionForJob(job) {
     // K/V는 가림 여부와 무관하다(레퍼런스 패스는 같다). 올려 둔 텐서의 모양만 다르다 → 가림 여부가 바뀌면 CPU 사본에서 다시 올린다(uploadKvWebnn)
     const base = ["webnn", key, loadState.ditGen].join("|");
     // 참조가 전부 같은 블록 범위만 읽고 그 변형 그래프가 있으면 줄여 읽는다. 아니면 전부 읽는다(조각도 28블록 것으로 만든다)
-    let refs = withBlocks(job.snapref.refs);
+    // '두 캐릭터': duo 가지가 붙은 변형(_srTd · _srTbd + _srRd)이 있어야 한다. 없으면 두 캐릭터 없이
+    const info = await adapterInfo();
+    let src = job.snapref.refs;
+    if (usesTgtBranch(info, src) && !(await webnnSnaprefAvailable(key, mask, "", true))) {
+      log(`참조 이미지 — 이 모델의 WebNN 그래프에는 두 캐릭터용 그래프가 없음${mask ? "(CFG > 1용)" : ""}. 두 캐릭터 없이 생성`, "dim");
+      src = withoutDuo(src);
+    }
+    const duo = usesTgtBranch(info, src);
+    let refs = withBlocks(src);
     const tags = new Set(refs.map((r) => (r.blocks ? r.blocks.join("-") : "")));
-    let tag = tags.size === 1 ? [...tags][0] : "";
+    let tag = tags.size === 1 && !duo ? [...tags][0] : ""; // 블록 줄인 변형에는 duo 가지가 없다(char_duo는 줄이지 않는다)
     if (tag && !(await webnnSnaprefAvailable(key, mask, tag))) tag = "";
-    if (!tag) refs = withBlocks(job.snapref.refs, true);
+    if (!tag) refs = withBlocks(src, true);
     const kv = await ensureKv(base, `${H}x${W}`, refs, (todo) => runReferencePassesWebnn(job, H, W, todo), "webnn");
     kv.tag = tag;
-    if (!fits(kv.tokens, tag)) {
+    kv.duo = duo;
+    if (!fits(kv.tokens, tag, duo)) {
       beginPrep(["restore"]); // 받아 둔 K/V를 쓰는 장은 여기서 시작한다
       await prepStep("restore");
-      if (!(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag, prepProgress))) throw new Error("타깃용 세션을 만들지 못함");
+      if (!(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag, prepProgress, duo))) throw new Error("타깃용 세션을 만들지 못함");
     }
   } catch (e) {
     console.error(e);
@@ -720,7 +751,7 @@ async function runReferencePassesWebnn(job, latH, latW, todo) {
         if (parked) await restoreWebgpuShared(parked);
       }
     }
-    const open = (lat, branch) => createWebnnRefSession(job.modelKey, lat.h, lat.w, branch, prepProgress);
+    const open = (lat, sfx) => createWebnnRefSession(job.modelKey, lat.h, lat.w, sfx, prepProgress);
     return await referencePasses(latH, latW, todo, info, ctx, open, groups);
   } finally {
     disposeTensor(ctx.ctx);
@@ -729,6 +760,7 @@ async function runReferencePassesWebnn(job, latH, latW, todo) {
 // K/V를 MLTensor로 올려 둔다(세션과 같은 MLContext). CPU 사본은 그대로 둔다 — 해상도나 가림 여부가 바뀌면 거기서 다시 올린다("K/V 보관" 절).
 // 컨텍스트를 못 만든 브라우저에서는 CPU 텐서를 그대로 넘긴다(스텝마다 올라가 느리다).
 // 가림 변형 세션(s.refPad = P)이면 K를 128 + P행으로 올리고(덧붙인 행 0), 무조건 호출용 입력(feedNeg)도 만든다.
+// 두 캐릭터 세션(s.refDuo)은 lora_scale3이 입력이다 — 조건 호출 (0, 1, 1) · 무조건 호출 (0, 1, 0)(duo_tgt 가지는 참조를 읽는 호출에만).
 const MASK_BIAS = -30000; // 참조 key의 점수에 더할 값 (fp16 범위 안에서 softmax 가중치가 0이 된다)
 const F16 = HAS_F16 ? Float16Array : null;
 // 조각들을 토큰 축으로 이어 붙인 텐서 하나의 데이터: K (1,16,128 + P,R) — 행마다 조각을 차례로 / V (1,16,R,128) — 헤드마다 조각을 차례로. R = 토큰 합
@@ -751,7 +783,7 @@ async function uploadKvWebnn(kv, s) {
   const mlctx = s.wnnDyn.ctx,
     ortW = await loadOrtWebnn(),
     P = s.refPad || 0;
-  if (kv.gpu && kv.gpu.ctx === mlctx && kv.gpu.pad === P) return kv.gpu;
+  if (kv.gpu && kv.gpu.ctx === mlctx && kv.gpu.pad === P && kv.gpu.duo === !!s.refDuo) return kv.gpu;
   if (P && !F16) throw new Error("이 브라우저에는 Float16Array가 없어 무조건 호출용 가림 입력을 만들 수 없음");
   dropGpu(kv);
   const mls = [];
@@ -777,7 +809,12 @@ async function uploadKvWebnn(kv, s) {
     feedNeg = { ...feed };
     for (const name of Object.keys(feed)) if (name.startsWith("ref_k_")) feedNeg[name] = mt;
   }
-  kv.gpu = { ctx: mlctx, mls, feed, feedNeg, pad: P };
+  if (s.refDuo) {
+    feed.lora_scale3 = new ortW.Tensor("float32", Float32Array.of(0, 1, 1), [3]);
+    if (feedNeg === feed) feedNeg = { ...feed };
+    feedNeg.lora_scale3 = new ortW.Tensor("float32", Float32Array.of(0, 1, 0), [3]);
+  }
+  kv.gpu = { ctx: mlctx, mls, feed, feedNeg, pad: P, duo: !!s.refDuo };
   return kv.gpu;
 }
 async function snaprefFeedWebnn(job, none) {
@@ -785,7 +822,7 @@ async function snaprefFeedWebnn(job, none) {
   if (!job.snapref) return none;
   if (!s.wnnDyn) log("참조 이미지 — 이 모델의 WebNN 그래프(정적)에서는 쓰지 않음. 참조 없이 생성", "dim");
   else if (job.speed) log("참조 이미지 — SPEED(도중에 해상도가 바뀜)에서는 쓰지 않음. 참조 없이 생성", "dim");
-  if (!s.refN || !snap.kv || snap.kv.layout !== "webnn" || snap.kv.tokens !== s.refN || (snap.kv.tag || "") !== (s.refTag || "")) return none; // 참조 없이 만드는 까닭은 webnnSessionForJob이 이미 알렸다
+  if (!s.refN || !snap.kv || snap.kv.layout !== "webnn" || snap.kv.tokens !== s.refN || (snap.kv.tag || "") !== (s.refTag || "") || !!snap.kv.duo !== !!s.refDuo) return none; // 참조 없이 만드는 까닭은 webnnSessionForJob이 이미 알렸다
   try {
     const g = await uploadKvWebnn(snap.kv, s);
     return { pos: g.feed, neg: g.feedNeg, used: true, dispose() {} };

@@ -4,6 +4,8 @@ SnapRef — 내보낸 그래프(export_snapref.py 또는 그 뒤 후처리·수�
 기준은 패치하지 않은 ComfyUI 연산으로 돈 래퍼(원본 노드와 대조해 맞춘 것), 그래프는 ORT CPU.
 ComfyUI portable 루트에서:
   python_embeded/python.exe -u <이 파일> --comfyui ComfyUI --onnx <graph.onnx> --io <export가 쓴 .io.json> [--mode cs] [--target 66x90] [--ref 80x56]
+  모드에 가지가 있으면(v3: style · duo · char_duo) 가지가 붙은 그래프를 준다: --ref-onnx <…_srRs / _srRd>, duo · char_duo면 --onnx <…_srTd>.
+  --adapter로 io.json의 어댑터를 바꿀 수 있다(같은 모양의 어댑터 — v2a로 만든 그래프에 v3 가중치 bin을 물렸을 때의 대조).
 그래프에 있는 입력만 채운다(NegPip의 context_v = context, 사용자 LoRA 슬롯의 lora_scale = 0).
   E1 전부 0(참조 길이 0)        vs 모델 원래 계산          — 원래 그래프와 같은 일을 하는가
   E2 레퍼런스 패스 K/V·v_pred   vs 래퍼
@@ -35,12 +37,13 @@ ap.add_argument("--ref-onnx", default=None, dest="ref_onnx", help="레퍼런스 
 ap.add_argument("--baseline-onnx", default=None, dest="baseline_onnx", help="지금 쓰는 그래프(같은 체크포인트). 전부 0일 때 이 그래프와 같은 값을 내는지 본다")
 ap.add_argument("--dump", default=None, help="입력과 래퍼의 기준 출력을 이 폴더에 raw로 쓴다(브라우저 대조용)")
 ap.add_argument("--dump-only", action="store_true", dest="dump_only")
+ap.add_argument("--adapter", default=None, help="래퍼가 읽을 어댑터(기본: io.json의 것)")
 a = ap.parse_args()
 io = json.load(open(a.io))
 setup_comfyui(a.comfyui)
 import comfy.sd  # noqa: E402
 import onnxruntime as ort  # noqa: E402
-from snapref_wrapper import SnapRefDit, load_adapter, ref_offsets  # noqa: E402
+from snapref_wrapper import SnapRefDit, branches_for, load_adapter, ref_offsets, row_mode  # noqa: E402
 
 dev = "cuda"
 patcher = comfy.sd.load_diffusion_model(io["ckpt"], model_options={"dtype": torch.float32})
@@ -55,8 +58,12 @@ if io.get("lora"):
     dm.eval().to(dev)
 dm.blocks = dm.blocks[:io["blocks"]]
 N = io["blocks"]
-ad = load_adapter(io["adapter"])
-w = SnapRefDit(dm, ad).eval()
+ad = load_adapter(a.adapter or io["adapter"])
+BRS = branches_for(ad, a.mode)
+REF_BR = any(ad["branches"][b]["stream"] == "ref" for b in BRS)
+TGT_BR = any(ad["branches"][b]["stream"] == "tgt" for b in BRS)
+w = SnapRefDit(dm, ad, branches=BRS).eval()
+print(f"[mode] {a.mode}: 행 {row_mode(a.mode)}, 가지 {BRS}")
 
 th, tw = map(int, a.target.split("x"))
 rh, rw = map(int, a.ref.split("x"))
@@ -65,12 +72,12 @@ rn = lambda *s: torch.randn(*s, generator=g)
 lat, ref_lat = rn(1, 16, 1, th, tw).half(), rn(1, 16, 1, rh, rw).half()          # 그래프 입력이 fp16이므로 기준도 fp16으로 반올림한 값을 쓴다
 ctx, ctx_ref = (rn(1, 512, 1024) * 0.1).half(), (rn(1, 512, 1024) * 0.1).half()
 ts = torch.tensor([0.6])
-mode_i = ad["modes"].index(a.mode)
-style = a.mode == "style"
+mode_i = ad["modes"].index(row_mode(a.mode))
 off = torch.tensor(ref_offsets(ad, (th, tw), (rh, rw)), dtype=torch.float32)
 mode_vec = ad["mode_embed"][mode_i].reshape(1, 1, -1)
 Z3, ZM = torch.zeros(3), torch.zeros(1, 1, 2048)
-SC_REF, SC_TGT = torch.tensor([1.0, 0.0, 1.0 if style else 0.0]), torch.tensor([0.0, 1.0, 0.0])
+# 레퍼런스 패스 (1, 0, ref 쪽 가지) · 참조를 읽는 타깃 호출 (0, 1, tgt 쪽 가지) · 참조를 읽지 않는 호출 (0, 1, 0)
+SC_REF, SC_TGT, SC_NOREF = torch.tensor([1.0, 0.0, float(REF_BR)]), torch.tensor([0.0, 1.0, float(TGT_BR)]), torch.tensor([0.0, 1.0, 0.0])
 empty = [torch.zeros(1, 0, 2048)] * N
 
 
@@ -90,7 +97,7 @@ with torch.inference_mode():
     y_plain = dm._forward(lat.to(dev).float(), ts.to(dev), ctx.to(dev).float()).cpu().numpy()
 ty, tk, tv = torch_run(ref_lat, torch.zeros(1), ctx_ref, off, mode_vec, SC_REF, empty, empty)
 t3, _, _ = torch_run(lat, ts, ctx, Z3, ZM, SC_TGT, [torch.as_tensor(x) for x in tk], [torch.as_tensor(x) for x in tv])
-t4, _, _ = torch_run(lat, ts, ctx, Z3, ZM, SC_TGT, empty, empty)
+t4, _, _ = torch_run(lat, ts, ctx, Z3, ZM, SC_NOREF, empty, empty)
 if a.dump:
     os.makedirs(a.dump, exist_ok=True)
     files = dict(latent=lat.numpy(), ref_latent=ref_lat.numpy(), context=ctx.numpy(), ref_context=ctx_ref.numpy(), mode_vec=mode_vec.numpy().astype(np.float32),
@@ -169,7 +176,7 @@ else:
           f"v_pred {rel(y, ty):.4f}%   오프셋 {off.tolist()}, 참조 토큰 {ok[0].shape[1]}  ({dt:.1f}s)")
 
 y3, _, _, dt3 = onnx_run(sess, lat, ts, ctx, Z3, ZM, SC_TGT, ok, ov)
-y4, _, _, dt4 = onnx_run(sess, lat, ts, ctx, Z3, ZM, SC_TGT, E, E)
+y4, _, _, dt4 = onnx_run(sess, lat, ts, ctx, Z3, ZM, SC_NOREF, E, E)
 print(f"E3 타깃(참조 + tgt LoRA) vs 래퍼: {rel(y3, t3):.4f}%   ({dt3:.1f}s)")
 print(f"E4 타깃(참조 길이 0 + tgt LoRA) vs 래퍼: {rel(y4, t4):.4f}%   ({dt4:.1f}s)")
 print(f"   참고: 참조가 바꾸는 정도 {rel(t3, t4):.2f}%, tgt LoRA가 바꾸는 정도 {rel(t4, y_plain):.2f}%, fp16 반올림만의 차이 {rel(y_plain.astype(np.float16).astype(np.float32), y_plain):.4f}%")

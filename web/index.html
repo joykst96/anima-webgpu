@@ -281,9 +281,9 @@
             <details class="nx-fold" id="nxSnapref" hidden>
               <summary><span>참조 이미지</span><span class="nx-sum" id="nxSnaprefSum">없음</span></summary>
               <div class="nx-fold-body">
-                <div class="text-xs text-muted lora-note">그림의 캐릭터나 그림체를 따라 그립니다 (SnapRef) · 두 장까지 · SPEED와 같이 쓸 수 없음 · 장수만큼 생성이 느려집니다</div>
+                <div class="text-xs text-muted lora-note">그림의 캐릭터나 그림체를 따라 그립니다 (SnapRef) · 세 장까지 · SPEED와 같이 쓸 수 없음 · 장수만큼 생성이 느려집니다</div>
                 <div class="text-xs text-muted lora-note">파일을 끌어다 놓거나, 아래 상자를 누르고 Ctrl+V로 붙여넣을 수 있습니다</div>
-                <!-- 칸 둘 — 따라 할 것의 선택지는 어댑터에 있는 모드로 snapref-ui.js가 채운다 -->
+                <!-- 칸 셋 — 따라 할 것의 선택지는 어댑터에 있는 모드로 snapref-ui.js가 채운다 -->
                 <div class="snapref-row" data-slot="0" tabindex="0" role="group" aria-label="참조 이미지 1 — 붙여넣기 가능">
                   <img id="snaprefThumb0" class="snapref-thumb" alt="참조 이미지 1 미리보기" hidden />
                   <input id="snaprefFile0" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 1 파일" />
@@ -303,6 +303,23 @@
                     <option value="char">캐릭터</option>
                   </select>
                   <button id="btnSnaprefClear1" class="btn-mini secondary" type="button" hidden>지우기</button>
+                </div>
+                <div class="snapref-row" data-slot="2" tabindex="0" role="group" aria-label="참조 이미지 3 — 붙여넣기 가능">
+                  <img id="snaprefThumb2" class="snapref-thumb" alt="참조 이미지 3 미리보기" hidden />
+                  <input id="snaprefFile2" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 3 파일" />
+                  <label for="snaprefMode2">따라 할 것</label>
+                  <select id="snaprefMode2" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
+                    <option value="cs">캐릭터 + 그림체</option>
+                    <option value="char">캐릭터</option>
+                  </select>
+                  <button id="btnSnaprefClear2" class="btn-mini secondary" type="button" hidden>지우기</button>
+                </div>
+                <!-- 두 캐릭터: 어댑터에 duo 모드가 있을 때만 보인다 (snapref-ui.js) -->
+                <div class="hstack snapref-opts" id="snaprefDuoRow" hidden>
+                  <span class="check-label" title="두 칸에 서로 다른 캐릭터를 하나씩 넣으면 두 사람을 섞지 않고 함께 그립니다. 한 장만 넣으면 다른 한 사람은 프롬프트로 적습니다. 캐릭터 칸은 두 장까지 — 셋째 장은 '그림체'로 넣으세요">
+                    <input id="snaprefDuo" type="checkbox" />
+                    <label for="snaprefDuo" class="nx-inline">두 캐릭터</label>
+                  </span>
                 </div>
                 <!-- 참조를 읽는 비용 줄이기: 비용은 참조 토큰 수에 비례한다 (snapref.js) -->
                 <div class="hstack snapref-opts">
@@ -458,7 +475,7 @@
         >), converted to ONNX — an unofficial Anima derivative under the same
         CircleStone Non-Commercial License, provided “AS IS” without warranty of any kind
         (<a class="link" href="out/snapref-assets/LICENSE.txt" target="_blank" rel="noopener">License</a>,
-        <a class="link" href="out/snapref-assets/NOTICE-v2s.txt" target="_blank" rel="noopener">Notice</a>).
+        <a class="link" href="out/snapref-assets/NOTICE-v3.txt" target="_blank" rel="noopener">Notice</a>).
         Reference code follows SnapRef (<a class="link" href="js/LICENSE-snapref.txt" target="_blank" rel="noopener">Apache 2.0</a>), modified.
       </div>
     </footer>

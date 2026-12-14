@@ -33,12 +33,13 @@ ap.add_argument("--target", default="32x48")
 ap.add_argument("--ref", default="40x24")
 ap.add_argument("--dump", default=None, help="입력과 래퍼의 기준 출력을 이 폴더에 raw로 쓴다(브라우저 대조용)")
 ap.add_argument("--dump-only", action="store_true", dest="dump_only")
+ap.add_argument("--adapter", default=None, help="래퍼가 읽을 어댑터(기본: io.json의 것)")
 a = ap.parse_args()
 io = json.load(open(a.io))
 setup_comfyui(a.comfyui)
 import comfy.sd  # noqa: E402
 import onnxruntime as ort  # noqa: E402
-from snapref_wrapper import SnapRefDit, load_adapter, ref_offsets  # noqa: E402
+from snapref_wrapper import SnapRefDit, branches_for, load_adapter, ref_offsets, row_mode  # noqa: E402
 
 dev = "cuda"
 patcher = comfy.sd.load_diffusion_model(io["ckpt"], model_options={"dtype": torch.float32})
@@ -53,8 +54,12 @@ if io.get("lora"):
     dm.eval().to(dev)
 N = io["blocks"]
 dm.blocks = dm.blocks[:N]
-ad = load_adapter(io["adapter"])
-w = SnapRefDit(dm, ad).eval()
+ad = load_adapter(a.adapter or io["adapter"])
+BRS = branches_for(ad, a.mode)        # 가지가 있는 모드(v3 style · duo · char_duo)는 가지가 붙은 그래프(--ref-onnx …_srR<접미>, duo면 --tgt-onnx …_srTd)를 준다
+REF_BR = any(ad["branches"][b]["stream"] == "ref" for b in BRS)
+TGT_BR = any(ad["branches"][b]["stream"] == "tgt" for b in BRS)
+w = SnapRefDit(dm, ad, branches=BRS).eval()
+print(f"[mode] {a.mode}: 행 {row_mode(a.mode)}, 가지 {BRS}")
 
 th, tw = map(int, a.target.split("x"))
 rh, rw = map(int, a.ref.split("x"))
@@ -63,11 +68,11 @@ rn = lambda *s: torch.randn(*s, generator=g)
 lat, ref_lat = rn(1, 16, 1, th, tw).half(), rn(1, 16, 1, rh, rw).half()
 ctx, ctx_ref = (rn(1, 512, 1024) * 0.1).half(), (rn(1, 512, 1024) * 0.1).half()
 ts = torch.tensor([0.6])
-mode_i = ad["modes"].index(a.mode)
+mode_i = ad["modes"].index(row_mode(a.mode))
 off = torch.tensor(ref_offsets(ad, (th, tw), (rh, rw)), dtype=torch.float32)
 mode_vec = ad["mode_embed"][mode_i].reshape(1, 1, -1)
 Z3, ZM = torch.zeros(3), torch.zeros(1, 1, 2048)
-SC_REF, SC_TGT = torch.tensor([1.0, 0.0, 1.0 if a.mode == "style" else 0.0]), torch.tensor([0.0, 1.0, 0.0])
+SC_REF, SC_TGT = torch.tensor([1.0, 0.0, float(REF_BR)]), torch.tensor([0.0, 1.0, float(TGT_BR)])   # 타깃: 참조를 읽는 호출 (0, 1, tgt 쪽 가지)
 empty = [torch.zeros(1, 0, 2048)] * N
 
 
@@ -87,7 +92,7 @@ with torch.inference_mode():
     y_plain_ref = dm._forward(ref_lat.to(dev).float(), ts.to(dev), ctx_ref.to(dev).float()).cpu().numpy()
 ty, tk, tv = torch_run(ref_lat, torch.zeros(1), ctx_ref, off, mode_vec, SC_REF, empty, empty)
 t3, _, _ = torch_run(lat, ts, ctx, Z3, ZM, SC_TGT, [torch.as_tensor(x) for x in tk], [torch.as_tensor(x) for x in tv])
-t4, _, _ = torch_run(lat, ts, ctx, Z3, ZM, SC_TGT, empty, empty)
+t4, _, _ = torch_run(lat, ts, ctx, Z3, ZM, torch.tensor([0.0, 1.0, 0.0]), empty, empty)
 del w, dm, patcher
 torch.cuda.empty_cache()
 # 래퍼의 K/V (1, S, 2048) → WebNN 레이아웃
@@ -153,7 +158,7 @@ print(f"W2 레퍼런스 패스 vs 래퍼: V 최대 {max(rel(gv[i].astype(np.floa
       f"K 상수 {min(cs):.6f}~{max(cs):.6f} (128^-0.25 = {128 ** -0.25:.6f})  v_pred {rel(r['v_pred'].astype(np.float32), ty):.4f}%   K {gk[0].shape} V {gv[0].shape}  오프셋 {off.tolist()}  ({dt:.1f}s)")
 del sr
 st = session(a.tgt_onnx)
-extra = {f"ref_k_{i}": gk[i] for i in range(N)} | {f"ref_v_{i}": gv[i] for i in range(N)}
+extra = {f"ref_k_{i}": gk[i] for i in range(N)} | {f"ref_v_{i}": gv[i] for i in range(N)} | {"lora_scale3": SC_TGT.numpy()}   # lora_scale3: 두 캐릭터 그래프(_srTd)만 입력
 r, dt = onnx_run(st, lat, ts, ctx, extra)
 y3 = r["v_pred"].astype(np.float32)
 print(f"W3 타깃(그래프의 K/V + tgt LoRA) vs 래퍼: {rel(y3, t3):.4f}%   ({dt:.1f}s)")

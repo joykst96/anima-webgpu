@@ -6,10 +6,11 @@
 ComfyUI portable(내보내기 환경) 루트에서, 운영 빌드(build_dit.bat · webnn/build_webnn.bat)와 같은 파이썬으로:
 
   python_embeded\\python.exe <repo>\\export\\snapref\\build_snapref.py --ckpt ComfyUI\\models\\diffusion_models\\anima-base-v1.0.safetensors ^
-      --name animav10_dit_dyn32 --adapter <snapref_v2a.safetensors> --out out
+      --name animav10_dit_dyn32 --adapter <snapref_v3.safetensors> --adapter-name snapref_v3 --out out
   (Turbo: --lora ComfyUI\\models\\loras\\anima-turbo-lora-v0.2.safetensors --name animav10_dit_turbo32)
   (VAE 인코더도 같이: --encoder-vae ComfyUI\\models\\vae\\qwen_image_vae.safetensors — 한 번만 만들면 된다)
-  (style 모드도 같이: --style-adapter <snapref_v2s_pre1.safetensors> — v2a에 style 가지만 더한 어댑터. 레퍼런스 패스용 그래프마다 가지를 붙인 _srRs를 더 만든다)
+  (어댑터에 모드 전용 가지가 있으면(v3: style · duo_ref · duo_tgt) 가지마다 변형(_srRs · _srRd · _srTd …)을 같이 만든다.
+   v2a + v2s_pre1처럼 가지가 다른 파일에 있으면 --style-adapter <snapref_v2s_pre1.safetensors>)
 
 --name은 운영 그래프와 같은 접두(<key>_dit_dyn32 / <key>_dit_turbo32)여야 한다 — 가중치 샤드를 운영 것과 같은 이름으로 참조한다.
 
@@ -115,7 +116,7 @@ def deliver_graph(path):
 
 
 SR_T = ["--adapter", AD, "--f16", "--streams", "tgt", "--no-kv-out", "--bin", ADN + ".tgt.bin"]
-SR_R = ["--adapter", AD, "--f16", "--streams", "ref,style", "--no-concat", "--bin", ADN + ".ref.bin"]
+SR_R = ["--adapter", AD, "--f16", "--streams", "ref", "--no-concat", "--bin", ADN + ".ref.bin"]
 ADD = os.path.join(HERE, "add_snapref.py")
 lora_opt = ["--lora", a.lora] if a.lora else []
 
@@ -192,15 +193,58 @@ if a.only != "standard":
     run(os.path.join(HERE, "subset_ref_blocks.py"), "--blocks", CHAR_BLOCKS, *tgt)
     deliver += [re.sub(r"(_srTb?)((?:_sp)?\.onnx)$", rf"\1_b{CHAR_BLOCKS}\2", f) for f in tgt]
 
-# ───────────────────────── style 가지 (선택) ─────────────────────────
+# ───────────────────────── 어댑터의 모드 전용 가지 (v3: style · duo_ref · duo_tgt) ─────────────────────────
+# 가지는 그래프 수술로 붙인다(add_style_branch.py). ref 쪽 가지는 레퍼런스 패스용 그래프(_srR → _srR<접미>), tgt 쪽 가지는 타깃용 그래프(_srT · _srTb → _srTd · _srTbd)에.
+# tgt 쪽 가지는 뒤 단계(표준 '빠르게'의 fp16_zones, WebNN int8의 webnn_q8 --like, Spectrum의 spectrum_split)보다 앞에서 붙이고 그 단계를 다시 돈다 — 그 단계가 가지까지 같이 처리하게.
+# 일부 블록만 읽는 WebNN 변형(_b14-20)은 가지 변형에는 만들지 않는다('캐릭터' 줄이기는 char 모드만 — char_duo는 시험하지 않았다).
+sys.path.insert(0, HERE)
+from snapref_wrapper import load_adapter  # noqa: E402
+
+ad = load_adapter(AD)
+BRANCH = os.path.join(HERE, "add_style_branch.py")
+ASSETS = os.path.join(OUT, "snapref-assets")
+attached = {}     # 가지 → 그 가지 정보(어댑터 json의 branches)
+for br, bs in ad["branches"].items():
+    sfx = (bs["modes"] or [br])[0][0]
+    step(f"가지 {br} ({bs['stream']} 쪽, 모드 {bs['modes']}) → 접미 {sfx}")
+    opts = ["--adapter", AD, "--adapter-name", ADN, "--branch", br, "--assets", WORK]
+    if bs["stream"] == "ref":
+        srcs = [f for f in deliver if f.endswith("_srR.onnx")]
+        run(BRANCH, *opts, "--stream-bin", os.path.join(WORK, ADN + ".ref.bin"), *srcs)
+        for f in srcs:
+            deliver_graph(f[:-len(".onnx")] + sfx + ".onnx")
+    else:
+        srcs = [f for f in deliver if re.search(r"_srTb?\.onnx$", f) and not re.search(r"_wnndr", os.path.basename(f))]   # 표준 _srT, WebNN fp16 _srT · _srTb
+        run(BRANCH, *opts, "--stream-bin", os.path.join(WORK, ADN + ".tgt.bin"), *srcs)
+        for f in srcs:
+            d = f[:-len(".onnx")] + sfx + ".onnx"
+            deliver_graph(d)
+            if "_wnnd" not in os.path.basename(d):        # 표준: '빠르게'용
+                run(os.path.join(EX, "fp16_zones.py"), d, d[:-len(".onnx")] + "_f16.onnx", "--fast", isolated=True)
+                side_files(d, d[:-len(".onnx")] + "_f16.onnx")
+                deliver_graph(d[:-len(".onnx")] + "_f16.onnx")
+                continue
+            n = re.search(r"_wnnd(n?)_", os.path.basename(d)).group(1)
+            i8 = os.path.join(WORK, os.path.basename(d).replace(f"_wnnd{n}_", f"_wnndr{n}_"))
+            run(os.path.join(WN, "webnn_q8.py"), d, i8, "--like", B + "_q8a4fns_wnndr.onnx", isolated=True)
+            for e in (".lora_manifest.json", ".snapref_manifest.json"):
+                if os.path.exists(d + e):
+                    shutil.copyfile(d + e, i8 + e)
+            deliver_graph(i8)
+            for gg in (d, i8):
+                run(os.path.join(WN, "spectrum_split.py"), gg, isolated=True)
+                deliver.append(gg[:-len(".onnx")] + "_sp.onnx")
+    attached[br] = dict(stream=bs["stream"], modes=bs["modes"], bin=f"{ADN}.{br}.bin", suffix=sfx)
+
+# ───────────────────────── style 가지 — 따로 받은 어댑터 (선택, v2a + v2s 조합) ─────────────────────────
 # v2s 어댑터는 v2a에 레퍼런스 쪽 style 가지만 더한 것이다 → 타깃용 그래프와 .tgt.bin · .ref.bin은 그대로 두고, 레퍼런스 패스용 그래프마다 가지를 붙인 변형(_srRs)만 더 만든다.
-# 가지의 가중치는 따로 둔다(<style-adapter-name>.style.bin) — style 모드를 쓰지 않으면 받지 않는다. --ref-bin 대조가 "ref 가중치가 같은 어댑터"임을 확인한다.
+# 가지의 가중치는 따로 둔다(<style-adapter-name>.style.bin) — style 모드를 쓰지 않으면 받지 않는다. --stream-bin 대조가 "ref 가중치가 같은 어댑터"임을 확인한다.
 if a.style_adapter:
     step("style 가지: 레퍼런스 패스용 그래프 → _srRs (add_style_branch.py)")
     ref_graphs = [f for f in deliver if f.endswith("_srR.onnx")]
-    os.makedirs(os.path.join(OUT, "snapref-assets"), exist_ok=True)
-    run(os.path.join(HERE, "add_style_branch.py"), "--adapter", a.style_adapter, "--adapter-name", a.style_adapter_name,
-        "--assets", os.path.join(OUT, "snapref-assets"), "--ref-bin", os.path.join(WORK, ADN + ".ref.bin"), *ref_graphs)
+    os.makedirs(ASSETS, exist_ok=True)
+    run(BRANCH, "--adapter", a.style_adapter, "--adapter-name", a.style_adapter_name,
+        "--assets", ASSETS, "--stream-bin", os.path.join(WORK, ADN + ".ref.bin"), *ref_graphs)
     for f in ref_graphs:
         deliver_graph(f[:-len("_srR.onnx")] + "_srRs.onnx")
 
@@ -212,14 +256,27 @@ for f in deliver:
     shutil.copyfile(f, os.path.join(dit_dir, os.path.basename(f)))
 assets = os.path.join(OUT, "snapref-assets")
 os.makedirs(assets, exist_ok=True)
-for k in ("tgt", "ref"):
+for k in ("tgt", "ref", *attached):
     shutil.copyfile(os.path.join(WORK, f"{ADN}.{k}.bin"), os.path.join(assets, f"{ADN}.{k}.bin"))
-sys.path.insert(0, HERE)
-from snapref_wrapper import load_adapter  # noqa: E402
+# layout: 가중치 파일 종류(ref · tgt · 가지)마다 모듈 · rank · 오프셋 · 모양 — 그래프 manifest의 entries에서 모은다.
+# 페이지는 그래프가 부르는 파일 이름(만들 때의 어댑터 이름)과 상관없이, entries가 이 배치표와 같으면 이 어댑터의 같은 종류 파일을 물려 준다(snapref-state.js snaprefBins).
+# 그래서 모양 · 모듈 순서가 같은 새 어댑터(v2a → v3)는 그래프를 다시 만들지 않고 자산(.bin · .json)만 바꿔 쓸 수 있다.
+def layout_of(entries):
+    return [dict(module=e["module"], rank=e["rank"], A=dict(offset=e["A"]["offset"], dims=e["A"]["dims"]), B=dict(offset=e["B"]["offset"], dims=e["B"]["dims"])) for e in entries]
 
-ad = load_adapter(AD)
+
+layout = {}
+for f in deliver:
+    if f.endswith(".snapref_manifest.json"):
+        sm = json.load(open(f))
+        lay = layout.setdefault(sm["bin"].split(".")[-2], layout_of(sm["entries"]))
+        assert lay == layout_of(sm["entries"]), f"{f}: 같은 종류({sm['bin']})인데 배치가 다른 그래프"
+        for br, b in (sm.get("branch") or {}).items():
+            assert layout.setdefault(br, layout_of(b["entries"])) == layout_of(b["entries"]), f"{f}: 가지 {br}의 배치가 다른 그래프"
 with open(os.path.join(assets, ADN + ".json"), "w") as f:
+    # branches: 그 모드의 패스는 가지가 붙은 그래프(<그래프>_srR<접미> · _srT<접미>)로 돈다 — 페이지(snapref.js)가 읽는다. 가지가 없는 어댑터(v2a)는 이 칸이 없다
     json.dump(dict(format="anima_ref_kv/1", name=ADN, modes=ad["modes"], ref_t=ad["ref_t"], streams=sorted({s for v in ad["lora"].values() for s in v}),
+                   **({"branches": attached} if attached else {}), layout=layout,
                    mode_embed=[[float(x) for x in row] for row in ad["mode_embed"]]), f)
 print(f"   그래프·곁파일 {len(deliver)}개 → {dit_dir}")
 print(f"   어댑터 자산 → {assets}  (모드 {ad['modes']}, ref_t {ad['ref_t']})")
@@ -252,7 +309,7 @@ lines = []
 for pat in (f"{a.name}_q8a4fns.onnx.*.bin", f"{a.name}_q8a4fns_wnnd.onnx.*.bin", f"{a.name}_q8a4fns_wnndr.onnx.*.bin"):
     for f in sorted(glob.glob(os.path.join(WORK, pat)), key=lambda p: int(p.rsplit(".", 2)[1])):
         lines.append(f"{sha1(f)}  {os.path.basename(f)}")
-for k in ("tgt", "ref"):
+for k in ("tgt", "ref", *attached):
     lines.append(f"{sha1(os.path.join(assets, f'{ADN}.{k}.bin'))}  {ADN}.{k}.bin")
 with open(os.path.join(WORK, "shards.sha1"), "w", newline="\n") as f:
     f.write("\n".join(lines) + "\n")
