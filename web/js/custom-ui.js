@@ -1,9 +1,11 @@
 // '사용자 설정 (직접 모델 지정)': 폴더를 고르면 그 안(하위 폴더 포함)을 훑어 고를 수 있는 DiT 모델 목록을 보여 준다.
 // 변환 페이지 결과 폴더(<이름>_base/·_turbo/)든, 여러 모델이 섞인 배포 폴더(out/dit 같은)든 된다.
 // 폴더 열기 API(showDirectoryPicker)가 있으면 고른 폴더를 IndexedDB에 기억해 다음 방문에 다시 연다. 없으면 <input webkitdirectory>.
+// 폴더 열기 API로 연 폴더에는 '체크포인트 변환해 넣기'(custom-convert.js)로 .safetensors를 바로 변환해 넣을 수 있다 — 끝나면 다시 훑어 새 모델을 고른다.
 import { $, log } from "./dom.js";
 import { VARIANT_DEFAULTS } from "./config.js";
 import { setCustomFiles } from "./loader.js";
+import { initCustomConvert } from "./custom-convert.js";
 
 const HAS_PICKER = typeof window.showDirectoryPicker === "function";
 const MAX_DEPTH = 3; // 고른 폴더 아래 몇 단계까지 훑을지 (드라이브 루트를 골라도 끝나게)
@@ -11,6 +13,8 @@ const LAST_KEY = "anima.customModel"; // 마지막으로 고른 모델 id (local
 
 let models = [];
 let current = null;
+let root = null; // 지금 열려 있는 폴더의 핸들 (폴더 열기 API로 열었을 때만 — 변환 결과를 쓸 곳)
+const setRoot = (h) => ((root = h), ($("btnCustomConvert").style.display = h ? "" : "none"));
 
 // ── 고른 폴더 기억 (IndexedDB). 실패해도 기능엔 지장 없음 — 다음 방문에 다시 고르면 된다.
 function idb(mode, op) {
@@ -108,7 +112,8 @@ async function selectModel(id) {
   applyDefaults();
 }
 
-function showModels(rootName, entries) {
+// preferDir: 이 하위 폴더의 모델을 고른다(방금 변환해 넣은 것). 없으면 지난번에 고른 모델, 그것도 없으면 첫 모델.
+function showModels(rootName, entries, preferDir = null) {
   models = findModels(entries, rootName);
   const sel = $("customModelSel");
   sel.textContent = "";
@@ -118,23 +123,28 @@ function showModels(rootName, entries) {
   if (!models.length) {
     current = null;
     setCustomFiles([]);
-    log(`'${rootName}' 폴더에서 모델을 찾지 못했습니다 — 변환 결과 폴더(또는 그 상위 폴더)를 고르세요`, "err");
+    if (root) log(`'${rootName}' 폴더에 아직 모델이 없습니다 — '체크포인트 변환해 넣기'로 이 폴더에 만들거나, 변환 결과 폴더(또는 그 상위 폴더)를 고르세요`, "dim");
+    else log(`'${rootName}' 폴더에서 모델을 찾지 못했습니다 — 변환 결과 폴더(또는 그 상위 폴더)를 고르세요`, "err");
     return;
   }
   let last = null;
   try {
     last = localStorage.getItem(LAST_KEY);
   } catch {}
-  sel.value = models.some((m) => m.id === last) ? last : models[0].id;
+  const prefer = preferDir && models.find((m) => m.dir === preferDir && m.stem);
+  sel.value = prefer ? prefer.id : models.some((m) => m.id === last) ? last : models[0].id;
   return selectModel(sel.value);
 }
 
-async function openHandle(h) {
+async function openHandle(h, preferDir = null) {
   $("customDirName").textContent = `${h.name}/ 훑는 중...`;
   $("btnCustomReopen").style.display = "none";
   try {
-    await showModels(h.name, await walkHandle(h));
+    const entries = await walkHandle(h);
+    setRoot(h);
+    await showModels(h.name, entries, preferDir);
   } catch (e) {
+    setRoot(null);
     $("customDirName").textContent = "";
     log(`폴더를 읽지 못함: ${e.message}`, "err");
   }
@@ -157,8 +167,12 @@ export async function initCustomUI() {
   $("btnCustomDir").onclick = pickFolder;
   $("customDirInput").onchange = (e) => {
     const files = e.target.files;
-    if (files.length) showModels(files[0].webkitRelativePath.split("/")[0], walkInput(files));
+    if (!files.length) return;
+    setRoot(null); // <input>으로 받은 폴더에는 쓸 수 없다
+    showModels(files[0].webkitRelativePath.split("/")[0], walkInput(files));
   };
+  // 변환이 끝나면 폴더를 다시 훑고 새 모델(Turbo를 만들었으면 Turbo)을 고른다
+  initCustomConvert({ getDir: () => root, onDone: (folders) => openHandle(root, folders.turbo ?? folders.base) });
   $("customModelSel").onchange = (e) => selectModel(e.target.value);
   // '사용자 설정'으로 바꿀 때 onModelChange가 custom 항목 기본값을 넣으므로, 그 뒤에 고른 묶음의 기본값으로 덮는다
   $("modelSel").addEventListener("change", applyDefaults);

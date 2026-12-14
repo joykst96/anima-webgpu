@@ -111,6 +111,7 @@ export async function fixtures() {
     const re = $("btnCustomReopen");
     re.textContent = "다시 열기: fixture/";
     re.style.display = "";
+    if (has("btnCustomConvert")) $("btnCustomConvert").style.display = "";
   }
   // 폴더 자동저장 상태 (gallery.js updateSaveModeUI가 만드는 모양)
   if (has("saveModeInd")) {

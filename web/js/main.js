@@ -1,10 +1,11 @@
 // 진입점: 모듈 로드 후 원래 순서대로 초기화
 // transformers.js(tokenizer.js)를 ORT보다 먼저 평가 — 원본의 정적 import → ORT 동적 import 순서 유지
 import "./tokenizer.js";
-import { $ } from "./dom.js";
+import { $, log } from "./dom.js";
 import { clearCache } from "./loader.js";
 import { applyModelSettings, initModelUI, onModelChange } from "./model-ui.js";
 import { initCustomUI } from "./custom-ui.js";
+import { clearOfficialTurboLora } from "./convert-run.js";
 import { downloadAllZip, initFolderMode, initLightbox } from "./gallery.js";
 import { cancelCurrent, runBatch } from "./queue.js";
 import { initPresets } from "./presets.js";
@@ -58,7 +59,11 @@ initLightbox();
 })();
 
 $("btnLoad").onclick = loadWithKernelCheck; // 베이스 모델 + 표준 커널이면 WebNN을 권하는 안내를 먼저 띄운다
-$("btnClearCache").onclick = clearCache;
+$("btnClearCache").onclick = async () => {
+  await clearCache();
+  // 체크포인트 변환 때 받아 둔 공식 Turbo LoRA(다른 OPFS 폴더 — convert-run.js)도 함께
+  if (await clearOfficialTurboLora()) log("받아 둔 Turbo LoRA 삭제됨", "ok");
+};
 $("modelSel").onchange = onModelChange;
 applyModelSettings();
 initPresets();

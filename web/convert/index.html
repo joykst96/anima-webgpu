@@ -56,8 +56,17 @@
       <div class="panel">
         <label for="convCkpt">체크포인트 (.safetensors)</label>
         <input id="convCkpt" type="file" accept=".safetensors" />
-        <label class="row-chk"><input id="convTurbo" type="checkbox" />Turbo 변형도 만들기 (Turbo LoRA 파일 선택)</label>
-        <input id="convLora" type="file" accept=".safetensors" disabled />
+        <label class="row-chk"><input id="convTurbo" type="checkbox" />Turbo 변형도 만들기</label>
+        <!-- Turbo를 켰을 때만 보인다. 공식 LoRA의 이름 · 크기는 convert-page.js가 js/convert-run.js TURBO_LORA로 채운다 -->
+        <div class="adv-sub" id="convLoraMode" role="radiogroup" aria-label="Turbo LoRA" hidden>
+          <label class="row-chk"><input id="convLoraOfficial" type="radio" name="convLoraSrc" checked /><span id="convLoraOfficialText">공식 Turbo LoRA 받아 쓰기</span></label>
+          <div class="note">
+            <a class="link" href="https://huggingface.co/circlestone-labs/Anima-Official-LoRAs" target="_blank" rel="noopener">Hugging Face</a
+            >에서 이 브라우저가 직접 받아 브라우저 저장소에 보관합니다(처음 한 번만 받습니다).
+          </div>
+          <label class="row-chk"><input id="convLoraFile" type="radio" name="convLoraSrc" />LoRA 파일 직접 고르기</label>
+          <input id="convLora" type="file" accept=".safetensors" disabled />
+        </div>
         <label class="row-chk"><input id="convWebnn" type="checkbox" />WebNN fp16 파일도 만들기 (변형당 3.7GB 추가)</label>
         <label class="row-chk"><input id="convWebnn8" type="checkbox" />WebNN int8 (ConvRot) 파일도 만들기 (변형당 2.1GB 추가)</label>
         <div class="note">

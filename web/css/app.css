@@ -726,10 +726,12 @@ button.icon-btn:focus-visible {
 :root[data-theme="light"] .theme-icon-sun {
   display: none;
 }
-/* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널 — kernel-warn.js, 방문 때 WebNN 권유 — webnn-suggest.js) — 틀과 머리 줄은 같다 */
+/* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널 — kernel-warn.js, 방문 때 WebNN 권유 — webnn-suggest.js)
+   · 체크포인트 변환해 넣기(custom-convert.js) — 틀과 머리 줄은 같다 */
 #advDialog,
 #kernelDialog,
-#webnnDialog {
+#webnnDialog,
+#cvDialog {
   width: min(var(--dialog-width), calc(100vw - 2 * var(--layout-page-padding-x)));
   padding: var(--dialog-padding);
   background: var(--dialog-bg);
@@ -739,20 +741,21 @@ button.icon-btn:focus-visible {
 }
 #advDialog::backdrop,
 #kernelDialog::backdrop,
-#webnnDialog::backdrop {
+#webnnDialog::backdrop,
+#cvDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-:is(#advDialog, #kernelDialog, #webnnDialog) .adv-head {
+:is(#advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-:is(#advDialog, #kernelDialog, #webnnDialog) .adv-head h2 {
+:is(#advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-:is(#advDialog, #kernelDialog, #webnnDialog) .adv-head .icon-btn {
+:is(#advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -846,6 +849,19 @@ label.adv-choice small {
 .kernel-actions .btn-link {
   width: auto;
   padding-inline: var(--space-3);
+}
+/* 체크포인트 변환해 넣기: 체크박스 줄은 라벨 줄 높이 그대로 두고 글자만 본문 색으로 */
+label.cv-chk {
+  color: var(--color-fg);
+  cursor: pointer;
+}
+label.cv-chk input {
+  width: auto;
+  margin: 0;
+}
+/* 선택지 바로 아래의 설명: 라벨 줄과 붙인다 */
+.cv-sub-note {
+  margin: 0;
 }
 /* 주 버튼처럼 보이는 링크 */
 .btn-link {

@@ -69,7 +69,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 **Results**
 - Gallery, lightbox, ZIP download. Each entry shows its generation settings (seed, size, time, options in use).
 - Auto-save to a folder (Chromium): writes `{prefix}_00001.png` straight into the chosen folder. Only file names are read to continue the numbering; existing file contents are never read.
-- Custom model: pick a folder and the page lists the models it finds inside (subfolders included), whether browser-converter output or build output, and loads the chosen one straight into memory (no OPFS). Chromium remembers the folder for the next visit. If the folder was converted with "also make the reference-image graphs", reference images work exactly as with a server model.
+- Custom model: pick a folder and the page lists the models it finds inside (subfolders included), whether browser-converter output or build output, and loads the chosen one straight into memory (no OPFS). Chromium remembers the folder for the next visit. With a folder open, "체크포인트 변환해 넣기" (convert a checkpoint into this folder) converts a `.safetensors` straight into it without visiting the converter page (same options and same output), and selects the new model in the list when it finishes. The Turbo variant is built either with the official Turbo LoRA, which the browser downloads straight from Hugging Face (142 MB, once), or with a LoRA file you pick. If the folder was converted with "also make the reference-image graphs", reference images work exactly as with a server model.
 
 ## Documentation
 
