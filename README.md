@@ -25,7 +25,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 | (experimental) WebNN, Base 1024² 30 steps / + Spectrum | about 24 s / about 15 s |
 
 - Needs a browser with WebGPU (Chrome 137 or later recommended).
-- The first visit downloads about 3.6 GB (about 5.2 GB with WebNN fp16). Later visits load from the browser cache (OPFS).
+- The first visit downloads about 3.6 GB (about 5.2 GB with WebNN fp16), or about 0.5 GB less when the deployment also serves the compressed weights. Later visits load from the browser cache (OPFS).
 - Peak GPU memory while generating at 1024² is about 6 GB on the standard kernel (about 7 GB with "Standard" precision), about 8.5–9 GB with WebNN fp16 and about 7 GB with WebNN int8. These are with pixel-head decode (the default); decoding with the VAE takes 4–5 GB more (the figures include about 0.8 GB used by other programs).
 - Samplers, schedulers and prompt weighting compute the same thing as ComfyUI. For the same input, one DiT call differs from the ComfyUI (PyTorch fp32) reference by 0.8–1.7% for Base and 1.6–3.0% for Turbo ([Accuracy](MAINTENANCE.md#accuracy-vs-comfyui)).
 

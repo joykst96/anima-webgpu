@@ -2,7 +2,7 @@
 // 표준 커널(WebGPU)과 WebNN은 엔진·가중치 크기·쓰는 GPU 메모리가 달라 나눠 적는다. 고른 모델이 올라와 있으면 실제로 올라간 쪽을,
 // 아니면 지금 설정으로 올릴 쪽을 보인다. WebNN이어도 텍스트 인코더·어댑터·픽셀 헤드는 WebGPU에서 돈다(shader-f16이 필요한 것은 같다).
 import { $ } from "./dom.js";
-import { MODELS } from "./config.js";
+import { MODELS, PATHS } from "./config.js";
 import { ditSessions, sess } from "./loader.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { HAS_JSPI, HAS_WEBNN } from "./ort.js";
@@ -11,10 +11,15 @@ import { hasWebnnGraph } from "./webnn-support.js";
 
 // 처음 받는 크기(GB = 2^30, 2026-11-30 운영 파일): 공통 1.56(텍스트 인코더 1.12 + 어댑터 0.25 + VAE 0.10 + 픽셀 헤드 0.09)
 // + DiT 하나(표준 2.05 · WebNN fp16 3.65 · WebNN int8 2.06).
-const WEBNN_SIZE = {
-  fp16: { first: "5.2", more: "3.7" },
-  int8: { first: "3.6", more: "2.1" },
+const SIZE = {
+  standard: { first: 3.61, more: "2" },
+  fp16: { first: 5.24, more: "3.7" },
+  int8: { first: 3.62, more: "2.1" },
 };
+// 압축본(PATHS.packed — loader.js fetchPacked)으로 받으면 줄어드는 양(GB, 2026-12-22 운영 파일). 셋 다면 0.48 — 실측 3.6 → 3.1, WebNN fp16 5.2 → 4.8
+const PACK_SAVES = { te: 0.34, adapter: 0.08, vae: 0.06 };
+const saved = Object.entries(PACK_SAVES).reduce((sum, [k, gb]) => sum + (PATHS.packed?.includes(PATHS[k]) ? gb : 0), 0);
+const downNote = (kind) => ` · 최초 로드 시 ~${(SIZE[kind].first - saved).toFixed(1)}GB 다운로드, 다른 모델은 ~${SIZE[kind].more}GB씩 추가 (이후 캐시)`;
 // 생성 중 GPU 메모리 최대치(GB). 2026-12-01 RTX 5070 Ti(16GB) · 1024² · nvidia-smi 전체 사용량(다른 프로그램 약 0.8GB 포함)으로 잰 값을 반올림했다.
 // pixel = 픽셀 헤드 디코드(기본값), vae = 픽셀 헤드를 끄고 VAE로 디코드. webnn-guide · 고급 옵션 · README의 값과 같다.
 //   표준 커널 '빠르게' 6.1 / 10.2 · '표준' 6.9 / 10.4 · WebNN fp16 Turbo 8.5(베이스 CFG 5는 9.0) / 13.2 · WebNN int8 6.9 / 11.5
@@ -49,13 +54,12 @@ function standardHtml(dit) {
     : '<span class="text-warning">JSEP ⚠ — DP4A·FlashAttention 가속 불가 (Chrome/Edge 권장)</span>';
   return (
     `WebGPU OK · shader-f16 <span class="text-success">지원</span> · maxBufferSize ${bufGB.toFixed(1)}GB · 엔진 ${engine}${warn}` +
-    `<br><span class="text-muted">권장: VRAM 8GB 이상 (${vramNote(kind, dit)}) · 최초 로드 시 ~3.6GB 다운로드, 다른 모델은 ~2GB씩 추가 (이후 캐시)</span>`
+    `<br><span class="text-muted">권장: VRAM 8GB 이상 (${vramNote(kind, dit)})${downNote("standard")}</span>`
   );
 }
 
 function webnnHtml(weights, custom, dit) {
-  const z = WEBNN_SIZE[weights] ?? WEBNN_SIZE.fp16;
-  const down = custom ? "" : ` · 최초 로드 시 ~${z.first}GB 다운로드, 다른 모델은 ~${z.more}GB씩 추가 (이후 캐시)`;
+  const down = custom ? "" : downNote(weights === "int8" ? "int8" : "fp16");
   // 8GB 그래픽카드: int8 가중치 + 픽셀 헤드 디코드면 들어가고 fp16은 넘친다 (8GB 흉내 실측 2026-12-02 — webnn-suggest.js 머리말)
   const int8 = weights === "int8";
   return (
