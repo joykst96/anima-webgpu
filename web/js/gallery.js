@@ -177,9 +177,10 @@ function renderThumb(item) {
   const del = document.createElement("span");
   del.className = "del";
   del.textContent = "×";
-  del.title = "이 결과 삭제";
-  del.onclick = (e) => {
+  del.title = item.fileName ? "저장된 파일까지 삭제" : "이 결과 삭제";
+  del.onclick = async (e) => {
     e.stopPropagation();
+    if (item.fileName && !(await confirmFileDelete(item))) return;
     removeFromGallery(item);
   };
   btn.appendChild(del);
@@ -289,8 +290,21 @@ export function initLightbox() {
   });
 }
 
+// 폴더 모드 항목은 디스크 파일까지 지워져 되돌릴 수 없으므로 먼저 묻는다. 닫기·Esc·취소는 모두 지우지 않는다.
+function confirmFileDelete(item) {
+  const dlg = $("delDialog");
+  $("delFileName").textContent = item.fileName;
+  return new Promise((resolve) => {
+    $("btnDelCancel").onclick = () => dlg.close();
+    $("btnDelOk").onclick = () => dlg.close("delete");
+    dlg.addEventListener("close", () => resolve(dlg.returnValue === "delete"), { once: true });
+    dlg.returnValue = "";
+    dlg.showModal();
+  });
+}
+
 // 개별 삭제: 배열 + DOM 모두 item 기준 제거.
-// 폴더 모드 항목이면 디스크 파일도 삭제하고 objectURL을 해제한다(확인 없음).
+// 폴더 모드 항목이면 디스크 파일도 삭제하고 objectURL을 해제한다(확인은 부르는 쪽에서).
 function removeFromGallery(item) {
   const idx = gallery.indexOf(item);
   if (idx >= 0) gallery.splice(idx, 1);

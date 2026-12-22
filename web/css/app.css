@@ -103,16 +103,27 @@ textarea {
 }
 /* 버튼은 바깥 여백을 갖지 않는다 — 간격은 부모가 정한다(아래 --action-gap 규칙).
    예전엔 여기 margin-top이 있어서 flex 행에 들어간 버튼(LoRA ×, 상단 생성, 칩)이 혼자 아래로 처졌다. */
+/* 변형(.secondary · .btn-danger · .nx-seg …)은 --_bg 등 색만 바꾸고, hover·press 규칙은 여기 한 번만 둔다.
+   테두리는 투명이라도 둔다 — 그래야 높이가 입력창과 같다(--control-height). */
 button {
+  --_bg: var(--button-primary-bg);
+  --_bg-hover: var(--button-primary-bg-hover);
+  --_bg-press: var(--button-primary-bg-press);
+  --_fg: var(--button-primary-fg);
   width: 100%;
   padding: var(--button-padding-y);
-  border: 0;
+  border: var(--button-border-width) solid transparent;
   border-radius: var(--button-radius);
-  background: var(--button-primary-bg);
-  color: var(--button-primary-fg);
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--font-size-base);
+  background: var(--_bg);
+  color: var(--_fg);
+  font: var(--button-font);
   cursor: pointer;
+}
+button:hover {
+  background: var(--_bg-hover);
+}
+button:active {
+  background: var(--_bg-press);
 }
 button:disabled {
   background: var(--button-disabled-bg);
@@ -120,8 +131,10 @@ button:disabled {
   cursor: not-allowed;
 }
 button.secondary {
-  background: var(--button-secondary-bg);
-  color: var(--button-secondary-fg);
+  --_bg: var(--button-secondary-bg);
+  --_bg-hover: var(--button-secondary-bg-hover);
+  --_bg-press: var(--button-secondary-bg-press);
+  --_fg: var(--button-secondary-fg);
 }
 .bar {
   height: var(--progress-height);
@@ -225,11 +238,11 @@ button.secondary {
   color: var(--chip-fg-selected);
   background: var(--chip-bg-selected);
 }
-/* SPEED 모드: 선택 불가 버킷 dim + 클릭 차단 */
-.chips button.chip.chip-locked {
-  opacity: 0.3;
-  pointer-events: none;
-  filter: grayscale(0.6);
+/* SPEED 모드: 고를 수 없는 버킷 (presets.js가 disabled로 잠근다) */
+.chips button.chip:disabled {
+  border-color: var(--color-border);
+  color: var(--color-fg-disabled);
+  cursor: not-allowed;
 }
 /* SPEED 모드: 비활성화된 입력/textarea 시각 표시 */
 .speed-disabled {
@@ -285,14 +298,14 @@ button.secondary {
   position: absolute;
   top: var(--space-0_5);
   right: var(--space-0_5);
-  width: var(--space-4);
-  height: var(--space-4);
+  width: var(--space-6);
+  height: var(--space-6);
   padding: 0;
   border: none;
   border-radius: var(--radius-full);
   background: var(--color-danger-solid);
   color: var(--color-on-danger);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-lg);
   line-height: var(--line-height-none);
   cursor: pointer;
   display: none;
@@ -351,7 +364,7 @@ button.secondary {
 #queueList .qitem .qhint {
   flex: 0 0 auto;
   font-size: var(--font-size-2xs);
-  color: var(--color-danger-solid);
+  color: var(--color-danger);
   opacity: 0;
   transition: opacity var(--duration-fast);
 }
@@ -639,18 +652,7 @@ summary {
   flex-wrap: wrap;
 }
 #btnPickDir {
-  width: auto;
   flex: 0 0 auto;
-  padding: var(--space-1_5) var(--space-3);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  background: var(--button-secondary-bg);
-  color: var(--button-secondary-fg);
-}
-#btnPickDir:disabled {
-  background: var(--button-disabled-bg);
-  color: var(--button-disabled-fg);
-  cursor: not-allowed;
 }
 /* 모드 인디케이터: 기본(일반/세션) + 활성(폴더) */
 #saveModeInd {
@@ -727,7 +729,8 @@ button.icon-btn:focus-visible {
   display: none;
 }
 /* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널 — kernel-warn.js, 방문 때 WebNN 권유 — webnn-suggest.js)
-   · 체크포인트 변환해 넣기(custom-convert.js) — 틀과 머리 줄은 같다 */
+   · 체크포인트 변환해 넣기(custom-convert.js) · 저장된 파일 삭제 확인(gallery.js) — 틀과 머리 줄은 같다 */
+#delDialog,
 #advDialog,
 #kernelDialog,
 #webnnDialog,
@@ -739,23 +742,24 @@ button.icon-btn:focus-visible {
   border: var(--border-width-thin) solid var(--dialog-border);
   border-radius: var(--dialog-radius);
 }
+#delDialog::backdrop,
 #advDialog::backdrop,
 #kernelDialog::backdrop,
 #webnnDialog::backdrop,
 #cvDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-:is(#advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head {
+:is(#delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-:is(#advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head h2 {
+:is(#delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-:is(#advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head .icon-btn {
+:is(#delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -808,7 +812,7 @@ label.adv-choice small {
   margin: var(--space-2_5) 0 0;
 }
 /* 안내 모달의 본문 · '다시 보지 않기' · 동작 줄 */
-:is(#kernelDialog, #webnnDialog) p:not(.adv-note) {
+:is(#delDialog, #kernelDialog, #webnnDialog) p:not(.adv-note) {
   margin: var(--space-2_5) 0 0;
   font-size: var(--font-size-base);
 }
@@ -866,17 +870,15 @@ label.cv-chk input {
 /* 주 버튼처럼 보이는 링크 */
 .btn-link {
   padding-block: var(--button-padding-y);
+  border: var(--button-border-width) solid transparent;
   border-radius: var(--button-radius);
   background: var(--button-primary-bg);
   color: var(--button-primary-fg);
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--font-size-base);
+  font: var(--button-font);
   text-decoration: none;
 }
-/* 링크와 나란히 놓이므로 버튼 글꼴을 본문과 맞춘다 (버튼 기본 글꼴은 본문과 달라 높이·굵기가 어긋난다) */
-#webnnDialog .kernel-actions > * {
-  font-family: inherit;
-  line-height: var(--line-height-normal);
+.btn-link:hover {
+  background: var(--button-primary-bg-hover);
 }
 .btn-link[hidden] {
   display: none;
@@ -946,8 +948,10 @@ label.cv-chk input {
    JS가 style.display로 켜고 끄는 요소의 display:none은 HTML에 둔다
    (클래스로 옮기면 style.display = "" 로 되돌렸을 때 다시 보이지 않는다). */
 button.btn-danger {
-  background: var(--button-danger-bg);
-  color: var(--button-danger-fg);
+  --_bg: var(--button-danger-bg);
+  --_bg-hover: var(--button-danger-bg-hover);
+  --_bg-press: var(--button-danger-bg-press);
+  --_fg: var(--button-danger-fg);
 }
 .hstack {
   display: flex;
@@ -959,8 +963,8 @@ button.btn-danger {
 }
 button.btn-mini {
   width: auto;
-  padding: var(--space-1) var(--space-2_5);
-  font-size: var(--font-size-sm);
+  padding: var(--button-sm-padding-y) var(--button-sm-padding-x);
+  font: var(--button-sm-font);
 }
 a.link,
 a.link:hover {
@@ -1065,7 +1069,6 @@ button.lora-del {
 button.lora-del:hover {
   color: var(--color-danger);
   border-color: var(--color-danger-border);
-  filter: none;
 }
 
 /* 참조 이미지(SnapRef): 칸마다 상자 하나 — 왼쪽 미리보기, 오른쪽 윗줄 파일 · 아랫줄 "따라 할 것" + 선택 + 지우기 (snapref-ui.js) */
@@ -1176,13 +1179,15 @@ button.lora-del:hover {
 .warn-panel .row {
   gap: var(--space-1_5);
 }
+/* 옅은 경고색 바탕에서 fg-muted는 다크 4.1:1로 모자란다 → 본문 색 */
 .warn-panel label {
   font-size: var(--font-size-xs);
+  color: var(--color-fg);
 }
 .warn-panel-note {
   margin-top: var(--space-1);
   font-size: var(--font-size-2xs);
-  color: var(--color-fg-muted);
+  color: var(--color-fg);
 }
 
 
@@ -1267,9 +1272,6 @@ footer {
 :where(.nx) button {
   width: auto;
   white-space: nowrap;
-}
-:where(.nx button:not(:disabled, .thumb, .chip, .icon-btn, .lb-nav, #lbClose)):hover {
-  filter: brightness(1.1);
 }
 :where(.nx) :focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus-ring);
@@ -1362,11 +1364,16 @@ label.nx-inline {
   display: inline-flex;
   align-items: center;
   gap: var(--gap-sm);
+  --_bg: var(--input-bg);
+  --_bg-hover: var(--color-bg-muted);
+  --_bg-press: var(--color-bg-muted-hover);
+  --_fg: var(--color-fg-muted);
   padding: 0 var(--inset-md);
+  border: 0; /* 선은 묶음(.nx-seg)이 두른다 */
   border-radius: 0;
-  background: var(--input-bg);
-  color: var(--color-fg-muted);
-  font: var(--font-control);
+}
+.nx-seg button:hover {
+  --_fg: var(--color-fg);
 }
 .nx-seg button + button {
   border-left: var(--border-width-thin) solid var(--color-border-control);
@@ -1377,13 +1384,10 @@ label.nx-inline {
 }
 .nx-seg button[aria-pressed="true"],
 .nx-seed-row button[aria-pressed="true"] {
-  background: var(--color-accent-subtle);
-  color: var(--color-accent);
-}
-.nx-seg button:disabled {
-  background: var(--button-disabled-bg);
-  color: var(--button-disabled-fg);
-  cursor: not-allowed;
+  --_bg: var(--color-accent-subtle);
+  --_bg-hover: var(--color-accent-subtle-hover);
+  --_bg-press: var(--color-accent-subtle-hover);
+  --_fg: var(--color-accent);
 }
 .nx-seg button:focus-visible {
   outline-offset: calc(-1 * var(--focus-ring-width));
@@ -1402,8 +1406,10 @@ label.nx-inline {
 }
 /* 모델이 준비되면 '모델 로드'는 물러나고 '생성'이 주 동작이 된다 */
 .nx:has(#btnGen:not(:disabled)) #btnLoad:not(:disabled) {
-  background: var(--button-secondary-bg);
-  color: var(--button-secondary-fg);
+  --_bg: var(--button-secondary-bg);
+  --_bg-hover: var(--button-secondary-bg-hover);
+  --_bg-press: var(--button-secondary-bg-press);
+  --_fg: var(--button-secondary-fg);
 }
 /* 상태: 점 + 한 줄 (loader.js가 loadStat에 쓰는 문구 그대로) */
 .nx-bar > .nx-state {
@@ -1419,6 +1425,9 @@ label.nx-inline {
   font-weight: var(--font-weight-regular);
   color: var(--color-fg-muted);
   text-align: left;
+}
+.nx-bar > .nx-state:hover {
+  color: var(--color-fg);
 }
 .nx-state > span:not(.nx-dot) {
   min-width: 0;
@@ -1672,8 +1681,8 @@ label.nx-inline {
   gap: var(--gap-sm) var(--gap-lg);
 }
 .nx-stage-bar button {
-  padding: var(--space-1_5) var(--space-3);
-  font-size: var(--font-size-sm);
+  padding: var(--button-sm-padding-y) var(--button-sm-padding-x);
+  font: var(--button-sm-font);
 }
 .nx-frame {
   position: relative;
@@ -1842,7 +1851,7 @@ label.nx-inline {
 }
 .nx-storage button {
   flex: 0 0 auto;
-  padding: var(--space-2) var(--space-3_5);
+  padding-inline: var(--button-padding-x);
 }
 
 /* 푸터: 작업 영역 아래로 스크롤하면 보인다 */

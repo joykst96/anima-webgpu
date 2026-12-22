@@ -116,10 +116,10 @@ function applySpeedMode(on) {
   const bucketBox = $("resBucketChips");
   $("speedDevPanel").style.display = on ? "" : "none";
 
-  // 버킷칩 잠금/허용 표시
+  // 버킷칩 잠금/허용 표시 — disabled라야 키보드로도 눌리지 않는다
   [...bucketBox.children].forEach((c) => {
     const allowed = SPEED_ALLOWED_BUCKETS.includes(c.textContent);
-    c.classList.toggle("chip-locked", on && !allowed);
+    c.disabled = on && !allowed;
     c.classList.toggle("speed-allowed", on && allowed);
   });
 
