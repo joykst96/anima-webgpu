@@ -65,6 +65,43 @@ async function fetchWithProgress(url, onProgress) {
   return out;
 }
 
+// 압축본(<파일>.pack.bin, export/pack_weights.py)이 있는 가중치인가 — 구성의 PATHS.packed가 그래프 경로를 나열한다(없으면 전부 원본으로 받는다).
+const PACK_SUFFIX = ".pack.bin";
+const isPacked = (url) => !!PATHS.packed?.some((p) => url.startsWith(p + "."));
+
+// 압축본을 받아 원본 바이트로 푼다(workers/unpack-worker.js). expected = 원본 크기(모르면 -1), 다르면 오류.
+function fetchPacked(url, expected, onProgress) {
+  return new Promise((resolve, reject) => {
+    const wk = new Worker(new URL("../workers/unpack-worker.js", import.meta.url), { type: "module" });
+    const end = (fn, v) => {
+      wk.terminate();
+      fn(v);
+    };
+    let got = 0;
+    wk.onmessage = ({ data }) => {
+      if (data.buf) return end(resolve, new Uint8Array(data.buf));
+      if (data.error) return end(reject, new Error(data.error));
+      got += data.bytes;
+      cacheStats.downloaded += data.bytes; // 실제로 받은 양(압축된 크기)
+      if (data.total) onProgress(Math.min(1, got / data.total));
+    };
+    wk.onerror = (e) => end(reject, new Error(e.message || "압축 해제 워커 오류"));
+    wk.postMessage({ url: new URL(url + PACK_SUFFIX, document.baseURI).href, expected });
+  });
+}
+
+// 가중치 하나를 내려받는다. 압축본을 못 쓰면(없음 · 손상 · 크기 불일치) 원본을 받는다.
+async function download(url, expected, onProgress) {
+  if (isPacked(url)) {
+    try {
+      return await fetchPacked(url, expected, onProgress);
+    } catch (e) {
+      log(`  압축본을 쓰지 못해 원본을 받습니다: ${baseName(url)} — ${e.message}`, "dim");
+    }
+  }
+  return fetchWithProgress(url, onProgress);
+}
+
 // ───────── OPFS 캐시 ─────────
 // 가중치를 디스크(Origin Private File System)에 저장 → 재방문 시 다운로드 0.
 // 검증: 서버 Content-Length와 캐시 파일 크기 대조 (불일치 시 재다운로드).
@@ -93,7 +130,7 @@ function logTally(name, t) {
 }
 async function cachedFetch(url, onProgress, hits = false) {
   const dir = await getOpfs();
-  if (!dir) return fetchWithProgress(url, onProgress);
+  if (!dir) return download(url, -1, onProgress);
 
   const name = cacheName(url);
   let expected = -1;
@@ -123,7 +160,7 @@ async function cachedFetch(url, onProgress, hits = false) {
 
   cacheStats.miss++;
   if (typeof hits === "object") log(`  내려받는 중: ${baseName(url)}...`, "dim");
-  const buf = await fetchWithProgress(url, onProgress);
+  const buf = await download(url, expected, onProgress); // 캐시에는 늘 푼 바이트가 원본 이름으로 들어간다
   // createWritable()은 임시 파일에 쓰고 close() 때 한 번에 바꿔치기한다(OPFS 명세) → 중간에 끊겨도
   // 반쯤 쓴 캐시 파일은 남지 않는다. 실패하면 abort로 임시 파일을 버린다.
   let w = null;

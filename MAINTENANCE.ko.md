@@ -125,6 +125,21 @@ python export/split_vae.py --src out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx  
 
 VAE는 fp32로 export합니다. `--size`는 trace 크기일 뿐이고(그래프는 동적), fp32 VAE를 1024로 trace하면 16GB에서 OOM이 날 수 있습니다.
 
+### 다운로드용 압축본 (선택)
+
+텍스트 인코더·어댑터·VAE는 fp16/fp32라 압축하면 줄어듭니다(세 가지 합계 1.56 → 1.05GB). DiT는 int8이라 거의 줄지 않아 대상이 아닙니다.
+
+```bash
+uv run --no-project --with numpy python export/pack_weights.py out/text_encoder/qwen3_06b_s.onnx.{0,1,2}.bin \
+  out/adapter/anima_llm_adapter.onnx.data out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx.data   # → <파일>.pack.bin, 원본과 대조까지
+```
+
+- 압축본을 원본 옆에 올리고 모델 목록에 `paths.packed: [te, adapter, vae]`를 적습니다. 적지 않으면 원본을 받습니다.
+- **서버에 올려 둔 바로 그 파일로 만드세요.** 페이지는 크기가 다른 압축본만 걸러냅니다. 다시 빌드한 파일처럼 크기가 같고 내용이 다르면 알아채지 못합니다.
+- **원본도 그대로 두세요.** 페이지가 원본의 크기로 캐시를 검증하고, 압축본이 없거나 손상됐으면 원본을 받습니다.
+- 페이지는 받으면서 워커(`web/workers/unpack-worker.js`)에서 풀고, 캐시에는 푼 내용을 원본 이름으로 넣습니다. 이미 받은 사용자는 다시 받지 않습니다.
+- 서버의 gzip 전송(`Content-Encoding`)으로 대신하지 마세요. 압축된 길이가 캐시 파일 크기와 달라 방문할 때마다 다시 받게 됩니다.
+
 ### 픽셀 헤드 (선택)
 
 고급 옵션 '픽셀 헤드 디코드'가 쓰는 헤드입니다. 가중치는 Hugging Face `sorryhyun/anima-pixel-decoder`의 `anima_pixel_head.safetensors`(×1 헤드)이고, **비상업 라이선스(Anima 파생)** 이므로 배포 전에 확인하세요.

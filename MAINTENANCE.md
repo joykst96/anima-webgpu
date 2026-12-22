@@ -125,6 +125,21 @@ python export/split_vae.py --src out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx  
 
 Export the VAE in fp32. `--size` is only the trace size (the graph is dynamic); tracing the fp32 VAE at 1024 can OOM on 16 GB.
 
+### Compressed downloads (optional)
+
+The text encoder, adapter and VAE are fp16/fp32, so they compress (1.56 → 1.05 GB for the three together). The DiT is int8 and barely shrinks, so it is left out.
+
+```bash
+uv run --no-project --with numpy python export/pack_weights.py out/text_encoder/qwen3_06b_s.onnx.{0,1,2}.bin \
+  out/adapter/anima_llm_adapter.onnx.data out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx.data   # → <file>.pack.bin, checked against the original
+```
+
+- Upload the packed files next to the originals and add `paths.packed: [te, adapter, vae]` to the model list. Without that line the page downloads the originals.
+- **Pack the exact files that are on the server.** The page only rejects a packed file whose size differs; a rebuild with the same size but different contents goes unnoticed.
+- **Keep the originals on the server.** The page validates its cache against the original's size, and downloads the original when the packed file is missing or damaged.
+- The page unpacks in a worker (`web/workers/unpack-worker.js`) while downloading and caches the unpacked bytes under the original name, so returning users download nothing again.
+- Do not use the server's gzip transfer (`Content-Encoding`) instead: the compressed length no longer matches the cached file, and every visit would download it again.
+
 ### Pixel head (optional)
 
 The head used by the advanced option "pixel-head decode". The weights are `anima_pixel_head.safetensors` (the ×1 head) from Hugging Face `sorryhyun/anima-pixel-decoder`; they are under a **non-commercial licence (Anima derivative)**, so check it before deploying.

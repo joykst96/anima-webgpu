@@ -153,6 +153,12 @@ def render_paths_js(paths, base=HTML_INDENT):
     for k, js in (("te", "te"), ("adapter", "adapter"), ("vae", "vae"), ("pixel_head", "pixelHead")):
         if k in paths:
             lines.append(f"{base}  {js}: {js_str(paths[k])},")
+    # packed(선택): 다운로드용 압축본(<파일>.pack.bin, pack_weights.py)을 올려 둔 항목 이름들. 페이지가 먼저 받고, 못 쓰면 원본을 받는다.
+    packed = paths.get("packed") or []
+    if bad := [k for k in packed if k not in ("te", "adapter", "vae") or k not in paths]:
+        sys.exit(f"ERROR: paths.packed에는 paths에 적은 te · adapter · vae만 쓸 수 있습니다: {', '.join(map(str, bad))}")
+    if packed:
+        lines.append(f"{base}  packed: [{', '.join(js_str(paths[k]) for k in packed)}], // 압축본(<파일>.pack.bin)이 있는 가중치")
     # snapref_adapter · snapref_encoder(선택, 둘 다 있어야 한다): 참조 이미지(SnapRef) — 어댑터 자산의 접두(<접두>.json / .tgt.bin / .ref.bin)와
     # VAE 인코더의 접두(<접두>_front.onnx / _back.onnx / .onnx.data). export/snapref/build_snapref.py가 만든다. 없으면 페이지에 참조 이미지 묶음이 나오지 않는다.
     sa, se = paths.get("snapref_adapter"), paths.get("snapref_encoder")
