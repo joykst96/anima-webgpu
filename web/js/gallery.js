@@ -71,6 +71,7 @@ function updateSaveModeUI() {
       : "세션 저장 (이 브라우저는 폴더 저장 미지원)";
     wrap.classList.remove("on");
   }
+  ind.title = txt.textContent; // 좁으면 말줄임되므로 전체 글을 툴팁으로
 }
 
 // 폴더 선택은 '첫 생성 전'에만 허용. 큐·실행·갤러리가 모두 비어있어야 함.

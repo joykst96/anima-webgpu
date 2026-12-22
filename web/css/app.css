@@ -714,6 +714,12 @@ summary {
 #saveModeInd.folder {
   color: var(--color-success);
 }
+#saveModeInd .sm-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 #saveModeInd .sm-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1716,6 +1722,21 @@ label.nx-inline {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--gap-sm) var(--gap-lg);
+}
+/* 저장 상태 글은 자리가 모자라면 줄인다. 그래도 모자라면 오른쪽 묶음이 통째로 다음 줄로 간다(버튼이 하나씩 떨어지지 않게) */
+.nx-stage-bar .save-mode-row {
+  flex-basis: 11rem; /* 저장 폴더 버튼 + "세션 저장 (수동)" */
+  min-width: 0;
+}
+.nx-stage-bar .save-mode-row:has(#saveModeInd.folder) {
+  flex-basis: 26rem; /* + 폴더 이름과 접두사 입력 */
+}
+.nx-stage-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-lg);
+  margin-left: auto;
 }
 .nx-stage-bar button {
   padding: var(--button-sm-padding-y) var(--button-sm-padding-x);
