@@ -156,9 +156,12 @@ function cancelCurrent() {
   }
 }
 
-// 큐 UI: 실행 중 + 대기 항목. 대기 항목은 × 로 제거 가능.
+// 큐 UI: 실행 중 + 대기 항목. 대기 항목은 줄을 클릭하거나 '✕ 제거' 버튼(키보드)으로 뺀다.
 function renderQueue() {
   const box = $("queueList");
+  // 다시 그리면 초점이 사라진다 → 같은 작업의 버튼으로, 그 작업이 빠졌으면 그 자리에 온 작업의 버튼으로 되돌린다
+  const hadFocus = [...box.children].findIndex((c) => c.contains(document.activeElement));
+  const focusedJob = box.children[hadFocus]?.job;
   box.innerHTML = "";
   const rows = [];
   if (jobState.cur) rows.push({ job: jobState.cur, running: true });
@@ -166,17 +169,20 @@ function renderQueue() {
   for (const { job, running } of rows) {
     const el = document.createElement("div");
     el.className = "qitem" + (running ? " running" : "");
+    el.job = job;
     const meta = document.createElement("span");
     meta.className = "qmeta";
     meta.textContent = `${running ? "▶ " : ""}${job.pxW}×${job.pxH} · ${job.steps}스텝 · CFG ${job.cfg} · seed ${job.seed}`;
     el.appendChild(meta);
     if (!running) {
-      // 대기 항목: 클릭하면 제거, hover 시 안내 표시
+      // 대기 항목: 클릭하면 제거, hover · 초점이 오면 '✕ 제거'가 보인다 (버튼 클릭은 줄의 onclick으로 올라간다)
       el.classList.add("removable");
       el.title = "클릭하면 큐에서 제거";
-      const hint = document.createElement("span");
+      const hint = document.createElement("button");
+      hint.type = "button";
       hint.className = "qhint";
       hint.textContent = "✕ 제거";
+      hint.setAttribute("aria-label", `큐에서 제거: ${meta.textContent}`);
       el.appendChild(hint);
       el.onclick = () => {
         const i = genQueue.indexOf(job);
@@ -185,6 +191,11 @@ function renderQueue() {
       };
     }
     box.appendChild(el);
+  }
+  if (hadFocus >= 0) {
+    const items = [...box.children];
+    const row = items.find((c) => c.job === focusedJob && c.querySelector(".qhint")) || items[Math.min(hadFocus, items.length - 1)];
+    (row?.querySelector(".qhint") || box.querySelector(".qhint"))?.focus();
   }
 }
 

@@ -175,7 +175,7 @@ function initShortcut() {
     "keydown",
     (e) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
-      if ($("advDialog").open || $("lightbox").classList.contains("open")) return;
+      if (document.querySelector("dialog[open]")) return; // 모달(고급 옵션 · 크게 보기 · 확인 창 …)이 떠 있으면 뒤에서 생성하지 않는다
       e.preventDefault();
       e.stopPropagation(); // 자동완성의 Enter(태그 고르기)로 가지 않게
       if (!$("btnGen").disabled) $("btnGen").click();

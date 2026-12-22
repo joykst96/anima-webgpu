@@ -51,12 +51,23 @@ function ratioIcon(w, h) {
   return span;
 }
 
+// 고른 칩 표시: 보이는 것(.active)과 화면 낭독기가 읽는 것(aria-pressed)을 함께
+function markChips(box, isOn) {
+  for (const c of box.children) {
+    const on = isOn(c);
+    c.classList.toggle("active", on);
+    c.setAttribute("aria-pressed", on);
+  }
+}
+
 function renderRatioChips(bucket) {
   const box = $("resRatioChips");
   box.innerHTML = "";
   for (const [w, h, label] of RES_BUCKETS[bucket] || []) {
     const b = document.createElement("button");
+    b.type = "button";
     b.className = "chip";
+    b.setAttribute("aria-pressed", "false"); // 부른 쪽이 markActiveRatio로 맞춘다
     b.dataset.wh = `${w}x${h}`;
     b.appendChild(ratioIcon(w, h));
     const t = document.createElement("span");
@@ -66,9 +77,7 @@ function renderRatioChips(bucket) {
     b.onclick = () => {
       $("width").value = w;
       $("height").value = h;
-      [...box.children].forEach((c) =>
-        c.classList.toggle("active", c === b),
-      );
+      markChips(box, (c) => c === b);
     };
     box.appendChild(b);
   }
@@ -79,13 +88,12 @@ function renderBucketChips() {
   box.innerHTML = "";
   for (const bk of Object.keys(RES_BUCKETS)) {
     const b = document.createElement("button");
-    b.className = "chip" + (bk === curBucket ? " active" : "");
+    b.type = "button";
+    b.className = "chip";
     b.textContent = bk;
     b.onclick = () => {
       curBucket = bk;
-      [...box.children].forEach((c) =>
-        c.classList.toggle("active", c.textContent === bk),
-      );
+      markChips(box, (c) => c === b);
       renderRatioChips(bk);
       // 버킷 선택 시 정사각(첫 항목) 자동 적용
       const [w, h] = RES_BUCKETS[bk][0];
@@ -95,15 +103,16 @@ function renderBucketChips() {
     };
     box.appendChild(b);
   }
+  markChips(box, (c) => c.textContent === curBucket);
 }
 
 // 현재 width/height에 맞는 비율 칩을 active 표시 (없으면 모두 해제)
 function markActiveRatio() {
   const w = +$("width").value,
     h = +$("height").value;
-  [...$("resRatioChips").children].forEach((c) => {
+  markChips($("resRatioChips"), (c) => {
     const [cw, ch] = c.dataset.wh.split("x").map(Number);
-    c.classList.toggle("active", cw === w && ch === h);
+    return cw === w && ch === h;
   });
 }
 // ── SPEED 모드 토글 ──────────────────────────────────────────────
@@ -139,9 +148,7 @@ function applySpeedMode(on) {
     // 1024 / 1:1로 초기화
     if (curBucket !== "1024") {
       curBucket = "1024";
-      [...bucketBox.children].forEach((c) =>
-        c.classList.toggle("active", c.textContent === "1024"),
-      );
+      markChips(bucketBox, (c) => c.textContent === "1024");
       renderRatioChips("1024");
     }
     const [w, h] = RES_BUCKETS["1024"][0]; // 1:1

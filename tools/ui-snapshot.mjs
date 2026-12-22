@@ -123,11 +123,11 @@ export async function fixtures() {
   if (has("queueList"))
     $("queueList").innerHTML =
       '<div class="qitem running"><span class="qmeta">▶ 1024×1024 · 8스텝 · CFG 1 · seed 1</span></div>' +
-      '<div class="qitem removable"><span class="qmeta">1024×1024 · 8스텝 · CFG 1 · seed 2</span><span class="qhint">✕ 제거</span></div>';
+      '<div class="qitem removable"><span class="qmeta">1024×1024 · 8스텝 · CFG 1 · seed 2</span><button type="button" class="qhint">✕ 제거</button></div>';
   // 갤러리 썸네일 3장 (gallery.js renderThumb)
   if (has("gallery"))
     $("gallery").innerHTML = [0, 1, 2]
-      .map((i) => `<button class="thumb${i ? "" : " active"}" data-gid="${i}"><img src="${px}" alt="" /><span class="del">×</span></button>`)
+      .map((i) => `<div class="thumb${i ? "" : " active"}" data-gid="${i}"><button type="button" class="thumb-open"><img src="${px}" alt="" /></button><button type="button" class="del">×</button></div>`)
       .join("");
   // 자동완성 목록 (autocomplete.js render)
   if (has("acPopPrompt"))
@@ -153,7 +153,7 @@ export async function fixtures() {
   if (has("lightbox")) {
     $("lbImg").src = px;
     $("lbMeta").textContent = "fixture · 1 / 3";
-    $("lightbox").classList.add("open");
+    if (!$("lightbox").open) $("lightbox").showModal();
   }
   if (document.activeElement) document.activeElement.blur();
   // WebGPU 확인 문구(main.js가 비동기로 채운다)가 들어올 때까지

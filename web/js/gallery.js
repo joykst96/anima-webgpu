@@ -1,5 +1,5 @@
 // 결과 갤러리·라이트박스·ZIP 저장·폴더 자동저장
-import { $, log } from "./dom.js";
+import { $, askDialog, log } from "./dom.js";
 import { genQueue, jobState } from "./queue-state.js";
 import { acEscape } from "./autocomplete.js";
 import { showExpanded } from "./wildcard-ui.js";
@@ -164,28 +164,32 @@ async function saveBlobToFolder(blob) {
   return name;
 }
 
+// 칸 하나 = 그림 버튼 + 우상단 × 버튼. 버튼 안에 버튼을 넣을 수 없어 나란히 둔다(그래야 ×에도 키보드로 닿는다).
 function renderThumb(item) {
-  const btn = document.createElement("button");
-  btn.className = "thumb";
-  btn.title = item.meta;
-  btn.dataset.gid = item.id;
+  const el = document.createElement("div");
+  el.className = "thumb";
+  el.dataset.gid = item.id;
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "thumb-open";
+  open.title = item.meta;
   const img = document.createElement("img");
   img.src = item.url;
   img.alt = item.meta;
-  btn.appendChild(img);
-  // 우상단 빨간 × 삭제 (썸네일 클릭과 분리)
-  const del = document.createElement("span");
+  open.appendChild(img);
+  open.onclick = () => showFromGallery(item);
+  const del = document.createElement("button");
+  del.type = "button";
   del.className = "del";
   del.textContent = "×";
   del.title = item.fileName ? "저장된 파일까지 삭제" : "이 결과 삭제";
-  del.onclick = async (e) => {
-    e.stopPropagation();
+  del.setAttribute("aria-label", `${del.title}: ${item.fileName || item.meta}`);
+  del.onclick = async () => {
     if (item.fileName && !(await confirmFileDelete(item))) return;
     removeFromGallery(item);
   };
-  btn.appendChild(del);
-  btn.onclick = () => showFromGallery(item);
-  return btn;
+  el.append(open, del);
+  return el;
 }
 
 // 썸네일 클릭 → 메인 캔버스에 다시 크게 표시. 이후 'PNG 저장'은 이 이미지를 저장.
@@ -207,9 +211,11 @@ function showFromGallery(item) {
 
 // item.id 기준으로 active 표시 (삭제로 인덱스 어긋나도 안전)
 function markActiveThumb(id) {
-  [...$("gallery").children].forEach((el) =>
-    el.classList.toggle("active", el.dataset.gid === String(id)),
-  );
+  [...$("gallery").children].forEach((el) => {
+    const on = el.dataset.gid === String(id);
+    el.classList.toggle("active", on);
+    el.querySelector(".thumb-open").setAttribute("aria-pressed", on);
+  });
 }
 
 // ───────── 라이트박스 모달 (크게 보기 + 방향키 순회) ─────────
@@ -220,7 +226,7 @@ function openLightbox(item) {
   if (idx < 0) return;
   lbIndex = idx;
   renderLightbox();
-  $("lightbox").classList.add("open");
+  $("lightbox").showModal(); // 초점은 닫기 버튼(autofocus)으로, 닫으면 열기 전 자리로 돌아간다
 }
 
 function renderLightbox() {
@@ -230,11 +236,15 @@ function renderLightbox() {
     return;
   }
   $("lbImg").src = item.url;
+  $("lbImg").alt = item.meta;
   $("lbMeta").textContent =
     `${item.meta}   ·   ${lbIndex + 1} / ${gallery.length}`;
   // 스택은 최신이 앞(idx 0). ‹ 이전 = 더 최신, › 다음 = 더 오래된 것.
   $("lbPrev").disabled = lbIndex <= 0;
   $("lbNext").disabled = lbIndex >= gallery.length - 1;
+  // 끝에 닿아 누르던 버튼이 잠기면 초점이 사라진다 → 닫기로 옮긴다
+  if ($("lightbox").open && !$("lightbox").contains(document.activeElement)) $("lbClose").focus();
+  else if (document.activeElement?.disabled) $("lbClose").focus();
 }
 
 function lbStep(d) {
@@ -245,12 +255,12 @@ function lbStep(d) {
 }
 
 function closeLightbox() {
-  $("lightbox").classList.remove("open");
-  lbIndex = -1;
+  $("lightbox").close();
 }
 
 export function initLightbox() {
   $("lbClose").onclick = closeLightbox;
+  $("lightbox").addEventListener("close", () => (lbIndex = -1)); // Esc는 dialog가 스스로 닫는다
   $("lbPrev").onclick = () => lbStep(-1);
   $("lbNext").onclick = () => lbStep(1);
   // '화면에 맞춰 늘리기' 토글 — 저해상도 이미지를 화면 크기로 업스케일(비율 유지).
@@ -263,7 +273,7 @@ export function initLightbox() {
     if (e.target.id === "lightbox") closeLightbox();
   };
   // 메인 캔버스 클릭 → 현재 보이는 이미지를 모달로. 갤러리에 있으면 그 위치부터 순회.
-  $("canvas").onclick = () => {
+  const openCurrent = () => {
     if (!gallery.length) return;
     // 현재 active 썸네일(=캔버스에 그려진 것)을 찾고, 없으면 최신(0).
     const activeEl = [...$("gallery").children].find((c) =>
@@ -274,33 +284,29 @@ export function initLightbox() {
       : gallery[0];
     if (item) openLightbox(item);
   };
-  // 키보드: 모달 열렸을 때 ←/→ 순회, Esc 닫기
+  $("canvas").onclick = openCurrent;
+  $("canvas").onkeydown = (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault(); // Space로 페이지가 스크롤되지 않게
+    openCurrent();
+  };
+  // 키보드: 모달 열렸을 때 ←/→ 순회
   window.addEventListener("keydown", (e) => {
-    if (!$("lightbox").classList.contains("open")) return;
+    if (!$("lightbox").open) return;
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       lbStep(-1);
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
       lbStep(1);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      closeLightbox();
     }
   });
 }
 
 // 폴더 모드 항목은 디스크 파일까지 지워져 되돌릴 수 없으므로 먼저 묻는다. 닫기·Esc·취소는 모두 지우지 않는다.
 function confirmFileDelete(item) {
-  const dlg = $("delDialog");
   $("delFileName").textContent = item.fileName;
-  return new Promise((resolve) => {
-    $("btnDelCancel").onclick = () => dlg.close();
-    $("btnDelOk").onclick = () => dlg.close("delete");
-    dlg.addEventListener("close", () => resolve(dlg.returnValue === "delete"), { once: true });
-    dlg.returnValue = "";
-    dlg.showModal();
-  });
+  return askDialog($("delDialog"), $("btnDelOk"), $("btnDelCancel"));
 }
 
 // 개별 삭제: 배열 + DOM 모두 item 기준 제거.
@@ -311,7 +317,12 @@ function removeFromGallery(item) {
   const el = [...$("gallery").children].find(
     (c) => c.dataset.gid === String(item.id),
   );
-  if (el) el.remove();
+  if (el) {
+    // 초점이 이 칸에 있었으면 옆 칸으로 — 안 그러면 키보드로 하나 지울 때마다 페이지 처음으로 돌아간다
+    const next = el.contains(document.activeElement) && (el.nextElementSibling || el.previousElementSibling);
+    el.remove();
+    if (next) next.querySelector(".thumb-open").focus();
+  }
   // 폴더 모드: 디스크 파일 삭제 + objectURL revoke
   if (item.fileName && folderMode.dir) {
     folderMode.dir
@@ -366,6 +377,13 @@ function pushToGalleryFromBlob(blob, w, h, meta, fileName, expanded = null) {
 
 // 갤러리 1장 이상이면 '전체 저장' 버튼 활성 + 개수 표시.
 function updateGalleryBar() {
+  // 큰 그림은 확대할 것이 있을 때만 버튼이다 (Enter · Space로 크게 보기)
+  const cv = $("canvas");
+  if (gallery.length) {
+    cv.tabIndex = 0;
+    cv.setAttribute("role", "button");
+    cv.setAttribute("aria-label", "그림 크게 보기");
+  } else for (const a of ["tabindex", "role", "aria-label"]) cv.removeAttribute(a);
   const btn = $("btnSaveAll");
   if (!btn) return;
   btn.disabled = gallery.length < 1;

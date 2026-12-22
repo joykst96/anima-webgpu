@@ -1,7 +1,7 @@
 // 진입점: 모듈 로드 후 원래 순서대로 초기화
 // transformers.js(tokenizer.js)를 ORT보다 먼저 평가 — 원본의 정적 import → ORT 동적 import 순서 유지
 import "./tokenizer.js";
-import { $, log } from "./dom.js";
+import { $, askDialog, log } from "./dom.js";
 import { clearCache } from "./loader.js";
 import { applyModelSettings, initModelUI, onModelChange } from "./model-ui.js";
 import { initCustomUI } from "./custom-ui.js";
@@ -60,6 +60,10 @@ initLightbox();
 
 $("btnLoad").onclick = loadWithKernelCheck; // 베이스 모델 + 표준 커널이면 WebNN을 권하는 안내를 먼저 띄운다
 $("btnClearCache").onclick = async () => {
+  // 다시 받으려면 수 GB라 먼저 묻는다. 용량은 브라우저가 알려 주는 이 사이트 전체의 어림값
+  const used = (await navigator.storage?.estimate?.().catch(() => null))?.usage || 0;
+  $("cacheUsed").textContent = used >= 2 ** 20 ? `지금 약 ${used >= 2 ** 30 ? `${(used / 2 ** 30).toFixed(1)}GB` : `${Math.round(used / 2 ** 20)}MB`}를 보관하고 있습니다. ` : "";
+  if (!(await askDialog($("cacheDialog"), $("btnCacheOk"), $("btnCacheCancel")))) return;
   await clearCache();
   // 체크포인트 변환 때 받아 둔 공식 Turbo LoRA(다른 OPFS 폴더 — convert-run.js)도 함께
   if (await clearOfficialTurboLora()) log("받아 둔 Turbo LoRA 삭제됨", "ok");

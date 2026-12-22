@@ -194,6 +194,9 @@ button.secondary {
   object-fit: contain;
   cursor: zoom-in;
 }
+#canvas:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width)); /* 틀(.nx-frame)이 넘치는 것을 자른다 */
+}
 /* 지난 그림: 한 줄로 흐르는 띠 (최신이 왼쪽) */
 #gallery {
   flex: 0 0 auto;
@@ -275,11 +278,21 @@ button.secondary {
   border-radius: var(--thumb-radius);
   overflow: hidden;
   border: var(--border-width-thin) solid var(--thumb-border);
-  cursor: pointer;
-  padding: 0;
   background: var(--color-bg-sunken);
   flex: 0 0 auto;
   transition: border-color var(--duration-fast);
+}
+#gallery .thumb-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+}
+#gallery .thumb-open:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width)); /* 칸이 넘치는 것을 자른다 */
 }
 #gallery .thumb img {
   width: 100%;
@@ -307,14 +320,23 @@ button.secondary {
   color: var(--color-on-danger);
   font-size: var(--font-size-lg);
   line-height: var(--line-height-none);
-  cursor: pointer;
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
+  /* display: none이면 Tab으로 닿지 않는다. 보이지 않을 때는 클릭도 받지 않는다 */
+  opacity: 0;
+  pointer-events: none;
 }
-#gallery .thumb:hover .del {
-  display: inline-flex;
+#gallery .thumb:is(:hover, :has(:focus-visible)) .del {
+  opacity: 1;
+  pointer-events: auto;
+}
+#gallery .thumb .del:hover {
+  background: var(--color-danger-solid-hover);
+}
+#gallery .thumb .del:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+  outline-color: var(--color-on-danger);
 }
 #queueList {
   display: flex;
@@ -349,7 +371,7 @@ button.secondary {
     color var(--duration-fast),
     background var(--duration-fast);
 }
-#queueList .qitem.removable:hover {
+#queueList .qitem.removable:is(:hover, :has(:focus-visible)) {
   border-color: var(--color-danger-solid);
   color: var(--color-danger);
   background: var(--color-danger-subtle);
@@ -363,12 +385,16 @@ button.secondary {
 }
 #queueList .qitem .qhint {
   flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
   font-size: var(--font-size-2xs);
   color: var(--color-danger);
   opacity: 0;
   transition: opacity var(--duration-fast);
 }
-#queueList .qitem.removable:hover .qhint {
+#queueList .qitem.removable:is(:hover, :has(:focus-visible)) .qhint {
   opacity: 1;
 }
 .stats {
@@ -380,17 +406,26 @@ summary {
   cursor: pointer;
 }
 /* 라이트박스 모달 */
+/* <dialog>의 기본 상자(가운데 · 테두리 · 여백)를 풀어 화면을 다 덮는다. display는 열렸을 때만 준다 */
 #lightbox {
-  display: none;
   position: fixed;
   inset: 0;
-  z-index: var(--z-overlay);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
   background: var(--color-scrim-media);
   align-items: center;
   justify-content: center;
 }
-#lightbox.open {
+#lightbox[open] {
   display: flex;
+}
+#lightbox::backdrop {
+  background: none;
 }
 #lightbox #lbImg {
   max-width: 92vw;
@@ -729,7 +764,8 @@ button.icon-btn:focus-visible {
   display: none;
 }
 /* 고급 옵션 모달 · 안내 모달(베이스 모델 + 표준 커널 — kernel-warn.js, 방문 때 WebNN 권유 — webnn-suggest.js)
-   · 체크포인트 변환해 넣기(custom-convert.js) · 저장된 파일 삭제 확인(gallery.js) — 틀과 머리 줄은 같다 */
+   · 체크포인트 변환해 넣기(custom-convert.js) · 저장된 파일 삭제 확인(gallery.js) · 캐시 비우기 확인(main.js) — 틀과 머리 줄은 같다 */
+#cacheDialog,
 #delDialog,
 #advDialog,
 #kernelDialog,
@@ -742,6 +778,7 @@ button.icon-btn:focus-visible {
   border: var(--border-width-thin) solid var(--dialog-border);
   border-radius: var(--dialog-radius);
 }
+#cacheDialog::backdrop,
 #delDialog::backdrop,
 #advDialog::backdrop,
 #kernelDialog::backdrop,
@@ -749,17 +786,17 @@ button.icon-btn:focus-visible {
 #cvDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-:is(#delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-:is(#delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head h2 {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-:is(#delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head .icon-btn {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -812,7 +849,7 @@ label.adv-choice small {
   margin: var(--space-2_5) 0 0;
 }
 /* 안내 모달의 본문 · '다시 보지 않기' · 동작 줄 */
-:is(#delDialog, #kernelDialog, #webnnDialog) p:not(.adv-note) {
+:is(#cacheDialog, #delDialog, #kernelDialog, #webnnDialog) p:not(.adv-note) {
   margin: var(--space-2_5) 0 0;
   font-size: var(--font-size-base);
 }

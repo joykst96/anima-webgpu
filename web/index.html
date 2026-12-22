@@ -166,8 +166,8 @@
               </div>
             </div>
             <div class="nx-size">
-              <div id="resBucketChips" class="chips"></div>
-              <div id="resRatioChips" class="chips"></div>
+              <div id="resBucketChips" class="chips" role="group" aria-label="해상도"></div>
+              <div id="resRatioChips" class="chips" role="group" aria-label="비율"></div>
             </div>
 
             <div class="row nx-fields">
@@ -428,7 +428,7 @@
             <button id="btnWcCopy" class="btn-mini secondary" type="button">긍정 복사</button>
           </div>
         </details>
-        <div id="gallery"></div>
+        <div id="gallery" role="group" aria-label="지난 그림"></div>
       </section>
     </main>
     </div>
@@ -493,16 +493,16 @@
       </p>
     </div>
 
-    <div id="lightbox" role="dialog" aria-modal="true">
+    <dialog id="lightbox" aria-label="그림 크게 보기">
       <label id="lbFit" title="저해상도 이미지를 화면 크기로 늘리기">
         <input id="lbFitChk" type="checkbox" />화면에 맞춰 늘리기
       </label>
-      <button id="lbClose" title="닫기 (Esc)">×</button>
-      <button id="lbPrev" class="lb-nav" title="이전 (←)">‹</button>
+      <button id="lbClose" type="button" title="닫기 (Esc)" aria-label="닫기" autofocus>×</button>
+      <button id="lbPrev" type="button" class="lb-nav" title="이전 (←)" aria-label="이전 그림">‹</button>
       <img id="lbImg" alt="" />
-      <button id="lbNext" class="lb-nav" title="다음 (→)">›</button>
-      <div id="lbMeta"></div>
-    </div>
+      <button id="lbNext" type="button" class="lb-nav" title="다음 (→)" aria-label="다음 그림">›</button>
+      <div id="lbMeta" aria-live="polite"></div>
+    </dialog>
 
     <!-- 폴더 자동저장 중 썸네일의 ×를 눌렀을 때 — 디스크 파일도 지워지므로 묻는다 (js/gallery.js) -->
     <dialog id="delDialog" aria-labelledby="delTitle">
@@ -514,6 +514,19 @@
       <div class="kernel-actions">
         <button type="button" id="btnDelCancel" class="secondary" autofocus>취소</button>
         <button type="button" id="btnDelOk" class="btn-danger">파일 삭제</button>
+      </div>
+    </dialog>
+
+    <!-- '캐시 비우기' — 다시 받으려면 수 GB라 묻는다 (js/main.js) -->
+    <dialog id="cacheDialog" aria-labelledby="cacheTitle">
+      <form method="dialog" class="adv-head">
+        <h2 id="cacheTitle">내려받은 모델을 모두 지울까요?</h2>
+        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+      </form>
+      <p><span id="cacheUsed"></span>지우면 다음에 로드할 때 모델을 처음부터 다시 내려받습니다.</p>
+      <div class="kernel-actions">
+        <button type="button" id="btnCacheCancel" class="secondary" autofocus>취소</button>
+        <button type="button" id="btnCacheOk" class="btn-danger">캐시 비우기</button>
       </div>
     </dialog>
 
