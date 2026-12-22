@@ -1482,6 +1482,10 @@ label.nx-inline {
 .nx-state:has(#nxLoadText:not(:empty)) #loadStat {
   display: none;
 }
+/* 비어 있을 때는 칸 사이 간격도 차지하지 않게 — 로드가 시작 · 끝날 때 글자가 옆으로 움직이지 않는다 */
+#nxLoadText:empty {
+  margin-right: calc(-1 * var(--gap-md));
+}
 /* 상태 줄을 누르면 뜨는 기기 정보. 위치는 page-ui.js가 버튼 아래로 맞춘다 */
 #nxSys {
   inset: auto;
@@ -1507,18 +1511,62 @@ label.nx-inline {
   content: "이 브라우저에서는 실행할 수 없습니다";
   color: var(--color-danger);
 }
+/* 점과 링이 같은 칸을 쓴다 — 바뀌어도 옆 글자가 밀리지 않는다 */
 .nx-dot {
+  --nx-ring: 0; /* 진행률 0~100 (page-ui.js setRing) */
   flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+.nx-dot::before {
+  content: "";
   width: var(--space-2);
   height: var(--space-2);
   border-radius: var(--radius-full);
   background: var(--color-fg-subtle);
 }
+.nx-dot > svg {
+  display: none;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg); /* 12시에서 시작 */
+}
+.nx-dot.nx-ring::before {
+  display: none;
+}
+.nx-dot.nx-ring > svg {
+  display: block;
+}
+.nx-dot circle {
+  fill: none;
+  stroke: var(--color-border-strong);
+  stroke-width: 2;
+}
+.nx-dot circle + circle {
+  stroke: var(--progress-fill);
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc((100 - var(--nx-ring)) * 1px);
+  transition: stroke-dashoffset var(--duration-base) ease;
+}
+/* 비율을 알 수 없는 일(셰이더 준비 등): 지금까지의 호가 돈다. 비었거나 꽉 차면 도는 것이 안 보여 길이를 15~85로 둔다 */
+.nx-dot.nx-spin circle + circle {
+  stroke-dashoffset: calc((100 - clamp(15, var(--nx-ring), 85)) * 1px);
+}
+.nx-dot.nx-spin > svg {
+  animation: nx-spin calc(var(--duration-slow) * 6) linear infinite;
+}
+@keyframes nx-spin {
+  to {
+    transform: rotate(270deg);
+  }
+}
 /* 로드 중: 로드도 생성도 잠겨 있다 */
-.nx:has(#btnLoad:disabled):has(#btnGen:disabled) .nx-dot {
+.nx:has(#btnLoad:disabled):has(#btnGen:disabled) .nx-dot::before {
   background: var(--color-accent);
 }
-.nx:has(#btnGen:not(:disabled)) .nx-dot {
+.nx:has(#btnGen:not(:disabled)) .nx-dot::before {
   background: var(--color-success);
   box-shadow: 0 0 0 var(--border-width-ring) var(--color-success-subtle);
 }
@@ -1526,13 +1574,8 @@ label.nx-inline {
   color: var(--color-fg);
 }
 /* 실행 불가: 로드 버튼도 잠겨 있어 위의 '로드 중' 규칙과 겹친다 — 이쪽이 이기도록 더 구체적으로 쓴다 */
-.nx:has(#gpuInfo .text-danger):has(#btnLoad:disabled) #nxState .nx-dot {
+.nx:has(#gpuInfo .text-danger):has(#btnLoad:disabled) #nxState .nx-dot::before {
   background: var(--color-danger);
-}
-/* 참조 이미지를 준비하는 동안: 생성 버튼은 켜져 있지만(큐에 추가) 모델은 준비 중이다 */
-.nx.nx-prep:has(#btnGen:not(:disabled)) .nx-dot {
-  background: var(--color-accent);
-  box-shadow: none;
 }
 /* 로드 진행: 상단 줄 아래 변을 따라가는 선 */
 .nx-loadbar {

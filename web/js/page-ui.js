@@ -218,6 +218,18 @@ function initFolds() {
   }
 }
 
+// 상단 상태 칸의 진행률 링(index.html .nx-dot). 원천 둘: 모델 로드("load") · 참조 이미지 준비("prep", 겹치면 이쪽을 보인다).
+// frac = 0~1, null이면 그 일이 끝남 → 둘 다 끝나면 상태 점으로 돌아간다. spin = 비율을 알 수 없는 일을 하는 중
+const rings = { load: null, prep: null };
+function setRing(src, frac, spin = false) {
+  rings[src] = frac === null ? null : { frac, spin };
+  const dot = document.querySelector(".nx-dot"),
+    r = rings.prep ?? rings.load;
+  dot.classList.toggle("nx-ring", !!r);
+  dot.classList.toggle("nx-spin", !!r?.spin);
+  dot.style.setProperty("--nx-ring", r ? (Math.min(1, Math.max(0, r.frac)) * 100).toFixed(1) : 0);
+}
+
 // ── 9. 로드 진행 문구: 무엇을, 몇 번째, 얼마나 받았는지 (loader.js의 anima:load-progress) ──
 const fmtBytes = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)}GB` : `${Math.round(n / 2 ** 20)}MB`);
 function initLoadText() {
@@ -229,11 +241,13 @@ function initLoadText() {
   document.addEventListener("anima:load-reason", (e) => {
     reason = e.detail.text + " · ";
     out.textContent = `${reason}모델 내리는 중`;
+    setRing("load", 0, true);
   });
   document.addEventListener("anima:load-progress", (e) => {
     const d = e.detail,
       now = performance.now();
     const label = d.name.startsWith("dit:") ? "모델 본체" : (NAMES[d.name] ?? d.name);
+    setRing("load", (d.index + d.fraction) / d.count, !!d.stage); // 아래 변의 바(#loadBar)와 같은 값
     bar.classList.toggle("nx-flow", !!d.stage); // 비율을 알 수 없는 일(셰이더 준비 등) — 바 위로 빛이 흐른다
     if (d.stage) {
       out.textContent = `${reason}${label} · ${d.stage} (${d.index + 1}/${d.count})`;
@@ -251,7 +265,12 @@ function initLoadText() {
   });
   // 로드가 끝나면(버튼이 다시 켜지면) 원래 문구("… 준비됨")에 자리를 돌려준다
   new MutationObserver(() => {
-    if ($("btnLoad").disabled) return;
+    if ($("btnLoad").disabled) {
+      // 로드를 막 시작함(토크나이저 등, 아직 진행률이 없다). 생성 중 · 실행 불가로 잠긴 것은 로드가 아니다
+      if (!rings.load && $("btnGen").disabled && !document.querySelector("#gpuInfo .text-danger")) setRing("load", 0, true);
+      return;
+    }
+    setRing("load", null);
     out.textContent = reason = "";
     bar.classList.remove("nx-flow");
     samples = [];
@@ -301,6 +320,7 @@ function initEta() {
     prep = e.detail;
     document.body.classList.toggle("nx-prep", !!prep);
     genBar.classList.toggle("nx-flow", !!prep);
+    setRing("prep", prep ? prep.frac : null, !!prep?.note);
     if (!prep) {
       clearInterval(timer);
       tailOut.textContent = "";

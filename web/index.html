@@ -32,7 +32,10 @@
 
       <!-- 누르면 GPU 정보(#nxSys)가 뜬다. nxLoadText는 page-ui.js가 로드 중에 채우고, 비어 있으면 loadStat이 보인다 -->
       <button class="nx-state" id="nxState" type="button" popovertarget="nxSys" title="이 기기의 GPU 정보 보기">
-        <span class="nx-dot" aria-hidden="true"></span>
+        <!-- 평소에는 상태 점, 모델을 올리거나 참조 이미지를 준비하는 동안은 진행률 링 (page-ui.js setRing) -->
+        <span class="nx-dot" aria-hidden="true">
+          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" /><circle cx="8" cy="8" r="7" pathLength="100" /></svg>
+        </span>
         <span id="nxLoadText" aria-live="polite"></span>
         <span id="loadStat" aria-live="polite"></span>
       </button>
