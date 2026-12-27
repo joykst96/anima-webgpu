@@ -1054,12 +1054,19 @@ a.link:hover {
 }
 
 /* 와일드카드 */
-.wc-user label {
-  margin-top: 0;
+.nx-storage label {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.nx-storage > .wc-user {
+  flex: 0 1 200px;
 }
 #wcUserStat {
   min-height: var(--space-4);
-  margin-top: var(--space-1);
+}
+#wcUserStat.wc-bad {
+  color: var(--color-danger);
 }
 .wc-help {
   margin: var(--space-1_5) 0;
@@ -2176,7 +2183,7 @@ label.nx-inline {
   }
 }
 
-/* ───────── 넓은 화면: 고급 옵션을 두 열로 — 정밀도 | 속도 + 메모리, 모델 파일은 아래 한 줄 ───────── */
+/* ───────── 넓은 화면: 고급 옵션을 두 열로 — 정밀도 | 속도 + 메모리, 모델 파일 · 와일드카드는 아래 한 줄씩 ───────── */
 @media (min-width: 901px) {
   #advDialog {
     width: min(var(--layout-max-width), calc(100vw - 2 * var(--layout-page-padding-x)));
@@ -2185,7 +2192,8 @@ label.nx-inline {
   #advDialog[open] {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto auto auto 1fr auto; /* 정밀도가 더 길면 남는 높이는 메모리가 가져간다 */
+    /* 정밀도가 더 길면 남는 높이는 메모리가 가져간다. 최소를 min-content로 두지 않으면 창이 화면보다 길 때 두 줄에 걸친 정밀도 칸이 눌려 글이 넘친다 */
+    grid-template-rows: auto auto auto minmax(min-content, 1fr) auto auto;
     gap: var(--gap-lg);
   }
   #advDialog > *,

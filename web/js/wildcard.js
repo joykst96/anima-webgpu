@@ -85,7 +85,7 @@ async function userList(user) {
 }
 const LIST_MESSAGES = {
   no_api: "이 사이트에는 와카아카 서버가 설정되지 않음",
-  no_user: "'와일드카드' 칸에 와카아카 유저 아이디를 넣으세요",
+  no_user: "고급 옵션의 '와일드카드'에 와카아카 유저 아이디를 넣으세요",
   bad_user: "와카아카 유저 아이디 형식이 아님 (영문·숫자·_·- 3~32자)",
   not_found: "와카아카에 없는 유저 아이디",
   unavailable: "와카아카에서 목록을 받지 못함",
