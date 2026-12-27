@@ -475,6 +475,16 @@ async function loadSpectrumHead(headUrl, ctx, io = serverIO, dims = null) {
   }
 }
 
+// 불러올 때 세션을 만들 latent 크기 = 화면에서 고른 크기. 1024²로 고정해 두면 다른 크기를 쓸 때 첫 장에서 세션을 한 번 더 만든다(약 10초).
+// 생성할 수 없는 값(queue.js enqueueGenerate의 규칙)이거나 프리셋보다 큰 크기면 1024² — 큰 크기에서 실패해 불러오기까지 막히지 않게(그 크기는 장을 시작할 때 만든다).
+const WEBNN_LOAD_MAX_PX = 1280 * 1280;
+function webnnLoadLat() {
+  const w = +$("width").value,
+    h = +$("height").value;
+  const ok = w % 16 === 0 && h % 16 === 0 && Math.min(w, h) >= 384 && Math.max(w, h) <= 2048 && w * h <= WEBNN_LOAD_MAX_PX;
+  return ok ? { h: h / 8, w: w / 8 } : { h: 128, w: 128 };
+}
+
 async function loadWebnnDit(name, url, onProgress, io = serverIO) {
   const fallback = (why) => {
     log(`WebNN 사용 불가 — ${why}. ${PRECISION_LABEL.standard}으로 로드`, "err");
@@ -539,6 +549,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     const loraExt = lman ? await buildLoraExternal(lman, (f) => onProgress(0.9, `LoRA 병합 중 ${(f * 100) | 0}%`)) : null;
     if (loraExt) ext.push(loraExt);
     const ortW = await loadOrtWebnn();
+    const lat0 = webnnLoadLat(); // 읽는 동안 화면에서 바꾼 크기까지 반영되게 만들기 직전에 읽는다
     log(`${name} 컴파일 (WebNN)...`, "dim");
     onProgress(0.9, "컴파일 중");
     await nextPaint(); // 바로 뒤에 메인 스레드가 몇 초 막힌다 — 문구가 먼저 그려지게
@@ -552,11 +563,11 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
         executionProviders: [ctx ? { ...ep, context: ctx } : ep],
         externalData: ext,
         ...(ctx ? { preferredOutputLocation: { spectrum_feat16: "ml-tensor" } } : {}),
-        ...(isDyn ? { freeDimensionOverrides: { lat_h: 128, lat_w: 128 } } : {}),
+        ...(isDyn ? { freeDimensionOverrides: { lat_h: lat0.h, lat_w: lat0.w } } : {}),
       });
     // 픽셀 헤드(옵션): 동적 그래프에만 특징 출력을 붙인다(정적 그래프는 latent 크기를 세션을 만든 뒤에야 안다 — 이전 빌드, VAE로 디코드).
     // 붙인 그래프를 브라우저가 거부하면 원래 그래프로 한 번 더 만든다 — WebNN 자체는 살리고 그 모델만 VAE로 디코드.
-    const tapped = isDyn ? withPixelTap(name, graph, [64, 64]) : graph;
+    const tapped = isDyn ? withPixelTap(name, graph, [lat0.h / 2, lat0.w / 2]) : graph;
     const s = await Promise.race([
       create(tapped).catch((e) => {
         if (tapped === graph) throw e;
@@ -569,7 +580,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
       }),
     ]).finally(() => clearTimeout(timer));
     const shape = s.inputMetadata?.find((m) => m.name === "latent")?.shape;
-    s.staticLat = isDyn ? { h: 128, w: 128 } : { h: Number(shape?.[3] ?? 128), w: Number(shape?.[4] ?? 128) }; // 세션이 받는 latent 크기
+    s.staticLat = isDyn ? lat0 : { h: Number(shape?.[3] ?? 128), w: Number(shape?.[4] ?? 128) }; // 세션이 받는 latent 크기
     // 다시 만들 때 필요한 것만 기억한다. 가중치(ext)는 들고 있지 않고 해상도를 바꿀 때 OPFS 캐시에서 다시 읽는다 — 생성 중 RAM을 정적 그래프와 같게
     // gUrl = 고른 그래프의 주소(Spectrum 출력을 붙이기 전) — SnapRef용 그래프(<gUrl>_srT·_srR)를 찾는 데 쓴다(webnnSnaprefFiles)
     // loraExt: 병합한 LoRA 가중치 — 참조 이미지를 켠 동안만 붙잡아 둔다(wnnLoraExternal)
@@ -577,7 +588,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     s.loraManifest = lman;
     s.precision = "webnn";
     s.weights = weights; // "fp16" | "int8"(ConvRot) — 실제로 올린 가중치 (메타데이터·고급 옵션 표시)
-    s.spectrum = useSp ? await loadSpectrumHead(headUrl, ctx, io, isDyn ? { feat_h: 64, feat_w: 64 } : null) : false; // 머리를 못 올리면 Spectrum만 못 쓴다
+    s.spectrum = useSp ? await loadSpectrumHead(headUrl, ctx, io, isDyn ? { feat_h: lat0.h / 2, feat_w: lat0.w / 2 } : null) : false; // 머리를 못 올리면 Spectrum만 못 쓴다
     onProgress(1);
     log(`${name} OK (WebNN · ${weights === "int8" ? "int8 ConvRot" : "fp16"} · ${isDyn ? "해상도 자유, 지금 " : ""}${s.staticLat.w * 8}×${s.staticLat.h * 8}${isDyn ? "" : " 전용"}${s.spectrum ? " · Spectrum 가능" : ""})`, "ok");
     return s;
