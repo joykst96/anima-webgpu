@@ -20,7 +20,7 @@ function refresh() {
   }
   if (!HAS_WEBNN)
     $("advWebnnNote").textContent =
-      "이 브라우저에는 WebNN(navigator.ml)이 없습니다. Chrome은 chrome://flags에서 WebNN 플래그를 켜야 합니다.";
+      "이 브라우저에서는 WebNN이 꺼져 있습니다. 아래 안내대로 바탕 화면에 바로 가기를 만들어 열면 쓸 수 있습니다.";
   const dit = ditSessions[$("modelSel").value];
   const btn = $("btnAdvApply");
   let status;

@@ -33,7 +33,7 @@ function ask() {
   $("kernelInt8").checked = int8Default();
   $("kernelNote").textContent = HAS_WEBNN
     ? `${weightsNote(true)} 고급 옵션(톱니바퀴)에서 언제든 되돌릴 수 있습니다.`
-    : "이 브라우저에서는 WebNN이 꺼져 있습니다. 'WebNN 켜는 방법'대로 켜고(브라우저를 한 번 다시 시작합니다) 돌아와, 고급 옵션(톱니바퀴)에서 WebNN을 고르세요. GPU 메모리가 8GB이면 그 아래의 int8 가중치도 고르세요(8GB보다 작으면 권하지 않습니다).";
+    : "이 브라우저에서는 WebNN이 꺼져 있습니다. 'WebNN 켜는 방법'대로 바탕 화면에 바로 가기를 만들어 열고, 고급 옵션(톱니바퀴)에서 WebNN을 고르세요. GPU 메모리가 8GB이면 그 아래의 int8 가중치도 고르세요(8GB보다 작으면 권하지 않습니다).";
   return new Promise((resolve) => {
     $("btnKernelWebnn").onclick = () => dlg.close("webnn");
     $("btnKernelKeep").onclick = () => dlg.close("keep");

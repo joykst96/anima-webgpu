@@ -32,6 +32,7 @@
       .panel p {
         margin: var(--space-2) 0 0;
       }
+      .panel ol,
       .panel ul {
         margin: var(--space-2) 0 0;
         padding-inline-start: var(--space-5);
@@ -67,6 +68,9 @@
         width: auto;
         padding-inline: var(--space-3);
       }
+      .pick {
+        margin-top: var(--space-3);
+      }
       figure {
         margin: var(--space-3) 0 0;
       }
@@ -99,6 +103,9 @@
         font-weight: var(--font-weight-semibold);
       }
       .pair,
+      #shortcut,
+      #use,
+      #why,
       .step {
         margin-top: var(--layout-gap);
       }
@@ -143,7 +150,7 @@
       <h1>WebNN 켜는 방법</h1>
       <div class="sub">
         WebNN은 브라우저가 신경망 계산을 GPU에 직접 맡기는 기능입니다. 이 페이지의 모델을 WebNN으로 돌리면 같은 그림을 3배쯤 빨리 만듭니다.
-        Chrome에서는 아직 실험 기능이라 한 번 켜 줘야 합니다. 켜는 데 1분, 브라우저를 한 번 다시 시작합니다.
+        아직 실험 기능이라, 필요한 옵션이 든 바로 가기를 바탕 화면에 하나 만들어 그것으로 엽니다. 1분이면 됩니다.
       </div>
 
       <div class="pair">
@@ -176,49 +183,53 @@
       <div class="panel">
         <h2>준비</h2>
         <ul>
-          <li><b>Windows의 Chrome.</b> 이 안내는 Chrome 158에서 확인했습니다. Edge에도 같은 항목이 있지만(<code>edge://flags</code>) 확인하지는 않았습니다.</li>
+          <li><b>Windows의 Chrome · Edge · 웨일.</b> Chrome과 Edge는 159, 웨일은 5.41에서 확인했습니다. 다른 브라우저를 쓰더라도 Windows에 들어 있는 Edge로 만들면 됩니다.</li>
           <li><b>GPU 메모리 8GB 이상.</b> WebNN은 생성 중 GPU 메모리를 약 8.5~9GB 씁니다(int8 가중치는 약 7GB). 픽셀 헤드 디코드(기본값)를 켠 1024² 기준이고, 끄고 VAE로 변환하면 약 13GB(int8 약 11.5GB)입니다. <b>8GB 그래픽카드는 int8 가중치를 고르세요</b> — 16GB 카드에서 8GB를 흉내 내 재면 int8은 속도가 그대로였고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에서는 권하지 않습니다.</li>
-          <li><b>추가 다운로드.</b> WebNN 전용 가중치를 처음 한 번 따로 받습니다 — fp16 약 3.7GB, int8 약 2GB. 받은 뒤에는 브라우저에 남습니다.</li>
+          <li><b>추가 다운로드.</b> WebNN 전용 가중치를 처음 한 번 따로 받습니다 — fp16 약 3.7GB, int8 약 2GB. 바로 가기로 연 창은 저장 공간을 따로 쓰기 때문에, 이미 쓰던 모델도 처음 한 번은 새로 받습니다(fp16이면 모두 약 5GB). 받은 뒤에는 남습니다.</li>
         </ul>
       </div>
 
       </div>
 
-      <div class="panel step">
-        <h2><span class="step-no">1</span> · Chrome의 실험 기능 화면을 엽니다</h2>
-        <p>아래 주소를 복사해 <b>주소창에 붙여 넣고</b> Enter를 누릅니다. (이 주소는 링크로 눌러서는 열리지 않습니다.)</p>
+      <div class="panel" id="shortcut">
+        <h2><span class="step-no">1</span> · 바탕 화면에 바로 가기를 만듭니다</h2>
+        <ol>
+          <li>열고 싶은 브라우저를 고르고 아래 줄을 <b>복사</b>합니다.</li>
+          <li>바탕 화면 빈 곳을 오른쪽 클릭하고 <b>새로 만들기 › 바로 가기</b>를 누릅니다.</li>
+          <li>위치 칸에 <b>붙여 넣고</b> <b>다음</b>을 누릅니다.</li>
+          <li>이름을 <b>Anima</b>로 적고 <b>마침</b>을 누릅니다.</li>
+        </ol>
+        <div class="nx-seg pick" role="group" aria-label="브라우저">
+          <button type="button" data-browser="chrome" aria-pressed="false">Chrome</button>
+          <button type="button" data-browser="edge" aria-pressed="false">Edge</button>
+          <button type="button" data-browser="whale" aria-pressed="false">웨일</button>
+        </div>
         <div class="addr">
-          <code id="flagUrl">chrome://flags/#web-machine-learning-neural-network</code>
+          <code id="lnkLine"></code>
           <button type="button" id="btnCopy" class="secondary">복사</button>
         </div>
-        <p>화면이 열리면 <b>Enables WebNN API</b> 항목이 노란색으로 표시됩니다.</p>
-        <figure>
-          <img src="img/flags-1.png" width="1000" height="560" loading="lazy" alt="chrome://flags 화면. 'Enables WebNN API' 항목이 노란색으로 강조되어 있고 오른쪽 선택 상자는 Default로 되어 있다." />
-          <figcaption>처음에는 오른쪽 선택 상자가 Default(꺼짐)입니다.</figcaption>
-        </figure>
+        <div class="note">
+          프로그램을 설치하는 것이 아니라, 이 페이지를 필요한 옵션과 함께 여는 아이콘을 만드는 것입니다. 지우려면 아이콘을 지우면 됩니다(받은 모델까지 지우려면 그 창의 고급 옵션에서 캐시를 먼저 비웁니다).
+          파일을 찾을 수 없다고 나오면 다른 브라우저로 만드세요. Edge는 Windows에 들어 있습니다.
+        </div>
       </div>
 
-      <div class="panel step">
-        <h2><span class="step-no">2</span> · Enabled로 바꾸고 다시 시작합니다</h2>
+      <div class="panel" id="use">
+        <h2><span class="step-no">2</span> · 그 아이콘으로 엽니다</h2>
         <p>
-          <b>Enables WebNN API</b> 오른쪽 선택 상자를 <b>Enabled</b>로 바꿉니다. 화면 아래에 뜨는 <b>다시 시작</b> 버튼을 누르면 Chrome이 닫혔다가 열려 있던 탭과 함께 다시 켜집니다.
+          주소창이 없는 창으로 이 페이지가 열립니다. 쓰던 브라우저는 닫지 않아도 됩니다. 이 창은 평소 브라우저와 저장 공간을 따로 써서, <b>설정과 브라우저에 저장된 그림은 옮겨지지 않습니다.</b>
         </p>
-        <figure>
-          <img src="img/flags-2.png" width="1000" height="560" loading="lazy" alt="같은 화면에서 선택 상자를 Enabled로 바꾼 모습. 화면 아래에 '변경사항은 다음에 Chrome을 다시 시작할 때 적용됩니다'와 '다시 시작' 버튼이 보인다." />
-          <figcaption>바꾸는 것은 이 한 항목뿐입니다. 아래의 다른 WebNN 항목은 그대로 둡니다.</figcaption>
-        </figure>
-        <div class="note">생성 중인 그림이 있으면 끝난 뒤에 다시 시작하세요. 받아 둔 모델은 지워지지 않습니다.</div>
       </div>
 
       <div class="panel step">
-        <h2><span class="step-no">3</span> · 생성 페이지에서 WebNN을 고릅니다</h2>
+        <h2><span class="step-no">3</span> · 그 창에서 WebNN을 고릅니다</h2>
         <p>
           생성 페이지 오른쪽 위의 <b>톱니바퀴(고급 옵션)</b>를 누르고, 연산 정밀도에서 <b>WebNN (실험)</b>을 고릅니다. 그 아래에서 가중치를 고릅니다 —
           GPU 메모리가 넉넉하면 <b>fp16</b>, 8GB이거나 아끼려면 <b>int8</b>입니다.
         </p>
         <figure>
           <img src="img/app-1.png" width="1100" height="760" loading="lazy" alt="생성 페이지의 고급 옵션 창. 연산 정밀도에서 'WebNN (실험)'이 선택되어 있고 그 아래 fp16 가중치가 선택되어 있다." />
-          <figcaption>WebNN을 켜지 않은 브라우저에서는 이 항목이 회색으로 잠겨 있습니다.</figcaption>
+          <figcaption>바로 가기로 열지 않은 브라우저에서는 이 항목이 회색으로 잠겨 있을 수 있습니다.</figcaption>
         </figure>
         <p>창을 닫고 <b>모델 로드</b>를 누릅니다. 이미 모델이 올라와 있으면 창 위쪽의 <b>지금 적용</b>을 누르면 됩니다.</p>
       </div>
@@ -238,16 +249,33 @@
         <ul>
           <li>해상도를 바꾸면 그 크기로 모델을 다시 준비하느라 첫 장이 12초쯤 더 걸립니다. 전에 쓰던 크기로 돌아가도 같습니다.</li>
           <li>참조 이미지를 쓰면 참조를 처음 쓰는 장에서 30초쯤 준비 시간이 듭니다. 같은 참조로 이어서 만드는 장은 바로 시작합니다.</li>
-          <li>되돌리려면 고급 옵션에서 연산 정밀도를 <b>빠르게</b>로 바꾸면 됩니다. Chrome의 설정을 끄려면 같은 화면에서 Default로 돌리고 다시 시작합니다.</li>
+          <li>되돌리려면 고급 옵션에서 연산 정밀도를 <b>빠르게</b>로 바꾸면 됩니다.</li>
         </ul>
       </div>
       </div>
+      <div class="panel" id="why">
+        <h2>왜 바로 가기로 여나요</h2>
+        <p>
+          최근 Chrome과 Edge(159에서 확인)는 WebNN을 DirectML 대신 WebGPU로 돌립니다. 이 페이지의 모델은 그 방식에서 3배쯤 느리고 그림도 다르게 나옵니다.
+          DirectML로 돌리려면 브라우저를 켤 때 <code>--webnn-ort-ignore-ihv-eps</code> 옵션을 줘야 하는데, 브라우저 설정 화면에는 이 항목이 없습니다. 그래서 옵션이 든 바로 가기를 씁니다.
+        </p>
+        <div class="note">브라우저의 시험용 옵션이라 나중 버전에서 없어질 수 있습니다. 생성 페이지는 WebNN으로 모델을 올리기 전에 DirectML로 도는지 검사하고, 아니면 올리지 않고 알려 줍니다.</div>
+      </div>
     </div>
     <script type="module">
-      const btn = document.getElementById("btnCopy");
+      import { shortcutBrowser, shortcutLine } from "../js/webnn-provider.js";
+      const line = document.getElementById("lnkLine"),
+        btn = document.getElementById("btnCopy"),
+        picks = document.querySelectorAll("[data-browser]");
+      const pick = (b) => {
+        line.textContent = shortcutLine(b);
+        for (const p of picks) p.setAttribute("aria-pressed", String(p.dataset.browser === b));
+      };
+      for (const p of picks) p.addEventListener("click", () => pick(p.dataset.browser));
+      pick(shortcutBrowser());
       btn.addEventListener("click", async () => {
         try {
-          await navigator.clipboard.writeText(document.getElementById("flagUrl").textContent);
+          await navigator.clipboard.writeText(line.textContent);
           btn.textContent = "복사됨";
         } catch {
           btn.textContent = "직접 복사하세요";

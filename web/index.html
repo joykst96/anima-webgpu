@@ -629,6 +629,36 @@
         <button type="button" id="btnWebnnSwitch">WebNN으로 바꾸기</button>
       </div>
     </dialog>
+    <!-- WebNN을 DirectML로 여는 바로 가기 만드는 방법 (js/webnn-suggest.js openEp · js/webnn-provider.js) -->
+    <dialog id="webnnEpDialog" aria-labelledby="webnnEpTitle" tabindex="-1">
+      <form method="dialog" class="adv-head">
+        <h2 id="webnnEpTitle">WebNN은 바로 가기로 여세요</h2>
+        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+      </form>
+      <p id="webnnEpLead"></p>
+      <ol class="wnn-steps">
+        <li>쓸 브라우저를 고르고 아래 줄을 복사합니다.</li>
+        <li>바탕 화면 빈 곳을 오른쪽 클릭하고 <b>새로 만들기 › 바로 가기</b>를 누릅니다.</li>
+        <li>위치 칸에 붙여 넣고 <b>다음</b>, 이름을 <b>Anima</b>로 적고 <b>마침</b>을 누릅니다.</li>
+        <li>만든 아이콘으로 열고, 고급 옵션에서 WebNN을 고릅니다.</li>
+      </ol>
+      <div class="nx-seg wnn-pick" id="webnnEpPick" role="group" aria-label="브라우저">
+        <button type="button" data-browser="chrome" aria-pressed="false">Chrome</button>
+        <button type="button" data-browser="edge" aria-pressed="false">Edge</button>
+        <button type="button" data-browser="whale" aria-pressed="false">웨일</button>
+      </div>
+      <div class="wnn-cmd">
+        <code id="webnnEpCmd"></code>
+        <button type="button" id="btnWebnnEpCopy" class="secondary">복사</button>
+      </div>
+      <p class="adv-note">지금 브라우저는 닫지 않아도 됩니다. 바로 가기로 연 창은 저장 공간을 따로 써서 모델을 처음 한 번 새로 받고, 설정과 저장된 그림은 옮겨지지 않습니다. <a class="link" href="webnn-guide/" target="_blank" rel="noopener">자세한 안내</a> · WebNN 없이 쓰려면 고급 옵션에서 연산 정밀도를 '빠르게'로 바꾸면 됩니다.</p>
+      <div class="kernel-row" id="webnnEpSkipRow">
+        <label class="kernel-skip"><input type="checkbox" id="webnnEpSkip" />3일간 열지 않기</label>
+      </div>
+      <div class="kernel-actions">
+        <button type="button" id="btnWebnnEpClose" class="secondary">닫기</button>
+      </div>
+    </dialog>
     <!-- 고급 옵션 (상단 줄의 톱니바퀴) — js/advanced.js -->
     <dialog id="advDialog" aria-labelledby="advTitle">
       <form method="dialog" class="adv-head">

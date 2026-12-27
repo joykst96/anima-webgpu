@@ -776,6 +776,7 @@ button.icon-btn:focus-visible {
 #advDialog,
 #kernelDialog,
 #webnnDialog,
+#webnnEpDialog,
 #cvDialog {
   width: min(var(--dialog-width), calc(100vw - 2 * var(--layout-page-padding-x)));
   padding: var(--dialog-padding);
@@ -789,20 +790,21 @@ button.icon-btn:focus-visible {
 #advDialog::backdrop,
 #kernelDialog::backdrop,
 #webnnDialog::backdrop,
+#webnnEpDialog::backdrop,
 #cvDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head h2 {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #cvDialog) .adv-head .icon-btn {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -855,7 +857,7 @@ label.adv-choice small {
   margin: var(--space-2_5) 0 0;
 }
 /* 안내 모달의 본문 · '다시 보지 않기' · 동작 줄 */
-:is(#cacheDialog, #delDialog, #kernelDialog, #webnnDialog) p:not(.adv-note) {
+:is(#cacheDialog, #delDialog, #kernelDialog, #webnnDialog, #webnnEpDialog) p:not(.adv-note) {
   margin: var(--space-2_5) 0 0;
   font-size: var(--font-size-base);
 }
@@ -894,6 +896,38 @@ label.adv-choice small {
 }
 .kernel-actions button,
 .kernel-actions .btn-link {
+  width: auto;
+  padding-inline: var(--space-3);
+}
+/* WebNN을 DirectML로 켜는 방법: 순서와 복사할 명령 */
+.wnn-steps {
+  margin: var(--space-2_5) 0 0;
+  padding-inline-start: var(--space-5);
+  font-size: var(--font-size-base);
+}
+.wnn-steps li + li {
+  margin-top: var(--space-1);
+}
+.wnn-pick {
+  margin-top: var(--space-2_5);
+}
+.wnn-cmd {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  margin-top: var(--space-2_5);
+}
+.wnn-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--code-block-padding-y) var(--code-block-padding-x);
+  font: var(--code-block-font);
+  background: var(--code-block-bg);
+  border: var(--border-width-thin) solid var(--code-block-border);
+  border-radius: var(--code-block-radius);
+}
+.wnn-cmd button {
   width: auto;
   padding-inline: var(--space-3);
 }

@@ -10,6 +10,7 @@ import { PRECISION_LABEL, settings } from "./settings.js";
 import { PIXEL_FEAT, SPECTRUM_FEAT, addPixelTap, addSpectrumTap } from "./onnx-tap.js";
 import { idleSnaprefFeed, snaprefBins, snaprefTargetKind, snaprefWanted } from "./snapref-state.js";
 import { nextPaint } from "./snapref-prep.js";
+import { webnnIsDirectml } from "./webnn-provider.js";
 
 // 로드 진행 중 여부 — 큐가 끝날 때 btnLoad를 다시 켜도 되는지 판단에 쓴다 (queue.js)
 // warmup: 로드 직후 백그라운드 셰이더 워밍업의 Promise. 세션을 쓰거나 내리기 전에 기다린다.
@@ -490,7 +491,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     log(`WebNN 사용 불가 — ${why}. ${PRECISION_LABEL.standard}으로 로드`, "err");
     return null;
   };
-  if (!HAS_WEBNN) return fallback("이 브라우저에 WebNN(navigator.ml)이 없음 (Chrome은 chrome://flags의 WebNN 플래그 필요)");
+  if (!HAS_WEBNN) return fallback("이 브라우저에 WebNN(navigator.ml)이 없음 (고급 옵션의 'WebNN 켜는 방법 보기' 참고)");
   const isSlot = url.includes("_q8a4fnLs"); // LoRA 장착 → 슬롯 그래프
   // 그래프 고르기: 동적(int8을 골랐으면 _wnndr 먼저, 그다음 _wnnd) → 정적(_wnn1024). 각각 NegPip판이 있으면 그것을 —
   // 이름 뒤 k(새 형태의 별칭, ditGraphNames 설명) → n(새로 빌드한 것이면 새 형태, 예전 것이면 옛 형태) → NegPip 입력이 없는 그래프.
@@ -1129,6 +1130,16 @@ async function loadAll() {
       )
     ) {
       log("사용자 설정: 모델 폴더를 고르고 목록에서 모델을 선택하세요", "err");
+      loadState.loading = false;
+      $("btnLoad").disabled = false;
+      return;
+    }
+
+    // WebNN이 DirectML이 아닌 실행기로 돌면 올리지 않는다(webnn-provider.js). 표준으로 대신 올리지도 않는다 —
+    // WebNN을 고른 까닭은 속도이고, 브라우저를 옵션과 함께 다시 켜면 되기 때문이다. 상주 모델을 내리기 전에 검사한다.
+    if (settings.precision === "webnn" && HAS_WEBNN && (await webnnIsDirectml()) === false) {
+      log("로드하지 않음 — 브라우저가 WebNN을 DirectML이 아닌 실행기로 돌리고 있어 느리고 그림도 달라질 수 있습니다. DirectML로 여는 방법은 안내 창에 있습니다", "err");
+      emit("anima:webnn-not-directml");
       loadState.loading = false;
       $("btnLoad").disabled = false;
       return;
