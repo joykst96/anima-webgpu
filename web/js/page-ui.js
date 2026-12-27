@@ -434,55 +434,74 @@ function initAcPopup() {
   addEventListener("resize", all);
 }
 
-// ── 14. 파일을 왼쪽 열에 끌어다 놓기: 이미지는 참조 이미지로(첫 장), .safetensors는 LoRA로(여러 개 가능). 함께 놓으면 둘 다 ──
+// ── 14. 파일을 왼쪽 열에 끌어다 놓기 ──
+// 그림은 놓은 칸으로만 들어간다: 구도 제어 칸(.lll-slot) · 참조 이미지 칸(.snapref-row). 칸이 아닌 곳에는 놓을 수 없다.
+// .safetensors는 갈 곳이 LoRA뿐이라 왼쪽 열 어디에 놓아도 LoRA로 간다(여러 개 가능). 그림과 함께 놓으면 둘 다 넣는다.
+// 끄는 동안 묶음을 저절로 펼치지 않는다 — 아래 칸이 밀려 겨눈 자리를 벗어난다. 접힌 묶음은 제목 위에 잠시 머물면 펼친다.
 function initFileDrop() {
   const side = document.querySelector(".nx-side");
+  const OPEN_AFTER = 500; // ms
   const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
-  const refOn = () => !$("nxSnapref").hidden; // 참조 이미지를 쓰는 배포에서만
   // 끄는 동안에는 파일 이름을 볼 수 없고 종류(MIME)만 보인다 — 이미지가 아닌 파일은 LoRA일 수 있는 것으로 본다
-  const dragging = (e) => {
-    const items = [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === "file");
-    const ref = refOn() && items.some(isRefImage);
-    return { ref, lora: !ref || items.some((i) => !isRefImage(i)) };
+  const kinds = (e) => {
+    const items = [...(e.dataTransfer?.items ?? [])].filter((i) => i.kind === "file"),
+      image = (i) => i.type.startsWith("image/");
+    if (!items.length) return { img: true, lora: true }; // 종류도 알려 주지 않는 브라우저 — 놓은 뒤에 가린다
+    return { img: items.some(image), lora: !items.every(image) };
   };
-  // LoRA 파일 칸에 직접 놓으면 브라우저가 넣는다 (참조 이미지 칸은 여기서 종류를 가려 넣는다)
-  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file" && !/^(snapref|lll)File/.test(e.target.id);
-  let depth = 0;
+  const slotAt = (e) => e.target.closest?.(".lll-slot, .snapref-row") ?? null;
+  let here = null, // 지금 놓으면 들어갈 칸
+    waiting = null, // 펼치려고 기다리는 접힌 묶음
+    timer = 0;
+  const mark = (el) => {
+    if (el === here) return;
+    here?.classList.remove("nx-drop-here");
+    el?.classList.add("nx-drop-here");
+    here = el;
+  };
+  const openSoon = (fold) => {
+    if (fold === waiting) return;
+    clearTimeout(timer);
+    waiting = fold;
+    if (fold) timer = setTimeout(() => (fold.open = true), OPEN_AFTER);
+  };
   const leave = () => {
-    depth = 0;
-    document.body.classList.remove("nx-drop", "nx-drop-ref");
+    mark(null);
+    openSoon(null);
+    document.body.classList.remove("nx-drop", "nx-drop-img");
   };
-  side.addEventListener("dragenter", (e) => {
-    if (!hasFiles(e)) return;
-    if (++depth === 1) {
-      const { ref, lora } = dragging(e);
-      document.body.classList.toggle("nx-drop-ref", ref);
-      document.body.classList.toggle("nx-drop", lora);
-      if (ref) $("nxSnapref").open = true;
-      if (lora) $("nxLora").open = true;
-    }
-  });
-  side.addEventListener("dragleave", () => {
-    if (--depth <= 0) leave();
-  });
   side.addEventListener("dragover", (e) => {
-    if (hasFiles(e) && !onInput(e)) e.preventDefault();
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const { img, lora } = kinds(e),
+      slot = img ? slotAt(e) : null,
+      fold = e.target.closest?.("details.nx-fold:not([open])") ?? null;
+    document.body.classList.toggle("nx-drop-img", img);
+    document.body.classList.toggle("nx-drop", lora);
+    mark(slot ?? (lora ? $("nxLora") : null));
+    openSoon(fold && (fold.id === "nxLora" ? lora : img && (fold.id === "nxLllite" || fold.id === "nxSnapref")) ? fold : null);
+    if (!slot && !lora) e.dataTransfer.dropEffect = "none"; // 놓을 수 없다는 커서
   });
+  side.addEventListener("dragleave", (e) => {
+    if (!side.contains(e.relatedTarget)) leave(); // 왼쪽 열을 벗어남 · 취소(relatedTarget 없음)
+  });
+  // 끄는 동안에는 포인터 이벤트가 오지 않는다 — 왔다면 끌기가 끝난 것이다(dragleave 없이 취소된 때의 안전장치)
+  addEventListener("pointermove", () => /nx-drop/.test(document.body.className) && leave(), { passive: true });
   side.addEventListener("drop", async (e) => {
     leave();
     if (!hasFiles(e)) return;
-    const dropped = [...e.dataTransfer.files]; // 이벤트가 끝나면 dataTransfer가 비므로 미리 꺼낸다
-    const slot = e.target.closest?.(".lll-slot"); // 구도 제어 칸 위에 놓은 그림은 그 칸으로
-    if (slot && pickLlliteFile(dropped, slot.dataset.slot)) return e.preventDefault();
-    const ref = refOn() && dropped.some(isRefImage);
-    if (!ref && onInput(e)) return;
-    e.preventDefault();
-    const files = dropped.filter((f) => /\.safetensors$/i.test(f.name));
-    if (!files.length && !ref)
-      return log(refOn() ? "LoRA(.safetensors)나 참조 이미지(PNG · JPEG · WebP)만 넣을 수 있습니다" : "LoRA는 .safetensors 파일만 넣을 수 있습니다", "err");
-    for (const f of files) {
-      const inputs = () => [...$("loraList").querySelectorAll('input[type="file"]')];
-      let input = inputs().find((i) => !i.files.length);
+    e.preventDefault(); // LoRA 파일 칸 위라도 브라우저에 맡기지 않는다 — 종류를 가리지 않고 넣는다
+    const dropped = [...e.dataTransfer.files], // 이벤트가 끝나면 dataTransfer가 비므로 미리 꺼낸다
+      slot = slotAt(e),
+      images = dropped.filter(isRefImage),
+      loras = dropped.filter((f) => /\.safetensors$/i.test(f.name));
+    if (!loras.length && !(slot && images.length))
+      return log(images.length ? "그림은 구도 제어나 참조 이미지의 칸 위에 놓으세요" : "LoRA(.safetensors)와 그림(PNG · JPEG · WebP)만 넣을 수 있습니다", "err");
+    if (loras.length) $("nxLora").open = true;
+    const inputs = () => [...$("loraList").querySelectorAll('input[type="file"]')];
+    let input = inputs().find((i) => i === e.target); // LoRA 파일 칸 위에 놓았으면 그 칸부터(차 있으면 바꾼다), 아니면 빈 칸부터
+    for (const f of loras) {
+      input ??= inputs().find((i) => !i.files.length);
       if (!input) {
         $("btnLoraAdd").click();
         input = inputs().at(-1);
@@ -491,17 +510,14 @@ function initFileDrop() {
       dt.items.add(f);
       input.files = dt.files;
       fire(input, "change");
+      input = null;
     }
-    if (!ref) return;
-    $("nxSnapref").open = true;
-    // 참조를 넣으면 모델을 바로 다시 올릴 수 있다 — LoRA를 다 읽은 뒤에 넣어 그 한 번에 같이 들어가게 한다
+    if (!slot || !images.length) return;
+    // 그림을 넣으면 모델을 바로 다시 올릴 수 있다 — LoRA를 다 읽은 뒤에 넣어 그 한 번에 같이 들어가게 한다
     // (읽는 도중에 올리면 LoRA가 빠진 채 '반영됨'이 될 수 있다)
-    if (files.length) {
-      $("nxLora").open = true;
-      await loraReadsDone();
-    }
-    const row = e.target.closest?.(".snapref-row"); // 참조 칸 위에 놓았으면 그 칸부터 채운다
-    pickSnaprefFile(dropped, row ? Number(row.dataset.slot) : null);
+    if (loras.length) await loraReadsDone();
+    if (slot.matches(".lll-slot")) pickLlliteFile(images, slot.dataset.slot);
+    else pickSnaprefFile(images, Number(slot.dataset.slot)); // 여러 장이면 그 칸부터 채운다
   });
   // 왼쪽 열 밖에 놓으면 브라우저가 그 파일을 연다(Chrome은 새 탭) — 막는다.
   // 왼쪽 열과 파일 칸(고급 옵션 등)은 각자 받으므로 건드리지 않는다

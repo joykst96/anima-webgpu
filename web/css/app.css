@@ -2100,11 +2100,16 @@ label.nx-inline {
 
 /* 파일을 끌고 들어오면 놓을 곳을 알려 준다 */
 .nx-drop #nxLora,
-.nx-drop-ref #nxSnapref,
-.nx-drop-ref .lll-slot {
-  outline: var(--border-width-thick) dashed var(--color-accent);
+.nx-drop-img :is(#nxLllite, #nxSnapref):not([open]),
+.nx-drop-img :is(.lll-slot, .snapref-row) {
+  outline: var(--border-width-thick) dashed var(--color-border-control);
   outline-offset: var(--space-0_5);
   border-radius: var(--radius-md);
+}
+/* 지금 놓으면 들어갈 칸 */
+:is(.nx-drop, .nx-drop-img) .nx-drop-here:is(#nxLora, .lll-slot, .snapref-row) {
+  outline: var(--border-width-thick) solid var(--color-accent);
+  background: var(--color-accent-subtle);
 }
 
 /* 고급 옵션 항목: 한 줄 요약 + '자세히', 적용 시점 태그 */
