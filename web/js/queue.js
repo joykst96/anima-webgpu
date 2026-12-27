@@ -19,6 +19,8 @@ import { PIXEL_FEAT } from "./onnx-tap.js";
 import { decodePixelHead } from "./pixel-head.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
 import { snaprefForJob, snaprefLabel, snapshotSnapref, webnnSessionForJob } from "./snapref.js";
+import { llliteForJob } from "./lllite.js";
+import { llliteGpuIdle, llliteLabel, setLlliteJob, snapshotLllite } from "./lllite-state.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
 
 // ───────── 생성 큐 + 러너 ─────────
@@ -110,6 +112,7 @@ function enqueueGenerate(expandFor = null) {
     spectrum: settings.spectrum,
     pixelHead: settings.pixelHead,
     snapref: snapshotSnapref(), // 참조 이미지(SnapRef): { refs: [{ image, mode }, …] } 또는 null
+    lllite: snapshotLllite(), // 구도 제어(LLLite): [{ id, model, kind, source, strength, start, end }] 또는 null
     // LoRA는 현재 반영 상태를 그대로 씀(스냅샷 시점 lora.bin) — 별도 복사 불필요.
   };
   genQueue.push(job);
@@ -141,6 +144,7 @@ async function pumpQueue() {
     }
     await lowVramRestore(); // 저VRAM 모드로 VAE 직전에 내린 세션을 다시 올린다(실패한 장도). 큐가 잠긴 채로 끝내야 다음 장이 안전하다
     jobState.cur = null;
+    setLlliteJob(null);
     renderQueue();
   }
   pumping = false;
@@ -219,6 +223,8 @@ function crossFeed(c) {
 async function runJob(job) {
   $("genBar").style.width = "0%"; // 앞 그림의 100%가 준비하는 동안 남지 않게
   await loadState.warmup; // 로드 직후 셰이더 워밍업이 아직 돌고 있으면 끝난 뒤에 시작
+  await llliteGpuIdle();
+  setLlliteJob(job);
   // job은 큐에 넣을 때의 모델로만 돈다. 그 사이 상주 DiT가 바뀌었으면(정상 흐름에선 잠금으로 불가) 건너뛴다.
   if (!sess.dit || sess.dit !== ditSessions[job.modelKey]) {
     log(`건너뜀 — 큐에 넣을 때의 모델(${job.modelKey})이 로드돼 있지 않음`, "err");
@@ -308,6 +314,9 @@ async function runJob(job) {
     const disposeCross = () => [...xPos.own, ...(xNeg ? xNeg.own : [])].forEach(disposeTensor);
     // 참조 이미지(SnapRef): 타깃용 그래프의 늘어난 입력. 참조 K/V가 없으면 여기서 레퍼런스 패스를 한 번 돈다(snapref.js).
     const sr = await snaprefForJob(job, H, W);
+    // 구도 제어(LLLite): 조건 그림을 만들고 인코딩한다(lllite.js). 그래프에 끼운 모듈이 없으면 빈 입력
+    const lll = await llliteForJob(job, H, W, steps);
+    let stepNo = 0; // denoise를 부른 횟수 = 스텝 번호(모든 샘플러가 스텝당 한 번 부른다)
 
     const x = new Float32Array(LAT_N);
     torchRandn(x, seed); // σ_max = 1.0. ComfyUI KSampler와 같은 시작 잡음: torch.manual_seed(seed) → torch.randn(CPU float32), batch 1
@@ -372,6 +381,7 @@ async function runJob(job) {
     if (job.easyCache && sp) log("Spectrum을 쓰는 동안 EasyCache는 쓰지 않음", "dim");
     const ec = job.easyCache && !sp ? createEasyCache(LAT_C, sigmas[sigmas.length - 2]) : null;
     const denoise = async (xf32, sigma, curH = H, curW = W, last = false) => {
+      const step = stepNo++;
       const spMode = sp ? sp.beginStep(spStep++) : null; // 스텝당 한 번: 이번 스텝을 실제로 계산할지 예측할지
       const cached = ec && ec.before(xf32, sigma, curH, curW);
       let v,
@@ -408,7 +418,8 @@ async function runJob(job) {
       } else {
         lat = makeF16Tensor(xf32, [1, LAT_C, 1, curH, curW]);
         t = new ort.Tensor("float32", new Float32Array([sigma]), [1]); // t = σ
-        const feedPos = { latent: lat, timesteps: t, ...xPos.feed, ...loraFeed, ...sr.pos };
+        const lf = await lll.feed(step, curH, curW); // 조건·무조건 호출에 똑같이 준다(ComfyUI와 같다)
+        const feedPos = { latent: lat, timesteps: t, ...xPos.feed, ...loraFeed, ...sr.pos, ...lf };
         // 마지막 모델 호출(샘플러가 알려 준다, 최종 해상도)이면 픽셀 헤드가 읽을 특징도 받는다
         const wantFeat = !!pix && last && curH === H && curW === W;
         // (Spectrum을 쓰는 WebNN 세션이면 그 특징 출력도 그대로 받는다 — 아래에서 이력에 저장한다)
@@ -421,7 +432,7 @@ async function runJob(job) {
           pixKeep(o1, "fc");
         }
         // 무조건 갈래를 먼저 보내 두고, GPU가 그것을 계산하는 동안 조건 갈래의 특징을 저장한다(특징 누적은 CPU에서 수십 ms)
-        const feedNeg = useCfg ? { latent: lat, timesteps: t, ...xNeg.feed, ...loraFeed, ...sr.neg } : null;
+        const feedNeg = useCfg ? { latent: lat, timesteps: t, ...xNeg.feed, ...loraFeed, ...sr.neg, ...lf } : null;
         const p2 = feedNeg ? (fetches ? sess.dit.run(feedNeg, fetches) : sess.dit.run(feedNeg)) : null;
         if (hk) spKeep("cond", o1);
         else if (sp) {
@@ -510,6 +521,7 @@ async function runJob(job) {
       // 중단됨 — VAE 디코드 스킵
       disposeCross();
       sr.dispose();
+      lll.dispose();
       disposeTensor(ctxPos.ctx);
       disposeTensor(ctxPos.ctxV);
       if (ctxNeg) {
@@ -582,6 +594,7 @@ async function runJob(job) {
     dec.release();
     disposeCross();
     sr.dispose();
+    lll.dispose();
     disposeTensor(ctxPos.ctx);
     disposeTensor(ctxPos.ctxV);
     if (ctxNeg) {
@@ -599,7 +612,8 @@ async function runJob(job) {
       (ec ? " · EasyCache" : "") +
       (sp ? " · Spectrum" : "") +
       (pixelDecoded ? " · 픽셀 헤드" : "") +
-      (sr.used ? ` · 참조(${snaprefLabel(job.snapref)})` : "");
+      (sr.used ? ` · 참조(${snaprefLabel(job.snapref)})` : "") +
+      (lll.used.length ? ` · 구도 제어(${llliteLabel(lll.used, steps)})` : "");
     $("genStat").textContent = metaTxt;
     if (folderMode.active) {
       // 폴더 자동저장: 디스크에 쓰고 objectURL 썸네일. dataURL 미보관.

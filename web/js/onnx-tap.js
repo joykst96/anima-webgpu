@@ -189,3 +189,5 @@ function addPixelTap(bytes, { featHW = null } = {}) {
 }
 
 export { PIXEL_FEAT, SPECTRUM_FEAT, addPixelTap, addSpectrumTap };
+// protobuf 읽기·쓰기 조각 — onnx-lllite.js가 같이 쓴다
+export { concat, fields, floatInfo, intField, lenField, str, varint };

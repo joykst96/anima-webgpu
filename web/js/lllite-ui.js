@@ -1,0 +1,281 @@
+// 구도 제어(LLLite) 묶음의 화면 동작: 칸 셋(그림 · 깊이 · 포즈) — 파일 고르기 · 전처리 · 세기 · 적용할 스텝 · 조건 그림 미리보기, 포즈 편집 창.
+// 칸을 처음 켜면 모델을 다시 올려야 한다(그래프에 모듈을 끼운다 — loader.js withLllite). 한가하면 바로, 생성 중이면 끝난 뒤에 올린다(실패하면 "모델에 반영" 버튼으로 다시).
+// 전처리 · 세기 · 그림을 바꾸거나 칸을 끄는 것은 다시 올리지 않는다. WebNN은 장을 시작할 때 세션을 맞춰 만든다(snapref.js webnnSessionForJob).
+import { $, log } from "./dom.js";
+import { drawRgb, imageSource } from "./control-map.js";
+import { ditNeedsReload, ditSessions, loadAll, loadState } from "./loader.js";
+import { LLLITE_SLOTS, SLOT_LABEL, isActive, ll, llliteAvailable, runGpuWork, stepRange } from "./lllite-state.js";
+import { DEFAULT_CAMERA, defaultScene } from "./pose3d.js";
+import { Pose2DEditor } from "./pose2d-editor.js";
+import { Pose3DEditor } from "./pose3d-editor.js";
+import { liftPeople, openposeFile, sceneSource } from "./pose3d-source.js";
+import { queueBusy } from "./queue-state.js";
+
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const isImage = (f) => IMAGE_TYPES.includes(f.type);
+const SCENE_KEY = "anima.pose3d"; // 마지막에 쓴 3D 포즈 장면
+const el = (id, name) => $(`lll${name}_${id}`);
+const steps = () => Math.max(1, Math.round(Number($("steps").value)) || 1);
+const size = () => ({ W: Number($("width").value) || 1024, H: Number($("height").value) || 1024 });
+
+const needsReload = () => {
+  const d = ditSessions[$("modelSel").value];
+  return !!d && ditNeedsReload(d);
+};
+
+function refresh() {
+  const on = LLLITE_SLOTS.filter(isActive),
+    pending = on.length > 0 && needsReload();
+  for (const id of LLLITE_SLOTS) {
+    const s = ll[id],
+      has = !!s.source;
+    $(`lllSlot_${id}`).classList.toggle("is-off", has && !s.on);
+    el(id, "On").disabled = !has;
+    el(id, "On").checked = has && s.on;
+    el(id, "Body").hidden = !has;
+    el(id, "Clear").hidden = !has;
+    el(id, "StrengthOut").textContent = Number(s.strength).toFixed(2);
+    // 비율로 들고 있으므로 스텝 수를 바꾸면(Turbo ↔ 베이스) 칸의 스텝 번호도 따라 바뀐다
+    const n = steps(),
+      { to } = stepRange(s, n);
+    el(id, "End").max = n;
+    el(id, "End").value = to;
+    el(id, "EndOut").textContent = to >= n ? `끝까지 (${n}스텝)` : `앞 ${to} / ${n}스텝`;
+  }
+  $("btnLllApply").disabled = !pending;
+  $("nxLlliteSum").textContent = [on.map((id) => SLOT_LABEL[id]).join(" · ") || "없음", pending ? "반영 필요" : ""].filter(Boolean).join(" · ");
+  $("nxLllite").classList.toggle("nx-warn", pending);
+  $("lllStat").textContent = [pending ? queueBusy() ? "지금 생성이 끝나면 모델에 반영합니다" : "모델을 다시 올려야 적용됩니다" : "", on.length > 1 ? "여러 칸을 함께 쓰면 그림이 무너질 수 있습니다 — 세기를 낮춰 보세요" : ""].filter(Boolean).join(" · ");
+}
+let retry = 0;
+async function applyIfIdle() {
+  clearTimeout(retry);
+  refresh();
+  if (!LLLITE_SLOTS.some(isActive) || !needsReload()) return;
+  if (queueBusy() || loadState.loading) return void (retry = setTimeout(applyIfIdle, 1000)); // 생성이 끝나면 반영한다
+  await loadAll();
+  refresh();
+}
+
+// ── 조건 그림 미리보기 ── 깊이 추정은 GPU를 쓰므로 생성 · 로드 중에는 기다린다
+const timers = {};
+function preview(id, delay = 0) {
+  clearTimeout(timers[id]);
+  return new Promise((done) => {
+    timers[id] = setTimeout(async () => {
+      const s = ll[id],
+        src = s.source,
+        note = el(id, "Note");
+      if (!src) return done();
+      const gpu = s.kind === "depth";
+      if (gpu && (queueBusy() || loadState.loading)) {
+        note.textContent = "생성이나 모델 로드가 끝나면 깊이 그림을 만듭니다";
+        done();
+        return preview(id, 1000);
+      }
+      const { W, H } = size();
+      if (gpu) note.textContent = "깊이 그림 만드는 중 — 처음에는 46MB를 내려받습니다";
+      try {
+        const make = () => src.map(s.kind, W, H, (f) => gpu && (note.textContent = `깊이 추정 모델 받는 중 ${(f * 100) | 0}%`));
+        const rgb = gpu ? await runGpuWork(() => loadState.warmup).then(() => runGpuWork(make)) : await make();
+        if (s.source === src) {
+          drawRgb(el(id, "Canvas"), rgb, W, H);
+          note.textContent = id === "depth" ? "자세 태그(sitting, crossed legs 등)를 프롬프트에 함께 적으면 팔다리가 덜 틀립니다" : "";
+        }
+      } catch (e) {
+        console.error(e);
+        note.textContent = "조건 그림을 만들지 못했습니다";
+        log(`구도 제어(${SLOT_LABEL[id]}) — 조건 그림을 만들지 못함: ${e.message}`, "err");
+      }
+      done();
+    }, delay);
+  });
+}
+
+async function setSource(id, source) {
+  ll[id].source = source;
+  ll[id].on = true;
+  el(id, "Name").textContent = source.name;
+  $("nxLllite").open = true;
+  refresh();
+  await preview(id);
+  if (ll[id].source === source) await applyIfIdle();
+}
+function clearSlot(id) {
+  ll[id].source = null;
+  clearTimeout(timers[id]);
+  if ($(`lllFile_${id}`)) $(`lllFile_${id}`).value = "";
+  el(id, "Name").textContent = "";
+  refresh();
+}
+// 칸에 그림 파일을 넣는다. 포즈 칸은 OpenPose 그림을 읽어 3D 몸으로 세운다
+async function setFile(id, f) {
+  try {
+    if (id !== "pose") return await setSource(id, await imageSource(f));
+    const { people, W, H } = await openposeFile(f);
+    await usePose(await liftPeople(people, W, H, "female"), f.name);
+  } catch (e) {
+    console.error(e);
+    log(`구도 제어(${SLOT_LABEL[id]}) — ${f.name}을(를) 읽지 못함: ${e.message}`, "err");
+  }
+}
+// 끌어다 놓거나 붙여넣은 것 중 첫 그림을 칸에 넣는다. 그림이 없으면 false
+function pickLlliteFile(files, id) {
+  const f = [...files].find(isImage);
+  if (!f) return false;
+  setFile(id, f);
+  return true;
+}
+
+// ── 포즈 편집 창 ──
+let ed3 = null,
+  ed2 = null,
+  lifted = ""; // 마지막으로 3D로 바꾼(또는 창을 열 때의) 2D 관절 — 그 뒤 고친 것이 있는지 본다
+async function usePose(scene, name = "3D 포즈") {
+  try {
+    localStorage.setItem(SCENE_KEY, JSON.stringify(scene));
+  } catch {} // 저장하지 못해도 이번에는 쓸 수 있다
+  await setSource("pose", sceneSource(scene, name));
+}
+function savedScene() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SCENE_KEY));
+    if (Array.isArray(s?.people) && s.camera) return s;
+  } catch {}
+  return null;
+}
+function showTab(tab) {
+  for (const t of ["3d", "2d"]) {
+    $(`poseTab${t}`).setAttribute("aria-pressed", String(t === tab));
+    $(`posePane${t}`).hidden = t !== tab;
+  }
+  if (tab === "3d") ed3?.layout();
+  else ed2?.draw();
+}
+const parts = (prefix, names) => Object.fromEntries(names.map((n) => [n, $(`${prefix}_${n}`)]));
+async function openPose() {
+  const { W, H } = size(),
+    msg = $("poseMsg");
+  ed3 ??= new Pose3DEditor(parts("p3", ["stage", "undo", "mode", "reset", "mirror", "view", "body", "add", "del", "fov", "info"]));
+  ed2 ??= new Pose2DEditor(parts("p2", ["stage", "body", "add", "del", "bigger", "smaller", "undo", "redo", "reset", "bg", "bgFile", "bgClear", "bgOpacity", "info"]));
+  msg.textContent = "";
+  $("poseDialog").showModal();
+  showTab("3d");
+  ed2.setSize(W, H);
+  lifted = ed2.snapshot();
+  $("btnPoseOk").disabled = true;
+  try {
+    if (!ed3.renderer) msg.textContent = "3D 화면을 준비하는 중…";
+    await ed3.init();
+    ed3.setScene(ll.pose.source?.scene ?? savedScene() ?? defaultScene(W, H));
+    ed3.setSize(W, H);
+    msg.textContent = "";
+    $("btnPoseOk").disabled = false;
+  } catch (e) {
+    console.error(e);
+    msg.textContent = `3D 편집기를 열지 못했습니다: ${e.message}`;
+  }
+}
+// 2D 관절을 3D 몸으로 세운다. 못 하면 까닭을 보이고 false
+async function liftToEditor() {
+  const msg = $("poseMsg");
+  try {
+    const scene = await liftPeople(ed2.getPeople(), ed2.W, ed2.H, $("p2_body").value);
+    ed3.setScene(scene, { undo: true });
+    lifted = ed2.snapshot();
+    msg.textContent = "";
+    showTab("3d");
+    return true;
+  } catch (e) {
+    msg.textContent = `3D로 바꾸지 못했습니다: ${e.message}`;
+    return false;
+  }
+}
+function initPose() {
+  $("btnPoseEdit").addEventListener("click", openPose);
+  $("poseTab3d").onclick = () => showTab("3d");
+  $("poseTab2d").onclick = () => showTab("2d");
+  $("btnPoseLift").onclick = liftToEditor;
+  $("btnPoseCancel").onclick = () => $("poseDialog").close();
+  $("btnPoseOk").onclick = async () => {
+    // 2D 화면에서 관절을 고치고 바로 누르면 그 관절을 쓴다. 고친 것이 없으면 3D 자세 그대로
+    if (!$("posePane2d").hidden && ed2.snapshot() !== lifted && !(await liftToEditor())) return;
+    const scene = ed3.getScene();
+    if (!scene.people.length) return void ($("poseMsg").textContent = "사람이 한 명도 없습니다");
+    $("poseDialog").close();
+    $("lllFile_pose").value = "";
+    usePose({ ...scene, home_camera: scene.home_camera ?? structuredClone(DEFAULT_CAMERA) });
+  };
+  $("p2_open").onclick = () => $("p2_openFile").click();
+  $("p2_openFile").onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const { people, W, H } = await openposeFile(f);
+      ed2.setPeople(people, W, H);
+      $("poseMsg").textContent = "";
+    } catch (err) {
+      $("poseMsg").textContent = err.message;
+    }
+  };
+}
+
+function initSlot(id) {
+  const s = ll[id];
+  el(id, "On").addEventListener("change", (e) => {
+    s.on = e.target.checked;
+    applyIfIdle();
+  });
+  el(id, "Clear").addEventListener("click", () => clearSlot(id));
+  $(`lllFile_${id}`).addEventListener("change", (e) => e.target.files[0] && setFile(id, e.target.files[0]));
+  el(id, "Strength").addEventListener("input", (e) => {
+    s.strength = Number(e.target.value);
+    refresh();
+  });
+  el(id, "End").addEventListener("input", (e) => {
+    s.end = Number(e.target.value) / steps();
+    refresh();
+  });
+  el(id, "Kind")?.addEventListener("change", (e) => {
+    s.kind = e.target.value;
+    preview(id);
+  });
+  el(id, "Model")?.addEventListener("change", (e) => {
+    s.model = e.target.value;
+    applyIfIdle();
+  });
+  $(`lllSlot_${id}`).addEventListener("paste", (e) => {
+    e.preventDefault();
+    if (!pickLlliteFile(e.clipboardData?.files ?? [], id)) log("구도 제어: 클립보드에 PNG · JPEG · WebP 이미지가 없습니다", "err");
+  });
+}
+
+function initLlliteUI() {
+  if (!llliteAvailable()) return; // 이 배포에는 LLLite 파일이 없다 — 묶음을 숨긴 채로 둔다
+  $("nxLllite").hidden = false;
+  LLLITE_SLOTS.forEach(initSlot);
+  initPose();
+  $("btnLllApply").addEventListener("click", async () => {
+    await loadAll(); // 생성 중이면 loadAll이 안내하고 그만둔다
+    refresh();
+  });
+  // 생성 크기를 바꾸면 조건 그림도 그 크기로 다시 만든다
+  let last = "";
+  const resized = () => {
+    const { W, H } = size();
+    if (last === (last = `${W}x${H}`)) return;
+    for (const id of LLLITE_SLOTS) if (ll[id].source) preview(id, 400);
+  };
+  resized();
+  for (const id of ["width", "height"]) for (const ev of ["input", "change"]) $(id).addEventListener(ev, resized);
+  // 스텝 수가 바뀌면 적용 슬라이더의 범위도 바꾼다. 모델을 바꾸면 스텝이 이벤트 없이 바뀌므로(model-ui.js · custom-ui.js) 그 처리가 끝난 뒤에 읽는다
+  const soon = () => setTimeout(refresh);
+  for (const id of ["steps", "cfg"]) for (const ev of ["input", "change"]) $(id).addEventListener(ev, soon);
+  document.addEventListener("anima:load-done", refresh);
+  $("modelSel").addEventListener("change", soon);
+  $("advDialog")?.addEventListener("close", refresh);
+  refresh();
+}
+
+export { initLlliteUI, pickLlliteFile };

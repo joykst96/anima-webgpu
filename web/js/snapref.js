@@ -20,6 +20,7 @@ import { log } from "./dom.js";
 import { PATHS } from "./config.js";
 import { CTX_LEN, LAT_C } from "./constants.js";
 import { HAS_F16, disposeRun, disposeTensor, f32ToF16, loadOrtWebnn, ort } from "./ort.js";
+import { llliteMissing } from "./lllite-state.js";
 import { cachedFetch, cacheTally, createSession, createWebnnRefSession, loadSnaprefRefSession, loadState, logTally, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseWebnnGen, resizeWebnnDit, restoreWebgpuShared, sess, webnnSnaprefAvailable } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
 import { encodePrompt } from "./prompt.js";
@@ -682,7 +683,8 @@ async function webnnSessionForJob(job) {
     (sess.dit.refN || 0) === refN &&
     (!refN || (!!sess.dit.refPad === mask && (sess.dit.refTag || "") === tag && !!sess.dit.refDuo === duo)) &&
     sess.dit.staticLat.h === H &&
-    sess.dit.staticLat.w === W;
+    sess.dit.staticLat.w === W &&
+    !(job.lllite && llliteMissing(sess.dit)); // 구도 제어 모듈은 세션을 만들 때 끼운다(loader.js withLllite)
   // 해상도가 바뀌었거나 참조를 지운 장 — 세션을 다시 만드는 10초 안팎도 준비로 보인다
   const plain = async () => {
     if (fits(0)) return;

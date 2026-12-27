@@ -777,7 +777,8 @@ button.icon-btn:focus-visible {
 #kernelDialog,
 #webnnDialog,
 #webnnEpDialog,
-#cvDialog {
+#cvDialog,
+#poseDialog {
   width: min(var(--dialog-width), calc(100vw - 2 * var(--layout-page-padding-x)));
   padding: var(--dialog-padding);
   background: var(--dialog-bg);
@@ -791,20 +792,21 @@ button.icon-btn:focus-visible {
 #kernelDialog::backdrop,
 #webnnDialog::backdrop,
 #webnnEpDialog::backdrop,
-#cvDialog::backdrop {
+#cvDialog::backdrop,
+#poseDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog) .adv-head {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog) .adv-head h2 {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog) .adv-head .icon-btn {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -1222,6 +1224,154 @@ button.lora-del:hover {
 }
 .snapref-opts select {
   width: auto;
+}
+
+/* 구도 제어(LLLite): 칸마다 상자 하나 — 머리 줄, 파일, 그림을 넣으면 조건 그림(왼쪽)과 설정(오른쪽) (lllite-ui.js) */
+.lll-slot {
+  display: grid;
+  gap: var(--gap-sm);
+  padding: var(--inset-sm);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+.lll-slot + .lll-slot {
+  margin-top: var(--space-1_5);
+}
+.lll-slot:focus {
+  border-color: var(--input-border-focus);
+}
+.lll-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+}
+.lll-head .check-label {
+  color: var(--color-fg);
+}
+.lll-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-muted);
+}
+.lll-slot input[type="file"] {
+  min-width: 0;
+  padding: var(--space-1);
+  border-style: dashed;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.lll-pose {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-md);
+}
+.lll-pose label,
+.lll-opts label {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-muted);
+}
+.lll-body {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--gap-sm) var(--gap-lg);
+}
+.lll-body[hidden] {
+  display: none;
+}
+.lll-map {
+  width: 100%;
+  max-height: calc(var(--thumb-size) * 3);
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+}
+.lll-slot.is-off .lll-body {
+  opacity: 0.5;
+}
+.lll-opts {
+  display: grid;
+  align-content: start;
+  gap: var(--gap-xs);
+  font-size: var(--font-size-sm);
+}
+.lll-note {
+  grid-column: 1 / -1;
+}
+.lll-note:empty {
+  display: none;
+}
+#lllStat {
+  flex: 1;
+}
+/* 포즈 편집 창 */
+#poseDialog {
+  width: calc(100vw - 2 * var(--layout-page-padding-x));
+  max-width: var(--layout-max-width);
+  height: calc(100vh - 2 * var(--layout-page-padding-y));
+}
+#poseDialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+}
+.pose-tabs {
+  align-self: flex-start;
+}
+.pose-tabs button {
+  padding-inline: var(--space-4);
+}
+.pose-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  min-height: 0;
+}
+.pose-pane[hidden] {
+  display: none;
+}
+.pose-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.pose-bar label {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.pose-bar :is(select, input) {
+  width: auto;
+}
+.pose-bar button[aria-pressed="true"] {
+  background: var(--color-bg-selected);
+  border-color: var(--color-accent);
+}
+.pose-stage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+.pose-stage canvas {
+  touch-action: none;
+}
+.pose-msg {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  color: var(--color-danger);
 }
 
 .check-label {
@@ -1943,7 +2093,8 @@ label.nx-inline {
 
 /* 파일을 끌고 들어오면 놓을 곳을 알려 준다 */
 .nx-drop #nxLora,
-.nx-drop-ref #nxSnapref {
+.nx-drop-ref #nxSnapref,
+.nx-drop-ref .lll-slot {
   outline: var(--border-width-thick) dashed var(--color-accent);
   outline-offset: var(--space-0_5);
   border-radius: var(--radius-md);

@@ -167,6 +167,9 @@ def render_paths_js(paths, base=HTML_INDENT):
     if sa:
         lines.append(f"{base}  // SnapRef(참조 이미지): 어댑터 자산(<adapter>.json / .tgt.bin / .ref.bin)과 VAE 인코더(<encoder>_front.onnx / _back.onnx / .onnx.data)")
         lines.append(f"{base}  snapref: {{ adapter: {js_str(sa)}, encoder: {js_str(se)} }},")
+    # lllite(선택): 구도 제어(LLLite)와 전처리기 자산 폴더 — export/lllite/가 만든다. '/'로 끝낸다. 없으면 페이지에 구도 제어 묶음이 나오지 않는다.
+    if paths.get("lllite"):
+        lines.append(f"{base}  lllite: {js_str(paths['lllite'].rstrip('/') + '/')},")
     lines.append(f"{base}}};")
     return "\n".join(lines)
 

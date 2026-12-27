@@ -11,6 +11,7 @@ import { cancelCurrent, runBatch } from "./queue.js";
 import { initPresets } from "./presets.js";
 import { initLoraUI } from "./lora-ui.js";
 import { initSnaprefUI } from "./snapref-ui.js";
+import { initLlliteUI } from "./lllite-ui.js";
 import { initAutocomplete } from "./autocomplete.js";
 import { initWildcardUI } from "./wildcard-ui.js";
 import { renderSiteDefaults } from "./site.js";
@@ -88,6 +89,7 @@ $("btnSave").onclick = () => {
 initCustomUI();
 initLoraUI();
 initSnaprefUI();
+initLlliteUI();
 initModelUI();
 initAutocomplete();
 initWildcardUI();

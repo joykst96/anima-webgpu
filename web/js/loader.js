@@ -2,13 +2,15 @@
 import { $, log } from "./dom.js";
 import { MODELS, PATHS } from "./config.js";
 import { loadTokenizer } from "./tokenizer.js";
-import { HAS_WEBNN, disposeRun, disposeTensor, loadOrtWebnn, makeF16Tensor, ort } from "./ort.js";
+import { HAS_WEBNN, disposeRun, disposeTensor, f16ToF32, loadOrtWebnn, makeF16Tensor, ort } from "./ort.js";
 import { CTX_DIM, CTX_LEN, LAT_C } from "./constants.js";
 import { buildLoraBinAsync, lora } from "./lora.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
 import { PIXEL_FEAT, SPECTRUM_FEAT, addPixelTap, addSpectrumTap } from "./onnx-tap.js";
 import { idleSnaprefFeed, snaprefBins, snaprefTargetKind, snaprefWanted } from "./snapref-state.js";
+import { LLLITE_DIM, addLllite, binName } from "./onnx-lllite.js";
+import { idleLllite, llliteGpuIdle, llliteMissing, llliteRequest, llliteWanted, tokensOf } from "./lllite-state.js";
 import { nextPaint } from "./snapref-prep.js";
 import { webnnIsDirectml } from "./webnn-provider.js";
 
@@ -549,6 +551,9 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     logTally(name, hits);
     const loraExt = lman ? await buildLoraExternal(lman, (f) => onProgress(0.9, `LoRA 병합 중 ${(f * 100) | 0}%`)) : null;
     if (loraExt) ext.push(loraExt);
+    // 구도 제어는 형상이 고정되는 동적 그래프에만 끼운다(정적 그래프는 이전 빌드). 특징 출력을 붙인 그래프에도 같은 가중치를 쓴다
+    const lllite = isDyn ? await withLllite(name, graph, (f) => onProgress(0.9, `구도 제어 읽는 중 ${(f * 100) | 0}%`)) : { ext: [], mods: [] };
+    ext.push(...lllite.ext);
     const ortW = await loadOrtWebnn();
     const lat0 = webnnLoadLat(); // 읽는 동안 화면에서 바꾼 크기까지 반영되게 만들기 직전에 읽는다
     log(`${name} 컴파일 (WebNN)...`, "dim");
@@ -560,11 +565,11 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     const ctx = useSp ? await navigator.ml.createContext({ deviceType: ep.deviceType, powerPreference: ep.powerPreference }).catch(() => null) : null;
     let timer;
     const create = (g) =>
-      ortW.InferenceSession.create(g, {
+      ortW.InferenceSession.create(lllite.mods.length ? addLllite(g, lllite.mods).graph : g, {
         executionProviders: [ctx ? { ...ep, context: ctx } : ep],
-        externalData: ext,
+        externalData: ext.map(({ path, data }) => ({ path, data })),
         ...(ctx ? { preferredOutputLocation: { spectrum_feat16: "ml-tensor" } } : {}),
-        ...(isDyn ? { freeDimensionOverrides: { lat_h: lat0.h, lat_w: lat0.w } } : {}),
+        ...(isDyn ? { freeDimensionOverrides: { lat_h: lat0.h, lat_w: lat0.w, ...(lllite.mods.length ? { [LLLITE_DIM]: tokensOf(lat0.h, lat0.w) } : {}) } } : {}),
       });
     // 픽셀 헤드(옵션): 동적 그래프에만 특징 출력을 붙인다(정적 그래프는 latent 크기를 세션을 만든 뒤에야 안다 — 이전 빌드, VAE로 디코드).
     // 붙인 그래프를 브라우저가 거부하면 원래 그래프로 한 번 더 만든다 — WebNN 자체는 살리고 그 모델만 VAE로 디코드.
@@ -586,6 +591,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     // gUrl = 고른 그래프의 주소(Spectrum 출력을 붙이기 전) — SnapRef용 그래프(<gUrl>_srT·_srR)를 찾는 데 쓴다(webnnSnaprefFiles)
     // loraExt: 병합한 LoRA 가중치 — 참조 이미지를 켠 동안만 붙잡아 둔다(wnnLoraExternal)
     if (isDyn) s.wnnDyn = { graph, gUrl, shards: mani.shards, dir, lman, ep, ctx, useSp, headUrl, io, loraExt: loraExt && !loraExt.get && snaprefWanted() ? loraExt : null };
+    s.lllite = lllite.mods;
     s.loraManifest = lman;
     s.precision = "webnn";
     s.weights = weights; // "fp16" | "int8"(ConvRot) — 실제로 올린 가중치 (메타데이터·고급 옵션 표시)
@@ -680,6 +686,38 @@ function withPixelTap(name, graph, featHW = null) {
   return out ?? graph;
 }
 
+// LLLite(구도 제어 — lllite-state.js): 켠 칸의 모듈을 DiT 그래프에 끼우고 가중치를 외부 데이터로 준다(onnx-lllite.js). 켠 것이 없으면 받은 그대로.
+// 표준 커널 · WebNN · 사용자 모델 모두 같은 방법이다. 구조를 못 찾거나 파일을 못 받으면 제어 없이 올린다.
+// 돌려주는 값: { graph, ext: [{ path, data, get }], mods: 끼운 모듈들(세션의 .lllite) }
+async function withLllite(name, graph, onProgress = () => {}) {
+  const want = llliteWanted();
+  const none = { graph, ext: [], mods: [] };
+  if (!want.length) return none;
+  try {
+    const mods = [];
+    for (const m of want) {
+      const r = await fetch(`${PATHS.lllite}${m.model}.json`);
+      if (!r.ok) throw new Error(`${m.model}.json이 서버에 없음`);
+      mods.push({ ...(await r.json()), ...m });
+    }
+    const r = addLllite(graph, mods);
+    if (!r) throw new Error("이 모델의 그래프에는 끼울 수 없음(구조가 다름)");
+    const ext = [];
+    for (const [i, m] of mods.entries()) {
+      const get = async (onP = () => {}) => {
+        const b = await cachedFetch(`${PATHS.lllite}${m.model}.mod.bin`, onP, true);
+        return r.f16 ? b : new Uint8Array(f16ToF32(new Uint16Array(b.buffer, b.byteOffset, b.byteLength / 2)).buffer); // 블록 내부가 fp32인 그래프
+      };
+      ext.push({ path: binName(m.id), data: await get((f) => onProgress((i + f) / mods.length)), get: () => get() });
+    }
+    return { graph: r.graph, ext, mods };
+  } catch (e) {
+    console.error(e);
+    log(`${name} — 구도 제어를 붙이지 못함: ${e.message}. 제어 없이 로드합니다`, "err");
+    return none;
+  }
+}
+
 async function loadSession(name, url, onProgress) {
   const opts = { executionProviders: ["webgpu"] };
   const ext = []; // 외부 가중치 [{ path, data, get }] — createSession이 opts.externalData로 넘긴다
@@ -704,7 +742,7 @@ async function loadSession(name, url, onProgress) {
     const onnxFile = src.graph;
     log(`${name} (사용자 파일: ${onnxFile})...`, "dim");
     // 레퍼런스 패스용에는 픽셀 헤드 출력을 붙이지 않는다(v_pred를 쓰지 않는다) — 서버 모델과 같다
-    const graph = refPass ? await readFileBytes(files.get(onnxFile)) : withPixelTap(name, withSpectrumTap(await readFileBytes(files.get(onnxFile))));
+    let graph = refPass ? await readFileBytes(files.get(onnxFile)) : withPixelTap(name, withSpectrumTap(await readFileBytes(files.get(onnxFile))));
     const maniName = src.base + ".manifest.json";
     if (files.has(maniName)) {
       const mani = JSON.parse(
@@ -763,10 +801,18 @@ async function loadSession(name, url, onProgress) {
       }
       logTally(`${name} 참조 어댑터`, hits);
     }
+    let lllite = [];
+    if (!refPass) {
+      const l = await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, "구도 제어 읽는 중"));
+      graph = l.graph;
+      lllite = l.mods;
+      ext.push(...l.ext);
+    }
     log(`${name} 컴파일...`, "dim");
     onProgress(0.95, "셰이더 준비 중");
     await nextPaint(); // 바로 뒤에 메인 스레드가 몇 초 막힌다 — 문구가 먼저 그려지게
     const s = await createSession(graph, opts, ext);
+    s.lllite = lllite;
     s.loraManifest = lman;
     s.precision = src.precision;
     s.customVersion = customVersion;
@@ -876,11 +922,19 @@ async function loadSession(name, url, onProgress) {
       ext.push({ path: bin.path, data, get: () => cachedFetch(bin.url, () => {}, true) });
     }
   }
+  let lllite = [];
+  if (name.startsWith("dit:") && srKind !== "ref") {
+    const l = await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, "구도 제어 읽는 중"));
+    graph = l.graph;
+    lllite = l.mods;
+    ext.push(...l.ext);
+  }
   logTally(name, hits);
   log(`${name} 컴파일 (셰이더 빌드)...`, "dim");
   onProgress(0.95, "셰이더 준비 중");
   await nextPaint(); // 바로 뒤에 메인 스레드가 몇 초 막힌다 — 문구가 먼저 그려지게
   const s = await createSession(graph, opts, ext);
+  s.lllite = lllite;
   s.loraManifest = lman;
   s.precision = precision;
   // Spectrum 머리의 위치(ensureSpectrumHead가 처음 쓸 때 받는다): 슬롯 · 참조 이미지용 그래프도 그 모델의 머리 하나를 같이 쓴다
@@ -947,6 +1001,9 @@ async function warmup(label) {
     const idle = idleSnaprefFeed(sess.dit);
     Object.assign(feed, idle.feed);
     tensors.push(...idle.own);
+    const idleL = sl ? idleLllite(sess.dit, sl.h, sl.w) : idleLllite(sess.dit, WARMUP_LAT, WARMUP_LAT); // 구도 제어 입력도 0으로
+    Object.assign(feed, idleL.feed);
+    tensors.push(...idleL.own);
     const ditOut = await sess.dit.run(feed);
     outs.push(ditOut);
     if (sess.pixelHead && ditOut[PIXEL_FEAT]) {
@@ -1058,7 +1115,10 @@ function ditNeedsReload(dit) {
     (settings.precision === "webnn" && dit.requestedWeights !== settings.webnnWeights) ||
     ((!dit.staticLat || !!dit.wnnDyn) && !!dit.requestedPixel !== settings.pixelHead) ||
     // 참조 이미지를 켜고 끌 때: 타깃용 그래프 ↔ 원래 그래프('두 캐릭터'를 켜고 끌 때: _srT ↔ _srTd). WebNN 세션은 장마다 맞춰 다시 만들므로 해당 없다
-    (dit.precision !== "webnn" && (dit.requestedSnapref || "") !== snaprefTargetKind())
+    (dit.precision !== "webnn" && (dit.requestedSnapref || "") !== snaprefTargetKind()) ||
+    // 구도 제어(LLLite): 켠 칸의 모듈이 세션에 없을 때만. 끌 때는 강도 0으로 두면 원래 그래프와 같은 값이라 다시 올리지 않는다.
+    // WebNN은 장을 시작할 때 세션을 맞춰 만든다(snapref.js webnnSessionForJob)
+    (dit.precision !== "webnn" && llliteMissing(dit))
   );
 }
 const headOk = async (u) => {
@@ -1109,6 +1169,7 @@ async function loadAll() {
     return;
   }
   await loadState.warmup; // 워밍업이 쓰는 세션을 release하지 않도록
+  await llliteGpuIdle();
   loadState.loading = true;
   Object.assign(cacheStats, { hit: 0, miss: 0, downloaded: 0 });
   await ensurePersistentCache();
@@ -1159,6 +1220,7 @@ async function loadAll() {
       const d = ditSessions[key];
       const precisionChanged = d.requested !== settings.precision || (settings.precision === "webnn" && d.requestedWeights !== settings.webnnWeights);
       const snaprefChanged = d.precision !== "webnn" && (d.requestedSnapref || "") !== snaprefTargetKind();
+      const llliteChanged = !precisionChanged && !snaprefChanged && d.precision !== "webnn" && llliteMissing(d);
       const duoOnly = snaprefChanged && !!d.requestedSnapref && snaprefWanted(); // 참조는 그대로 켜져 있고 '두 캐릭터'만 바뀜
       log(
         precisionChanged
@@ -1167,10 +1229,13 @@ async function loadAll() {
             ? duoOnly
               ? `참조 이미지 두 캐릭터 ${snaprefTargetKind() === "Td" ? "켬" : "끔"} — 모델 다시 로드`
               : `참조 이미지 ${snaprefWanted() ? "켬" : "끔"} — 모델 다시 로드`
-            : `픽셀 헤드 ${settings.pixelHead ? "켬" : "끔"} — DiT 다시 로드`,
+            : llliteChanged
+              ? "구도 제어 변경 — 모델 다시 로드"
+              : `픽셀 헤드 ${settings.pixelHead ? "켬" : "끔"} — DiT 다시 로드`,
         "dim",
       );
       if (snaprefChanged && !precisionChanged) emit("anima:load-reason", { text: snaprefWanted() ? "참조 이미지 적용 중" : "참조 이미지 해제 중" });
+      if (llliteChanged) emit("anima:load-reason", { text: "구도 제어 적용 중" });
       await releaseDit(key);
     }
     // 사용자설정 파일 선택이 바뀌었으면 다시 올린다
@@ -1246,6 +1311,7 @@ async function loadAll() {
         s.requestedPixel = settings.pixelHead;
         s.requestedSnapref = snaprefTargetKind(); // 요청한 타깃용 그래프("" · "T" · "Td"). 실제로 올린 것은 snaprefKind(WebNN이면 "")
         s.snaprefKind = s.precision === "webnn" ? "" : srGot;
+        s.requestedLllite = llliteRequest(); // 요청한 구도 제어 칸들. 실제로 끼운 것은 s.lllite
         loadState.ditGen++;
         ditSessions[key] = s;
       } else sess[name] = s;
@@ -1325,7 +1391,7 @@ function lowVramReady() {
 async function parkSessions(key, label) {
   const d = ditSessions[key];
   const meta = {};
-  for (const k of ["loraManifest", "precision", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "snaprefKind", "customVersion", "spHead", "spectrum"]) meta[k] = d[k];
+  for (const k of ["loraManifest", "precision", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "snaprefKind", "lllite", "requestedLllite", "customVersion", "spHead", "spectrum"]) meta[k] = d[k];
   const parked = { key, label, dit: { recipe: d.recipe, meta }, items: [] };
   lowVramParked = parked;
   sess.dit = null;
@@ -1442,15 +1508,18 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "", 
   const hits = cacheTally();
   let ext = await readWnnShards(d, hits, onProgress);
   if (d.lman) ext.push(await wnnLoraExternal(d, (f) => onProgress(0.4, `LoRA 병합 중 ${(f * 100) | 0}%`)));
+  // 구도 제어: 지금 켜진 칸에 맞춘다(그래프와 가중치는 아래 create에서 끼운다)
+  const lllite = await withLllite("생성용 세션", d.graph);
+  ext.push(...lllite.ext.map(({ path, data }) => ({ path, data })));
   const tRead = performance.now() - tr;
   const ortW = await loadOrtWebnn();
   // 참조 K/V를 GPU 텐서(MLTensor)로 넘기려면 세션이 페이지가 만든 MLContext 위에 있어야 한다. 못 만들면 CPU 텐서로 넘긴다(snapref.js).
   if (sr && !d.ctx) d.ctx = await navigator.ml.createContext({ deviceType: d.ep.deviceType, powerPreference: d.ep.powerPreference }).catch(() => null);
   const create = (g, refN) =>
-    ortW.InferenceSession.create(g, {
+    ortW.InferenceSession.create(lllite.mods.length ? addLllite(g, lllite.mods).graph : g, {
       executionProviders: [d.ctx ? { ...d.ep, context: d.ctx } : d.ep],
       externalData: refN ? [...ext, ...sr.ext] : ext,
-      freeDimensionOverrides: { lat_h: h, lat_w: w, ...(refN ? { ref_n: refN } : {}) },
+      freeDimensionOverrides: { lat_h: h, lat_w: w, ...(lllite.mods.length ? { [LLLITE_DIM]: tokensOf(h, w) } : {}), ...(refN ? { ref_n: refN } : {}) },
       ...(d.ctx && d.useSp && (!refN || sr.sp) ? { preferredOutputLocation: { spectrum_feat16: "ml-tensor" } } : {}),
     });
   // d.graph는 받은 그대로(특징 출력 없음)다. 붙인 그래프가 거부되면 원래 그래프로 — 그 크기에서는 VAE로 디코드한다.
@@ -1487,7 +1556,8 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "", 
   // 가림 변형이면 참조 key 입력이 128 + P행이다 (snapref.js가 K를 그 모양으로 올린다)
   const refPad = refN && mask ? Number(s.inputMetadata?.find((m) => m.name === "ref_k_0")?.shape?.[2] ?? 144) - 128 : 0;
   Object.assign(s, { staticLat: { h, w }, refN, refPad, refTag: refN ? tag : "", refDuo: !!refN && duo, loraManifest: old.loraManifest, precision: old.precision, requested: old.requested,
-    requestedWeights: old.requestedWeights, requestedPixel: old.requestedPixel, requestedSnapref: old.requestedSnapref, weights: old.weights, wnnDyn: d });
+    requestedWeights: old.requestedWeights, requestedPixel: old.requestedPixel, requestedSnapref: old.requestedSnapref, weights: old.weights, wnnDyn: d,
+    lllite: lllite.mods, requestedLllite: llliteRequest() });
   const t1 = performance.now();
   // Spectrum 머리(특징 차원 = latent의 절반)도 그 크기로 다시
   const useSp = d.useSp && (!refN || sr.sp);

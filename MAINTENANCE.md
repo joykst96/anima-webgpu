@@ -172,6 +172,20 @@ python export/snapref/build_snapref.py --ckpt <anima-base-v1.0.safetensors> [--l
 - WebNN has fixed shapes and cannot take a zero-length reference. The target graph is therefore loaded only for images that use a reference (with the reference token count fixed), and the session is rebuilt when that changes. The unconditional call is masked by `_srTb`, which appends 16 columns to the q·k product to bias the reference keys (about 2.4 GB more GPU memory). Sessions do not share weights, so the generation session is released during the reference pass.
 - Details: [export/snapref/README.md](export/snapref/README.md) (Korean).
 
+### Composition control — LLLite (optional)
+
+```bash
+python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> depth=<depth.safetensors> pose=<3dpose.safetensors>
+python export/lllite/export_depth.py --aux <comfyui_controlnet_aux> --ckpt <depth_anything_v2_vits.pth> --out out/lllite
+python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr> --out out/lllite
+```
+
+- **No new DiT graphs.** The page patches the LLLite modules into the DiT graph it has downloaded, just before it creates the session (`web/js/onnx-lllite.js`, `withLllite` in `web/js/loader.js`), and passes `<model>.mod.bin` as external data. The same code covers both standard kernels, LoRA slot graphs, SnapRef target graphs, WebNN (the extra dimension `lllite_n` is fixed with the resolution) and custom models. A graph whose structure it does not recognise (for example 40-block models) is loaded without control, with a note in the log.
+- Each slot adds the inputs `lllite_<slot>_cond` and `lllite_<slot>_s`. At strength 0 the output is identical to the original graph, so turning a slot off never reloads. The control is cut off by step number (`stepRange` in `web/js/lllite-state.js`: ratio × steps, rounded, counted from the start). ComfyUI's `end_percent` compares sigmas and includes the end, so the same ratio covers one more step there. With two or more slots on, every module reads the original value and only the results are added — chaining them as ComfyUI does lets two copies of the same module amplify the signal past the fp16 range.
+- The control picture goes through `<model>.enc.onnx` once per picture and size. Depth estimation uses the GPU, so it never overlaps a model load or an image (`runGpuWork` in `web/js/lllite-state.js`).
+- The group appears when the model list has `paths.lllite`.
+- Checks: `tools/lllite/` (patched graph against ComfyUI, pose renderer against the Python original, generation in a separate Chrome). Details: [export/lllite/README.md](export/lllite/README.md) (Korean).
+
 ### Tokenizers
 
 ```bash
@@ -234,6 +248,7 @@ out/
 ├── vae/           qwen_image_vae_decoder_dyn32_2dc.onnx + _head/_tail/_head_a/_attn/_head_b (+ .data), (optional) WebNN: _2dc_wnn16.onnx
 │                  (optional) SnapRef: qwen_image_vae_encoder_dyn32_2d_front.onnx + _back.onnx + .onnx.data
 ├── snapref-assets/ (optional) SnapRef: <adapter name>.tgt.bin + .ref.bin + .json — out/dit/ also gets the per-graph _srT, _srR, … and .snapref_manifest.json
+├── lllite/        (optional) composition control: {any,depth,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
 └── danbooru_tags_kr.csv  tag-autocomplete data
 ```
 

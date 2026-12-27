@@ -9,6 +9,7 @@ import { ditSessions, isDitCached } from "./loader.js";
 import { settings } from "./settings.js";
 import { loraReadsDone } from "./lora-ui.js";
 import { isRefImage, pickSnaprefFile } from "./snapref-ui.js";
+import { pickLlliteFile } from "./lllite-ui.js";
 
 const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
 
@@ -445,7 +446,7 @@ function initFileDrop() {
     return { ref, lora: !ref || items.some((i) => !isRefImage(i)) };
   };
   // LoRA 파일 칸에 직접 놓으면 브라우저가 넣는다 (참조 이미지 칸은 여기서 종류를 가려 넣는다)
-  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file" && !e.target.id.startsWith("snaprefFile");
+  const onInput = (e) => e.target instanceof HTMLInputElement && e.target.type === "file" && !/^(snapref|lll)File/.test(e.target.id);
   let depth = 0;
   const leave = () => {
     depth = 0;
@@ -471,6 +472,8 @@ function initFileDrop() {
     leave();
     if (!hasFiles(e)) return;
     const dropped = [...e.dataTransfer.files]; // 이벤트가 끝나면 dataTransfer가 비므로 미리 꺼낸다
+    const slot = e.target.closest?.(".lll-slot"); // 구도 제어 칸 위에 놓은 그림은 그 칸으로
+    if (slot && pickLlliteFile(dropped, slot.dataset.slot)) return e.preventDefault();
     const ref = refOn() && dropped.some(isRefImage);
     if (!ref && onInput(e)) return;
     e.preventDefault();

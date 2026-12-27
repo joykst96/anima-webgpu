@@ -283,6 +283,107 @@
               </div>
             </details>
 
+            <!-- 구도 제어(LLLite): 이 배포에 파일이 있을 때만 보인다 (lllite-ui.js) -->
+            <details class="nx-fold" id="nxLllite" hidden>
+              <summary><span>구도 제어</span><span class="nx-sum" id="nxLlliteSum">없음</span></summary>
+              <div class="nx-fold-body">
+                <div class="text-xs text-muted lora-note">그림의 구도 · 깊이 · 포즈를 따라 그립니다 (LLLite) · 파일을 끌어다 놓거나 칸을 누르고 Ctrl+V · 처음 켤 때 모델을 한 번 다시 올립니다</div>
+                <div class="lll-slot" id="lllSlot_ref" data-slot="ref" tabindex="0" role="group" aria-label="그림 구도 — 붙여넣기 가능">
+                  <div class="lll-head">
+                    <span class="check-label">
+                      <input id="lllOn_ref" type="checkbox" disabled />
+                      <label for="lllOn_ref" class="nx-inline">그림 구도</label>
+                    </span>
+                    <span id="lllName_ref" class="lll-name"></span>
+                    <button id="lllClear_ref" class="btn-mini secondary" type="button" hidden>지우기</button>
+                  </div>
+                  <div class="text-xs text-muted">그림의 윤곽과 배치를 따라 그립니다</div>
+                  <input id="lllFile_ref" type="file" accept="image/png,image/jpeg,image/webp" aria-label="구도를 따라 할 그림" />
+                  <div id="lllBody_ref" class="lll-body" hidden>
+                    <canvas id="lllCanvas_ref" class="lll-map" role="img" aria-label="그림 구도 조건 그림" width="1" height="1"></canvas>
+                    <div class="lll-opts">
+                      <label for="lllKind_ref">바꿀 형태</label>
+                      <select id="lllKind_ref">
+                        <option value="gray">흑백 (명암까지)</option>
+                        <option value="line">선화 (윤곽만)</option>
+                        <option value="canny">외곽선 (Canny)</option>
+                        <option value="as">그대로 (이미 선화 · 스케치)</option>
+                      </select>
+                      <label for="lllStrength_ref">세기 <output id="lllStrengthOut_ref" for="lllStrength_ref">1.00</output></label>
+                      <input id="lllStrength_ref" type="range" min="0" max="2" step="0.05" value="1" />
+                      <label for="lllEnd_ref">적용 <output id="lllEndOut_ref" for="lllEnd_ref">앞 3 / 8스텝</output></label>
+                      <input id="lllEnd_ref" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
+                    </div>
+                    <div id="lllNote_ref" class="lll-note text-xs text-muted"></div>
+                  </div>
+                </div>
+                <div class="lll-slot" id="lllSlot_depth" data-slot="depth" tabindex="0" role="group" aria-label="깊이 — 붙여넣기 가능">
+                  <div class="lll-head">
+                    <span class="check-label">
+                      <input id="lllOn_depth" type="checkbox" disabled />
+                      <label for="lllOn_depth" class="nx-inline">깊이</label>
+                    </span>
+                    <span id="lllName_depth" class="lll-name"></span>
+                    <button id="lllClear_depth" class="btn-mini secondary" type="button" hidden>지우기</button>
+                  </div>
+                  <div class="text-xs text-muted">앞뒤 거리와 덩어리만 따라 그려 옷 · 머리를 바꾸기 쉽습니다</div>
+                  <input id="lllFile_depth" type="file" accept="image/png,image/jpeg,image/webp" aria-label="깊이를 따라 할 그림" />
+                  <div id="lllBody_depth" class="lll-body" hidden>
+                    <canvas id="lllCanvas_depth" class="lll-map" role="img" aria-label="깊이 조건 그림" width="1" height="1"></canvas>
+                    <div class="lll-opts">
+                      <label for="lllKind_depth">바꿀 형태</label>
+                      <select id="lllKind_depth">
+                        <option value="depth">깊이 추정 (Depth Anything V2)</option>
+                        <option value="as">그대로 (이미 깊이 그림)</option>
+                      </select>
+                      <label for="lllStrength_depth">세기 <output id="lllStrengthOut_depth" for="lllStrength_depth">1.00</output></label>
+                      <input id="lllStrength_depth" type="range" min="0" max="2" step="0.05" value="1" />
+                      <label for="lllEnd_depth">적용 <output id="lllEndOut_depth" for="lllEnd_depth">앞 3 / 8스텝</output></label>
+                      <input id="lllEnd_depth" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
+                      <details class="adv-more">
+                        <summary>제어 모델</summary>
+                        <select id="lllModel_depth" aria-label="깊이 제어 모델">
+                          <option value="any">any-test-like-v2 (권장)</option>
+                          <option value="depth">depth 전용 (약함 — 자세 태그 필요)</option>
+                        </select>
+                      </details>
+                    </div>
+                    <div id="lllNote_depth" class="lll-note text-xs text-muted"></div>
+                  </div>
+                </div>
+                <div class="lll-slot" id="lllSlot_pose" data-slot="pose" tabindex="0" role="group" aria-label="포즈 — 붙여넣기 가능">
+                  <div class="lll-head">
+                    <span class="check-label">
+                      <input id="lllOn_pose" type="checkbox" disabled />
+                      <label for="lllOn_pose" class="nx-inline">포즈</label>
+                    </span>
+                    <span id="lllName_pose" class="lll-name"></span>
+                    <button id="lllClear_pose" class="btn-mini secondary" type="button" hidden>지우기</button>
+                  </div>
+                  <div class="text-xs text-muted">3D 몸으로 자세와 시점을 정합니다</div>
+                  <div class="lll-pose">
+                    <button id="btnPoseEdit" class="btn-mini" type="button" aria-haspopup="dialog">포즈 편집</button>
+                    <label for="lllFile_pose">OpenPose 그림</label>
+                  <input id="lllFile_pose" type="file" accept="image/png,image/jpeg,image/webp" aria-label="OpenPose 그림" />
+                  </div>
+                  <div id="lllBody_pose" class="lll-body" hidden>
+                    <canvas id="lllCanvas_pose" class="lll-map" role="img" aria-label="포즈 조건 그림" width="1" height="1"></canvas>
+                    <div class="lll-opts">
+                      <label for="lllStrength_pose">세기 <output id="lllStrengthOut_pose" for="lllStrength_pose">1.00</output></label>
+                      <input id="lllStrength_pose" type="range" min="0" max="2" step="0.05" value="1" />
+                      <label for="lllEnd_pose">적용 <output id="lllEndOut_pose" for="lllEnd_pose">앞 3 / 8스텝</output></label>
+                      <input id="lllEnd_pose" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
+                    </div>
+                    <div id="lllNote_pose" class="lll-note text-xs text-muted"></div>
+                  </div>
+                </div>
+                <div class="hstack lora-actions">
+                  <button id="btnLllApply" class="btn-mini" type="button" disabled>모델에 반영</button>
+                  <div id="lllStat" class="text-xs text-muted"></div>
+                </div>
+              </div>
+            </details>
+
             <!-- 참조 이미지(SnapRef): 이 배포에 파일이 있을 때만 보인다 (snapref-ui.js) -->
             <details class="nx-fold" id="nxSnapref" hidden>
               <summary><span>참조 이미지</span><span class="nx-sum" id="nxSnaprefSum">없음</span></summary>
@@ -485,7 +586,18 @@
         CircleStone Non-Commercial License, provided “AS IS” without warranty of any kind
         (<a class="link" href="out/snapref-assets/LICENSE.txt" target="_blank" rel="noopener">License</a>,
         <a class="link" href="out/snapref-assets/NOTICE-v3.txt" target="_blank" rel="noopener">Notice</a>).
-        Reference code follows SnapRef (<a class="link" href="js/LICENSE-snapref.txt" target="_blank" rel="noopener">Apache 2.0</a>), modified.
+        Reference code follows SnapRef (<a class="link" href="js/LICENSE-snapref.txt" target="_blank" rel="noopener">Apache 2.0</a>), modified.<br />
+        Composition control (optional) uses the
+        <a class="link" href="https://huggingface.co/kohya-ss/Anima-LLLite" target="_blank" rel="noopener">Anima-LLLite</a> weights by kohya-ss and the
+        <a class="link" href="https://huggingface.co/toyxyz/Anima_ControlNet-LLLite" target="_blank" rel="noopener">3D pose LLLite</a> by toyxyz,
+        converted to ONNX — unofficial Anima derivatives under the same CircleStone Non-Commercial License, provided “AS IS” without warranty of any kind
+        (<a class="link" href="out/lllite/LICENSE.txt" target="_blank" rel="noopener">License</a>,
+        <a class="link" href="out/lllite/NOTICE.txt" target="_blank" rel="noopener">Notice</a>). Depth estimation:
+        <a class="link" href="https://huggingface.co/depth-anything/Depth-Anything-V2-Small" target="_blank" rel="noopener">Depth Anything V2 Small</a> (Apache 2.0).
+        3D body: MHR, Copyright (c) Meta Platforms, Inc.
+        (<a class="link" href="out/lllite/mhr.LICENSE.txt" target="_blank" rel="noopener">Apache 2.0</a>,
+        <a class="link" href="out/lllite/mhr.NOTICE.txt" target="_blank" rel="noopener">Notice</a>).
+        3D editor: <a class="link" href="js/vendor/LICENSE-three.txt" target="_blank" rel="noopener">three.js (MIT)</a>.
       </div>
     </footer>
 
@@ -657,6 +769,58 @@
       </div>
       <div class="kernel-actions">
         <button type="button" id="btnWebnnEpClose" class="secondary">닫기</button>
+      </div>
+    </dialog>
+    <!-- 포즈 편집 (구도 제어 › 포즈) — js/lllite-ui.js · pose3d-editor.js · pose2d-editor.js -->
+    <dialog id="poseDialog" aria-labelledby="poseTitle">
+      <form method="dialog" class="adv-head">
+        <h2 id="poseTitle">포즈 편집</h2>
+        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+      </form>
+      <div class="nx-seg pose-tabs" role="group" aria-label="편집 방식">
+        <button id="poseTab3d" type="button" aria-pressed="true">3D 몸</button>
+        <button id="poseTab2d" type="button" aria-pressed="false">2D 관절</button>
+      </div>
+      <div id="posePane3d" class="pose-pane">
+        <div class="pose-bar">
+          <button id="p3_undo" class="btn-mini secondary" type="button" title="마지막 변경 되돌리기" disabled>되돌리기</button>
+          <button id="p3_mode" class="btn-mini secondary" type="button" title="켜면 관절을 돌리는 대신 사람을 옮깁니다" aria-pressed="false">옮기기</button>
+          <button id="p3_mirror" class="btn-mini secondary" type="button" title="고른 사람의 자세를 좌우로 뒤집습니다">좌우 뒤집기</button>
+          <button id="p3_reset" class="btn-mini secondary" type="button" title="고른 사람을 기본 자세로">자세 초기화</button>
+          <button id="p3_view" class="btn-mini secondary" type="button" title="처음 카메라로">시점 초기화</button>
+          <label for="p3_body">체형</label><select id="p3_body"></select>
+          <button id="p3_add" class="btn-mini secondary" type="button" title="고른 체형의 사람을 추가합니다">+ 사람</button>
+          <button id="p3_del" class="btn-mini secondary" type="button" title="고른 사람을 지웁니다" disabled>사람 삭제</button>
+          <label for="p3_fov">화각</label><input id="p3_fov" type="number" min="10" max="90" step="1" value="36" title="세로 화각(도)" />
+        </div>
+        <div id="p3_stage" class="pose-stage"></div>
+        <div id="p3_info" class="text-xs text-muted"></div>
+      </div>
+      <div id="posePane2d" class="pose-pane" hidden>
+        <div class="pose-bar">
+          <button id="btnPoseLift" class="btn-mini" type="button" title="관절의 깊이를 추정해 3D 몸으로 세웁니다. 지금 3D 자세를 바꿉니다">3D로 바꾸기</button>
+          <button id="p2_open" class="btn-mini secondary" type="button" title="OpenPose(DWPose) 그림에서 관절을 읽습니다">OpenPose 그림 열기</button>
+          <input id="p2_openFile" type="file" accept="image/png,image/jpeg,image/webp" aria-label="OpenPose 그림" hidden />
+          <button id="p2_undo" class="btn-mini secondary" type="button" title="되돌리기" disabled>되돌리기</button>
+          <button id="p2_redo" class="btn-mini secondary" type="button" title="되돌린 것을 다시" disabled>다시</button>
+          <label for="p2_body">체형</label><select id="p2_body"><option value="female">여성</option><option value="male">남성</option><option value="child">아이</option></select>
+          <button id="p2_add" class="btn-mini secondary" type="button" title="고른 체형의 사람을 추가합니다">+ 사람</button>
+          <button id="p2_del" class="btn-mini secondary" type="button" title="고른 사람을 지웁니다">사람 삭제</button>
+          <button id="p2_bigger" class="btn-mini secondary" type="button" title="고른 사람을 키웁니다">크게</button>
+          <button id="p2_smaller" class="btn-mini secondary" type="button" title="고른 사람을 줄입니다">작게</button>
+          <button id="p2_reset" class="btn-mini secondary" type="button" title="기본 자세 한 명으로">초기화</button>
+          <button id="p2_bg" class="btn-mini secondary" type="button" title="따라 그릴 그림을 뒤에 깝니다(결과에는 들어가지 않음)">밑그림</button>
+          <input id="p2_bgFile" type="file" accept="image/*" aria-label="밑그림" hidden />
+          <input id="p2_bgOpacity" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="밑그림 진하기" hidden />
+          <button id="p2_bgClear" class="btn-mini secondary" type="button" title="밑그림을 뺍니다" hidden>밑그림 빼기</button>
+        </div>
+        <div id="p2_stage" class="pose-stage"></div>
+        <div id="p2_info" class="text-xs text-muted"></div>
+      </div>
+      <div class="kernel-actions">
+        <span id="poseMsg" class="pose-msg" role="status"></span>
+        <button type="button" id="btnPoseCancel" class="secondary">취소</button>
+        <button type="button" id="btnPoseOk" disabled>이 포즈 쓰기</button>
       </div>
     </dialog>
     <!-- 고급 옵션 (상단 줄의 톱니바퀴) — js/advanced.js -->

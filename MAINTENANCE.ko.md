@@ -172,6 +172,20 @@ python export/snapref/build_snapref.py --ckpt <anima-base-v1.0.safetensors> [--l
 - WebNN은 형상이 고정이라 참조 길이 0을 받지 못합니다. 그래서 타깃용 그래프는 참조를 쓰는 장에서만 올리고(참조 토큰 수 고정), 참조 유무가 바뀌면 세션을 다시 만듭니다. 무조건 호출은 `_srTb`가 q·k 내적에 덧붙인 16칸으로 참조 key를 가립니다(GPU 메모리 약 2.4GB 추가). 세션끼리 가중치를 나누지 않으므로 레퍼런스 패스 동안 생성용 세션을 내립니다.
 - 자세한 것은 [export/snapref/README.md](export/snapref/README.md).
 
+### 구도 제어 — LLLite (선택)
+
+```bash
+python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> depth=<depth.safetensors> pose=<3dpose.safetensors>
+python export/lllite/export_depth.py --aux <comfyui_controlnet_aux> --ckpt <depth_anything_v2_vits.pth> --out out/lllite
+python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr> --out out/lllite
+```
+
+- **DiT 그래프는 새로 만들지 않습니다.** 페이지가 받은 DiT 그래프에 세션을 만들기 직전에 LLLite 모듈을 끼우고(`web/js/onnx-lllite.js`, `web/js/loader.js`의 `withLllite`) `<모델>.mod.bin`을 외부 데이터로 줍니다. 표준 커널 둘, LoRA 슬롯, SnapRef 타깃용, WebNN(늘어난 차원 `lllite_n`을 해상도와 함께 고정), 사용자 설정 모델이 모두 같은 코드입니다. 구조를 알아보지 못하는 그래프(예: 40블록 모델)는 로그에 안내를 남기고 제어 없이 올립니다.
+- 칸마다 입력 `lllite_<칸>_cond`·`lllite_<칸>_s`가 늘어납니다. 세기 0이면 원래 그래프와 출력이 같아서 끌 때는 다시 올리지 않습니다. 적용은 스텝 번호로 끊습니다(`web/js/lllite-state.js`의 `stepRange`: 비율 × 스텝 수를 반올림, 앞에서 그만큼). ComfyUI의 `end_percent`는 σ로 비교하고 끝을 포함하므로 같은 비율이면 한 스텝 더 걸립니다. 칸을 둘 이상 켜면 모두 원래 값을 읽고 결과만 더합니다 — ComfyUI처럼 이어 붙이면 같은 모듈 둘이 신호를 증폭해 fp16을 넘습니다.
+- 조건 그림은 그림·크기마다 한 번 `<모델>.enc.onnx`를 지납니다. 깊이 추정은 GPU를 쓰므로 모델 로드·생성과 겹치지 않게 합니다(`web/js/lllite-state.js`의 `runGpuWork`).
+- 모델 목록에 `paths.lllite`를 적으면 페이지에 묶음이 나옵니다.
+- 검사: `tools/lllite/`(끼운 그래프 ↔ ComfyUI, 포즈 렌더러 ↔ 파이썬 원본, 별도 Chrome에서 생성). 자세한 것은 [export/lllite/README.md](export/lllite/README.md).
+
 ### 토크나이저
 
 ```bash
@@ -234,6 +248,7 @@ out/
 ├── vae/           qwen_image_vae_decoder_dyn32_2dc.onnx + _head/_tail/_head_a/_attn/_head_b (+ .data), (선택) WebNN: _2dc_wnn16.onnx
 │                  (선택) SnapRef: qwen_image_vae_encoder_dyn32_2d_front.onnx + _back.onnx + .onnx.data
 ├── snapref-assets/ (선택) SnapRef: <어댑터 이름>.tgt.bin + .ref.bin + .json — out/dit/에는 그래프별 _srT·_srR 등과 .snapref_manifest.json
+├── lllite/        (선택) 구도 제어: {any,depth,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
 └── danbooru_tags_kr.csv  태그 자동완성 데이터
 ```
 
