@@ -50,7 +50,7 @@ function refresh() {
   $("snaprefStat").textContent = notes.join(" · ");
 }
 
-// 모델이 올라와 있고 한가하면 바로 다시 올린다. 생성 중이면 버튼으로 남긴다.
+// 모델이 올라와 있고 한가하면 바로 다시 올린다. 생성 중이면 버튼으로 남긴다(모델을 내린 사이였으면 돌아온 뒤에 버튼이 켜진다 — anima:model-restored).
 async function applyIfIdle() {
   refresh();
   if (!needsReload() || queueBusy()) return;
@@ -180,6 +180,7 @@ function initSnaprefUI() {
   });
   // 모델을 올리거나 바꾸면, 고급 옵션을 바꾸면 '반영 필요' 표시를 다시 맞춘다
   document.addEventListener("anima:load-done", refresh);
+  document.addEventListener("anima:model-restored", refresh); // 저VRAM 모드 · 참조 준비로 내린 모델이 돌아왔다 — 내린 동안 칸을 바꿨으면 여기서 드러난다
   $("modelSel").addEventListener("change", refresh);
   $("advDialog")?.addEventListener("close", refresh);
   initCostOptions();

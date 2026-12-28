@@ -52,8 +52,10 @@ let retry = 0;
 async function applyIfIdle() {
   clearTimeout(retry);
   refresh();
-  if (!LLLITE_SLOTS.some(isActive) || !needsReload()) return;
-  if (queueBusy() || loadState.loading) return void (retry = setTimeout(applyIfIdle, 1000)); // 생성이 끝나면 반영한다
+  if (!LLLITE_SLOTS.some(isActive)) return;
+  // 생성이 끝나면 반영한다. needsReload()보다 먼저 본다 — 저VRAM 모드나 참조 준비로 모델을 내린 동안에는 비교할 세션이 없어 거짓이 나온다
+  if (queueBusy() || loadState.loading) return void (retry = setTimeout(applyIfIdle, 1000));
+  if (!needsReload()) return;
   await loadAll();
   refresh();
 }

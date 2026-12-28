@@ -1551,6 +1551,7 @@ async function lowVramRestore(onProgress = () => {}) {
   // 내린 동안 다른 동작(LoRA 반영 시도 등)이 생성 버튼 상태를 바꿨을 수 있다 — 선택한 모델 기준으로 다시 맞춘다(model-ui onModelChange와 같은 기준)
   const ready = !!ditSessions[$("modelSel").value];
   $("btnGen").disabled = !ready;
+  emit("anima:model-restored"); // 내린 동안에는 '반영 필요'를 가릴 수 없었다 (snapref-ui.js)
 }
 
 // 동적 WebNN DiT를 다른 모양으로 다시 만든다: 세션을 내리고, 같은 그래프에 가중치를 OPFS 캐시(사용자 설정 모델은 고른 파일)에서 다시 읽어 차원만 바꿔 생성한다.
