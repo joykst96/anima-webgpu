@@ -14,6 +14,8 @@
 // 주의(같은 시드라도 torch와 다를 수 있는 경우): AVX2 특수화만 있어, get_cpu_capability()가 AVX2가 아닌 PC(AVX512·ARM 등)는 std::log/cos를 쓰는
 // 스칼라 NormalFill16이라 마지막 비트가 다를 수 있다. 이 PC(5070 Ti, torch get_cpu_capability() = AVX2)의 ComfyUI 기준.
 
+import { $t } from "./i18n.js";
+
 const f = Math.fround;
 const F32 = new Float32Array(1),
   I32 = new Int32Array(F32.buffer);
@@ -163,8 +165,8 @@ function seedLow32(seed) {
 // skip: 같은 생성기에서 앞서 뽑은 원소 수(ComfyUI batch의 k번째 장 = skip k·n). 16의 배수여야 한다.
 function torchRandn(out, seed, skip = 0) {
   const n = out.length;
-  if (n < 16) throw new Error("torchRandn: 16개 미만은 torch가 다른 경로를 쓴다(지원하지 않음)");
-  if (skip % 16) throw new Error("torchRandn: skip은 16의 배수");
+  if (n < 16) throw new Error($t("torchRandn.tooFewValues"));
+  if (skip % 16) throw new Error($t("torchRandn.skipMultiple"));
   const rnd = mt19937(seedLow32(seed));
   for (let i = 0; i < skip; i++) rnd();
   const U = 1 / 16777216;

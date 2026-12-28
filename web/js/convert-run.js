@@ -1,6 +1,8 @@
 // 체크포인트 변환 실행 (화면 없음): 변환 Worker(workers/convert-worker.js)를 띄워 dir 아래에 '<folder>_base'(Turbo LoRA를 주면 '<folder>_turbo'도)를 만든다.
 // 변환 페이지(convert/convert-page.js)와 생성 페이지 '사용자 설정'의 '체크포인트 변환해 넣기'(custom-convert.js)가 같이 쓴다 —
 // 매핑표 주소 · Worker에 보내는 메시지 · 폴더 이름 규칙을 한 곳에 둔다. 무엇을 어떤 순서로 쓰는지는 convert-core.js convertMap이 정한다.
+import { $t, workerUrl } from "./i18n.js";
+
 const MAP_URL = new URL("../convert/anima2b.map.json", import.meta.url).href;
 // WebNN용 동적 그래프의 매핑표 (export/make_convert_map.py --webnn / --webnn-int8). 해당 체크박스를 켰을 때만 쓴다.
 //   fp16: 템플릿 <stem>_q8a4fn{s,Ls}_wnnd{,n}{,_sp}.onnx 8개 + Spectrum 머리 <stem>_q8a4fns_wnnd_head{,k}.onnx + 슬롯 그래프의 lora_manifest 2개 (n = NegPip 입력)
@@ -70,13 +72,13 @@ async function officialTurboLora({ signal, onProgress = () => {} } = {}) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (got + value.length > L.size) throw new Error("받은 파일의 크기가 다름");
+    if (got + value.length > L.size) throw new Error($t("convertRun.sizeMismatch"));
     buf.set(value, got);
     got += value.length;
     onProgress(got / L.size, false);
   }
-  if (got !== L.size) throw new Error("받은 파일의 크기가 다름");
-  if ((await sha256Hex(buf)) !== L.sha256) throw new Error("받은 파일의 해시가 다름");
+  if (got !== L.size) throw new Error($t("convertRun.sizeMismatch"));
+  if ((await sha256Hex(buf)) !== L.sha256) throw new Error($t("convertRun.hashMismatch"));
   if (dir) {
     let w = null;
     try {
@@ -128,11 +130,11 @@ function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = 
     abort = null,
     state = "check"; // check(폴더 확인 · 공식 Turbo LoRA 받는 중) → run(Worker가 쓰는 중) → end
   const fetching = new AbortController(); // 공식 Turbo LoRA를 받는 동안의 취소
-  const aborted = () => Object.assign(new Error("변환 취소"), { name: "AbortError" });
+  const aborted = () => Object.assign(new Error($t("convertRun.aborted")), { name: "AbortError" });
 
   const done = (async () => {
     // 이미 있는 폴더는 덮어쓰지 않는다. Worker도 같은 검사를 하지만, 여기서 먼저 봐야 취소할 때 '이 변환이 만든 폴더'만 지운다고 말할 수 있다.
-    for (const name of Object.values(folders)) if (await dirExists(dir, name)) throw new Error(`'${name}' 폴더가 이미 있음 — 다른 이름으로 변환하거나 지운 뒤 다시`);
+    for (const name of Object.values(folders)) if (await dirExists(dir, name)) throw new Error($t("convertRun.folderExists", { name }));
     if (state === "end") throw aborted();
     if (lora === OFFICIAL_LORA) {
       const mb = (TURBO_LORA.size / 2 ** 20).toFixed(0);
@@ -140,16 +142,16 @@ function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = 
         lora = await officialTurboLora({
           signal: fetching.signal,
           onProgress: (frac, cached) =>
-            onProgress({ frac, stage: cached ? `받아 둔 ${TURBO_LORA.label} 확인 중` : `${TURBO_LORA.label} 받는 중 (Hugging Face, ${mb}MB)`, seconds: (performance.now() - t0) / 1000 }),
+            onProgress({ frac, stage: cached ? $t("convertRun.checkingCached", { label: TURBO_LORA.label }) : $t("convertRun.downloadingLora", { label: TURBO_LORA.label, mb }), seconds: (performance.now() - t0) / 1000 }),
         });
       } catch (e) {
         if (state === "end" || e.name === "AbortError") throw aborted();
-        throw new Error(`${TURBO_LORA.label}를 Hugging Face에서 받지 못함 (${e.message}) — 'LoRA 파일 직접 고르기'로 바꿔 보세요`);
+        throw new Error($t("convertRun.loraDownloadFailed", { label: TURBO_LORA.label, error: e.message }));
       }
       if (state === "end") throw aborted();
     }
     state = "run";
-    wk = new Worker(new URL("../workers/convert-worker.js", import.meta.url), { type: "module" });
+    wk = new Worker(workerUrl("convert-worker.js"), { type: "module" });
     try {
       return await new Promise((resolve, reject) => {
         abort = reject;
@@ -158,7 +160,7 @@ function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = 
           else if (data.type === "done") resolve(data);
           else if (data.type === "error") reject(new Error(data.message));
         };
-        wk.onerror = (e) => reject(new Error(e.message || "Worker 오류"));
+        wk.onerror = (e) => reject(new Error(e.message || $t("convertRun.workerError")));
         wk.postMessage({
           type: "start", dir, folder, ckpt, lora, strength: 1.0, variants, mapUrl: MAP_URL,
           webnnMapUrls: [...(webnn ? [WEBNN_MAPS.fp16] : []), ...(webnn8 ? [WEBNN_MAPS.int8] : [])],

@@ -2,6 +2,7 @@
 // 변환 페이지 결과 폴더(<이름>_base/·_turbo/)든, 여러 모델이 섞인 배포 폴더(out/dit 같은)든 된다.
 // 폴더 열기 API(showDirectoryPicker)가 있으면 고른 폴더를 IndexedDB에 기억해 다음 방문에 다시 연다. 없으면 <input webkitdirectory>.
 // 폴더 열기 API로 연 폴더에는 '체크포인트 변환해 넣기'(custom-convert.js)로 .safetensors를 바로 변환해 넣을 수 있다 — 끝나면 다시 훑어 새 모델을 고른다.
+import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { VARIANT_DEFAULTS } from "./config.js";
 import { setCustomFiles } from "./loader.js";
@@ -73,12 +74,12 @@ function findModels(entries, rootName) {
       files.forEach((e) => taken.add(e));
       // 변환 결과처럼 폴더당 묶음 하나면 폴더 이름(사용자가 붙인 이름)이 더 알아보기 쉽다
       const name = stems.length === 1 ? dir.split("/").pop() || rootName : stem;
-      found.push({ id: `${dir}/${stem}`, dir, stem, files, label: `${name} (${isTurbo(stem) ? "Turbo" : "베이스"})` });
+      found.push({ id: `${dir}/${stem}`, dir, stem, files, label: `${name} (${isTurbo(stem) ? "Turbo" : $t("customUi.base")})` });
     }
     for (const e of list) {
       if (!e.name.endsWith(".onnx") || taken.has(e)) continue;
       const files = list.filter((x) => !taken.has(x) && x.name.startsWith(e.name));
-      found.push({ id: `${dir}/${e.name}`, dir, stem: null, files, label: `${dir ? dir + "/" : ""}${e.name} (단일 그래프)` });
+      found.push({ id: `${dir}/${e.name}`, dir, stem: null, files, label: $t("customUi.singleGraph", { x: dir ? dir + "/" : "", name: e.name }) });
     }
   }
   return found.sort((a, b) => a.label.localeCompare(b.label));
@@ -100,7 +101,7 @@ async function selectModel(id) {
   try {
     files = await Promise.all(m.files.map((e) => e.get()));
   } catch (e) {
-    log(`사용자 모델 파일을 읽지 못함 (${m.label}): ${e.message} — 폴더를 다시 고르세요`, "err");
+    log($t("customUi.readFailed", { label: m.label, error: e.message }), "err");
     return;
   }
   setCustomFiles(files);
@@ -108,7 +109,7 @@ async function selectModel(id) {
   try {
     localStorage.setItem(LAST_KEY, id);
   } catch {}
-  log(`사용자 모델: ${m.label} — 파일 ${files.length}개${m.dir ? ` (${m.dir}/)` : ""}`, "ok");
+  log($t("customUi.modelLoadedFiles", { label: m.label, n: files.length, x: m.dir ? ` (${m.dir}/)` : "" }), "ok");
   applyDefaults();
 }
 
@@ -119,12 +120,12 @@ function showModels(rootName, entries, preferDir = null) {
   sel.textContent = "";
   for (const m of models) sel.appendChild(new Option(m.label, m.id));
   sel.style.display = models.length ? "" : "none";
-  $("customDirName").textContent = `${rootName}/ — 모델 ${models.length}개`;
+  $("customDirName").textContent = $t("customUi.folderModels", { rootName, n: models.length });
   if (!models.length) {
     current = null;
     setCustomFiles([]);
-    if (root) log(`'${rootName}' 폴더에 아직 모델이 없습니다 — '체크포인트 변환해 넣기'로 이 폴더에 만들거나, 변환 결과 폴더(또는 그 상위 폴더)를 고르세요`, "dim");
-    else log(`'${rootName}' 폴더에서 모델을 찾지 못했습니다 — 변환 결과 폴더(또는 그 상위 폴더)를 고르세요`, "err");
+    if (root) log($t("customUi.folderEmpty", { rootName }), "dim");
+    else log($t("customUi.noModelsFound", { rootName }), "err");
     return;
   }
   let last = null;
@@ -137,7 +138,7 @@ function showModels(rootName, entries, preferDir = null) {
 }
 
 async function openHandle(h, preferDir = null) {
-  $("customDirName").textContent = `${h.name}/ 훑는 중...`;
+  $("customDirName").textContent = $t("customUi.scanning", { name: h.name });
   $("btnCustomReopen").style.display = "none";
   try {
     const entries = await walkHandle(h);
@@ -146,7 +147,7 @@ async function openHandle(h, preferDir = null) {
   } catch (e) {
     setRoot(null);
     $("customDirName").textContent = "";
-    log(`폴더를 읽지 못함: ${e.message}`, "err");
+    log($t("customUi.folderReadFailed", { error: e.message }), "err");
   }
 }
 
@@ -156,7 +157,7 @@ async function pickFolder() {
   try {
     h = await window.showDirectoryPicker({ id: "anima-custom-models", mode: "read" });
   } catch (e) {
-    if (e.name !== "AbortError") log(`폴더 열기 실패: ${e.message}`, "err");
+    if (e.name !== "AbortError") log($t("customUi.folderOpenFailed", { error: e.message }), "err");
     return;
   }
   await saveDir(h);
@@ -182,7 +183,7 @@ export async function initCustomUI() {
   if (!h?.queryPermission) return;
   if ((await h.queryPermission({ mode: "read" })) === "granted") return openHandle(h);
   const btn = $("btnCustomReopen");
-  btn.textContent = `다시 열기: ${h.name}/`;
+  btn.textContent = $t("customUi.reopen", { name: h.name });
   btn.style.display = "";
   btn.onclick = async () => {
     if ((await h.requestPermission({ mode: "read" })) === "granted") openHandle(h);

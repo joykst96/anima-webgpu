@@ -13,6 +13,7 @@
   const count = (re) => (logText().match(re) || []).length;
   const sha = async (buf) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
   try {
+    if (document.documentElement.lang !== "ko") throw new Error("시험 도구는 한국어 화면에서만 돕니다 — 주소에 ?lang=ko를 붙이세요"); // 로그 문구로 상태를 읽는다
     await waitFor(() => $("btnLoad") && !$("btnLoad").disabled, 60000, "페이지 준비");
     const loader = await import("/js/loader.js"), { settings } = await import("/js/settings.js");
     const st = await import("/js/lllite-state.js").catch(() => null); // 기능이 없는 이전 판과도 비교할 수 있게

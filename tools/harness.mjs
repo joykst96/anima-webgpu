@@ -7,6 +7,9 @@
 // 페이지 코드에 손대지 않고 UI(DOM)만으로 구동한다. 판정은 생성 이미지의 픽셀 SHA-256.
 // 생성 외 기능은 별도 프로브(자동완성 결과 목록)로 비교한다.
 
+// 로그의 한국어 문구로 상태를 읽는다 (scenario-*.mjs도 이 모듈을 import한다)
+if (document.documentElement.lang !== "ko") throw new Error("시험 도구는 한국어 화면에서만 돕니다 — 주소에 ?lang=ko를 붙여 여세요");
+
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 숨겨진 페이지에서도 스로틀되지 않는 양보 (MessageChannel 태스크 반복)

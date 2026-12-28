@@ -6,6 +6,7 @@
 //         snapref(선택 — 참조 이미지용 그래프도 만든다), templateDir}
 //   ckpt/lora: File 또는 {url, size, name} (convert-core sourceReader), folder: 하위 폴더 이름 앞부분
 //   → {type:"progress", frac, stage} … {type:"done", meta, folders, skipped} | {type:"error", message}
+import { $t, workerUrl } from "../js/i18n.js";
 import { convertMap, missingTemplates, sourceReader } from "../js/convert-core.js";
 
 const post = (m) => self.postMessage(m);
@@ -25,7 +26,7 @@ async function fetchTemplate(url) {
 
 function makePool(n, init) {
   const workers = Array.from({ length: n }, () => {
-    const w = new Worker(new URL("./convert-compute.js", import.meta.url), { type: "module" });
+    const w = new Worker(workerUrl("convert-compute.js"), { type: "module" });
     w.postMessage({ type: "init", ...init });
     return w;
   });
@@ -78,7 +79,7 @@ async function writeFile(dir, name, bytes) {
 async function runMap(map, { subs, ckpt, lora, strength, variants, templateDir, snapref, progress }) {
   const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
   const pool = makePool(n, { ckpt, lora, variants, strength, block: map.block });
-  progress(0, "템플릿 그래프 받는 중");
+  progress(0, $t("convertWorker.fetchingGraphs"));
   let last = 0;
   try {
     return await convertMap({
@@ -99,7 +100,7 @@ async function runMap(map, { subs, ckpt, lora, strength, variants, templateDir, 
         const now = performance.now();
         if (now - last > 250 || f === 1) {
           last = now;
-          progress(f, f === 1 ? "파일 마무리 중" : `변환 중 (Worker ${n}개)`);
+          progress(f, f === 1 ? $t("convertWorker.finishingFiles") : $t("convertWorker.converting", { n }));
         }
       },
     });
@@ -111,7 +112,7 @@ async function runMap(map, { subs, ckpt, lora, strength, variants, templateDir, 
 async function start(msg) {
   const t0 = performance.now();
   const { dir, folder, ckpt, lora, strength, variants, mapUrl, webnnMapUrls = [], snapref = false, templateDir } = msg;
-  post({ type: "progress", frac: 0, stage: "매핑표·템플릿 그래프 받는 중" });
+  post({ type: "progress", frac: 0, stage: $t("convertWorker.fetchingMaps") });
   // 매핑표: 운영(WebGPU) 그래프용은 항상, WebNN 그래프용(fp16·int8 ConvRot)은 요청한 것만 (같은 폴더에 파일이 더해진다)
   const maps = [await (await fetch(mapUrl)).json()];
   for (const u of webnnMapUrls) maps.push(await (await fetch(u)).json());
@@ -119,7 +120,7 @@ async function start(msg) {
   const exists = async (name) => (await fetch(templateDir + name, { method: "HEAD" })).ok;
   for (const map of maps) {
     const miss = await missingTemplates({ map, variants, io: { exists }, snapref });
-    if (miss.length) throw new Error(`서버에 템플릿이 없음: ${miss.slice(0, 3).join(", ")}${miss.length > 3 ? ` 외 ${miss.length - 3}개` : ""}`);
+    if (miss.length) throw new Error($t("convertWorker.templatesMissing", { v: miss.slice(0, 3).join(", "), x: miss.length > 3 ? $t("convertWorker.templatesMore", { v: miss.length - 3 }) : "" }));
   }
 
   // 변형마다 하위 폴더 하나 = 생성 페이지 '사용자 설정'에서 한 번에 고를 파일 묶음. 이미 있으면 덮어쓰지 않는다.
@@ -131,7 +132,7 @@ async function start(msg) {
     } catch {
       exists = false;
     }
-    if (exists) throw new Error(`'${name}' 폴더가 이미 있음 — 다른 이름으로 변환하거나 지운 뒤 다시`);
+    if (exists) throw new Error($t("convertWorker.folderExists", { name }));
   }
   const subs = {};
   for (const v of variants) subs[v] = await dir.getDirectoryHandle(folders[v], { create: true });
@@ -140,7 +141,7 @@ async function start(msg) {
     let res = null;
     const skipped = [];
     for (let k = 0; k < maps.length; k++) {
-      const kind = k === 0 ? "기본" : maps[k].format.endsWith("-int8") ? "WebNN int8" : "WebNN fp16";
+      const kind = k === 0 ? $t("convertWorker.kindBase") : maps[k].format.endsWith("-int8") ? "WebNN int8" : "WebNN fp16";
       const label = maps.length > 1 ? `[${k + 1}/${maps.length} ${kind}] ` : "";
       const r = await runMap(maps[k], {
         subs, ckpt, lora, strength, variants, templateDir, snapref,

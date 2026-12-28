@@ -10,6 +10,7 @@
 // 6.7~7.2GB로 줄여 잰 값(2026-12-02, 픽셀 헤드 디코드 · 1024²): int8 Turbo 4.4초 · 베이스 18~19초로 16GB일 때와 같고, fp16은 한 장 127초.
 // 실제 8GB 카드로 잰 값은 없다. 그래서 두 안내 창에 'int8 가중치로' 체크를 두고(바꾸는 버튼이 가중치도 함께 정한다), 8GB 이하가 확실한 GPU에
 // 먼저 권하지 않는 것(webnn-support.js gpuOk)은 그대로 둔다.
+import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { ditSessions, loadState } from "./loader.js";
 import { HAS_WEBNN } from "./ort.js";
@@ -41,9 +42,7 @@ const webnnSuggestMuted = () => shown || hidden();
 // ── 두 안내 창(이 모달 · kernel-warn.js)이 같이 쓰는 것: 가중치 안내 글과 'int8 가중치로' 체크 ──
 // check: 창에 'int8 가중치로' 체크가 보이는가 (WebNN이 꺼진 브라우저에서는 바꿀 것이 없어 고급 옵션을 가리킨다)
 const weightsNote = (check) =>
-  "WebNN 전용 가중치는 처음 한 번 따로 내려받습니다(fp16 약 3.7GB · int8 약 2GB). " +
-  `GPU 메모리가 8GB이면 ${check ? "아래의 'int8 가중치로'를 체크하세요" : "WebNN을 고른 뒤 고급 옵션에서 int8 가중치를 고르세요"} — ` +
-  "fp16은 8GB에 다 들어가지 않아 한 장에 2분쯤 걸립니다(16GB 카드에서 8GB를 흉내 내 잰 값이고, 실제 8GB 카드로는 재지 못했습니다). 8GB보다 작으면 권하지 않습니다.";
+  $t("webnnSuggest.weightsNote", { x: check ? $t("webnnSuggest.checkInt8Below") : $t("webnnSuggest.chooseInt8Later") });
 let adapterInfo = null; // suggestWebnn이 받아 둔 GPUAdapter.info
 let rendererName; // WebGL의 그래픽 이름 — 처음 물을 때 한 번만 읽는다(읽으려면 WebGL 컨텍스트를 만든다)
 const renderer = () => (rendererName ??= webglRenderer());
@@ -74,10 +73,10 @@ function open(kind) {
   const dlg = $("webnnDialog"),
     isSwitch = kind === "switch";
   $("webnnLead").textContent = isSwitch
-    ? `이 브라우저는 WebNN을 쓸 수 있는데, 지금 연산 정밀도는 '${PRECISION_LABEL[settings.precision]}'(표준 커널)입니다. WebNN으로 바꾸면 한 장 만드는 시간이 3분의 1쯤으로 줄어듭니다.`
-    : "이 브라우저는 WebNN이 꺼져 있어 표준 커널로 만듭니다. WebNN을 켜면 같은 GPU로 한 장 만드는 시간이 3분의 1쯤으로 줄어듭니다.";
+    ? $t("webnnSuggest.canUseWebnn", { v: PRECISION_LABEL[settings.precision] })
+    : $t("webnnSuggest.webnnDisabled");
   $("webnnNote").textContent =
-    (isSwitch ? "고급 옵션(톱니바퀴)에서 언제든 되돌릴 수 있습니다. " : "바탕 화면에 바로 가기를 하나 만들고 그것으로 열면 됩니다(1분). ") + weightsNote(isSwitch);
+    (isSwitch ? $t("webnnSuggest.switchBackAnytime") : $t("webnnSuggest.createShortcut")) + weightsNote(isSwitch);
   $("webnnInt8Row").hidden = !isSwitch;
   $("webnnInt8").checked = int8Default();
   $("btnWebnnSwitch").hidden = !isSwitch;
@@ -88,7 +87,7 @@ function open(kind) {
   $("btnWebnnSwitch").onclick = () => {
     const int8 = $("webnnInt8").checked;
     switchToWebnn(int8);
-    log(`연산 정밀도를 WebNN${int8 ? "(int8 가중치)" : ""}으로 바꿈 — 모델을 로드할 때 적용`, "ok");
+    log($t("webnnSuggest.switched", { x: int8 ? $t("webnnSuggest.int8Suffix") : "" }), "ok");
     dlg.close();
   };
   dlg.addEventListener("close", () => $("webnnSkip").checked && hide(), { once: true });
@@ -102,8 +101,8 @@ function openEp(visit) {
   const dlg = $("webnnEpDialog");
   if (dlg.open) return;
   $("webnnEpLead").textContent = visit
-    ? "WebNN을 쓰면 한 장 만드는 시간이 3분의 1쯤으로 줄어듭니다. 다만 이 브라우저는 WebNN을 느린 방식으로 돌리고 있어, 바탕 화면에 바로 가기를 만들어 그것으로 열어야 합니다."
-    : "WebNN으로 모델을 올리지 않았습니다. 이 브라우저는 WebNN을 다른 방식(WebGPU)으로 돌려서 3배쯤 느리고 그림도 달라질 수 있습니다. 바탕 화면에 바로 가기를 만들어 그것으로 열면 제 속도(DirectML)로 돕니다.";
+    ? $t("webnnSuggest.epLeadVisit")
+    : $t("webnnSuggest.epLeadBlocked");
   const picks = $("webnnEpPick").querySelectorAll("button");
   const pick = (browser) => {
     $("webnnEpCmd").textContent = shortcutLine(browser);
@@ -119,8 +118,8 @@ function openEp(visit) {
       () => true,
       () => false,
     );
-    $("btnWebnnEpCopy").textContent = ok ? "복사됨" : "직접 복사하세요";
-    setTimeout(() => ($("btnWebnnEpCopy").textContent = "복사"), 2000);
+    $("btnWebnnEpCopy").textContent = ok ? $t("webnnSuggest.copied") : $t("webnnSuggest.copyManually");
+    setTimeout(() => ($("btnWebnnEpCopy").textContent = $t("webnnSuggest.copy")), 2000);
   };
   dlg.addEventListener("close", () => $("webnnEpSkip").checked && hide(), { once: true });
   dlg.showModal();

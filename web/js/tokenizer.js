@@ -1,4 +1,5 @@
 // 토크나이저 로드 (transformers.js, 로컬 우선 → HF 폴백)
+import { $t } from "./i18n.js";
 import { log } from "./dom.js";
 
 import {
@@ -18,7 +19,7 @@ async function loadTokenizer(id) {
   } catch (e) {
     const fb = TOK_FALLBACK[id];
     if (!fb) throw e;
-    log(`  (로컬 토크나이저 '${id}' 없음 → HF '${fb}' 폴백)`, "dim");
+    log($t("tokenizer.hfFallback", { id, fb }), "dim");
     return await AutoTokenizer.from_pretrained(fb);
   }
 }

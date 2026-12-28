@@ -1,0 +1,20 @@
+// English text of convert/index.html. The Korean is in the HTML itself; keys are its data-i18n* attributes. See js/i18n-page.js.
+export default {
+  "page.title": "Anima checkpoint converter",
+  "page.intro": "Converts an Anima 2B (28-block) family DiT <code>.safetensors</code> into ONNX (int8) for the generation page, right in this browser. The file is not uploaded to a server. The output is byte-for-byte the same as the ComfyUI conversion pipeline.",
+  "ckpt.label": "Checkpoint (.safetensors)",
+  "turbo.also": "Also make a Turbo variant",
+  "turbo.official": "Download and use the official Turbo LoRA",
+  "turbo.officialNote": "This browser downloads it directly from <a class=\"link\" href=\"https://huggingface.co/circlestone-labs/Anima-Official-LoRAs\" target=\"_blank\" rel=\"noopener\">Hugging Face</a > and keeps it in browser storage (downloaded only once).",
+  "turbo.pickFile": "Choose a LoRA file",
+  "webnn.fp16": "Also make WebNN fp16 files (+3.7 GB per variant)",
+  "webnn.int8": "Also make WebNN int8 (ConvRot) files (+2.1 GB per variant)",
+  "webnn.note": "Adds to the same folder the graphs and weights used by Precision 'WebNN (experimental)' in the generation page's advanced options (including those for NegPip, LoRA slots and Spectrum). fp16 and int8 correspond to 'fp16 weights' and 'int8 weights (ConvRot)' in the same option, and you can make just one of them. int8 takes longer to convert because the weights are also rotated and then quantized.",
+  "snapref.also": "Also make the reference-image (SnapRef) graphs (about +50 MB per variant; with WebNN files, about 270 MB more for each type)",
+  "snapref.note": "Lets you use 'Reference image' on the generation page (drawing after the character and style of an uploaded picture) with this model too. No extra weights are made, only graphs that use the same weights, so conversion takes hardly any longer. If you also make WebNN files, the graphs for reference images on WebNN are made as well.",
+  "folder.label": "Output folder name",
+  "folder.placeholder": "Empty: checkpoint file name",
+  "convert.button": "Convert",
+  "use.heading": "Using it on the generation page",
+  "use.body": "Choose Model → <b>Custom model (your own files)</b> → <b>Choose model folder</b>, pick the output folder (<code>…_base</code> or <code>…_turbo</code>) or its parent folder, select a model from the list and load it. LoRA and 'Fast' mode work the same as with server models. Size is 2.3 GB per variant (4.6 GB with Turbo). If you also made WebNN files, fp16 adds 3.7 GB and int8 adds 2.1 GB, and choosing 'WebNN (experimental)' in the advanced options loads those files (any resolution; LoRA, NegPip and Spectrum included). If you also made the reference-image graphs, 'Reference image' works the same as with server models (up to three pictures, with character or style chosen for each). After opening a model folder on the generation page, you can also click <b>Convert a checkpoint into this folder</b> to convert straight into that folder without this page.",
+};

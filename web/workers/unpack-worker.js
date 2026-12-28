@@ -2,6 +2,8 @@
 // 풀기와 바이트 되돌리기로 메인 스레드가 끊기지 않게 워커에서 한다. 파일 하나에 워커 하나.
 //   받는 메시지: { url, expected }  expected = 원본 크기(모르면 -1)
 //   보내는 메시지: { bytes, total } 받은 압축 바이트 · { buf } 결과(ArrayBuffer) · { error }
+import { $t } from "../js/i18n.js";
+
 const HEAD = 24;
 
 function unshuffle(block, len, stride, out, off) {
@@ -46,17 +48,17 @@ async function unpack(url, expected) {
       headGot += p;
       if (headGot < HEAD) continue;
       const v = new DataView(head.buffer);
-      if (v.getUint32(0, true) !== 0x314b5041) throw new Error("압축본 형식이 아님"); // "APK1"
+      if (v.getUint32(0, true) !== 0x314b5041) throw new Error($t("unpackWorker.notPacked")); // "APK1"
       stride = v.getUint32(4, true);
       const size = v.getFloat64(16, true);
-      if (stride !== 2 && stride !== 4) throw new Error(`모르는 자리 수 ${stride}`);
-      if (expected > 0 && size !== expected) throw new Error(`원본과 크기가 다름 (${size} ≠ ${expected})`);
+      if (stride !== 2 && stride !== 4) throw new Error($t("unpackWorker.unknownStride", { stride }));
+      if (expected > 0 && size !== expected) throw new Error($t("unpackWorker.sizeMismatch", { size, expected }));
       block = new Uint8Array(v.getUint32(8, true));
       out = new Uint8Array(size);
     }
     while (p < value.length) {
       const want = Math.min(block.length, out.length - off); // 마지막 블록은 짧다
-      if (!want) throw new Error("압축본이 원본보다 김");
+      if (!want) throw new Error($t("unpackWorker.tooLong"));
       const n = Math.min(want - fill, value.length - p);
       block.set(value.subarray(p, p + n), fill);
       fill += n;
@@ -68,7 +70,7 @@ async function unpack(url, expected) {
       }
     }
   }
-  if (!out || off !== out.length) throw new Error("압축본이 원본보다 짧음");
+  if (!out || off !== out.length) throw new Error($t("unpackWorker.tooShort"));
   return out.buffer;
 }
 

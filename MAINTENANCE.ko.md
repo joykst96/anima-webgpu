@@ -215,7 +215,7 @@ Qwen3와 T5 토크나이저를 transformers.js용 `tokenizer.json`으로 저장�
 - 어댑터(`llm_adapter`)는 변환하지 않습니다. 페이지는 모든 모델에 공용 어댑터를 씁니다.
 - **같은 일을 하는 코드는 한 곳에 둡니다.** safetensors 읽기·fp16 ↔ fp32·LoRA 키 분류는 `web/js/safetensors.js` 하나를 변환기(`convert-core.js`)와 생성 페이지(`ort.js`·`workers/lora-worker.js`)가 같이 씁니다. 변환 결과 폴더에 무엇을 어떤 순서로 쓰는지(템플릿 확인 → 샤드 → 그래프 패치 → 샤드 목록·곁파일)는 `convert-core.js`의 `convertMap`·`outputFiles`가 정하고, 변환 페이지의 Worker(`workers/convert-worker.js`)와 Node 도구(`tools/convert-folder.mjs`)는 파일을 다루는 쪽(`io`)만 붙입니다. Worker를 띄우는 쪽(매핑표 주소 · Worker에 보내는 메시지 · 결과 폴더 이름 · 취소)은 `web/js/convert-run.js` 하나를 변환 페이지(`convert/convert-page.js`)와 생성 페이지 '사용자 설정'의 '체크포인트 변환해 넣기'(`js/custom-convert.js`)가 같이 씁니다. '캐릭터' 모드의 블록 범위는 `web/js/snapref-state.js`의 `READ_BLOCKS` 한 곳에서 정합니다(`build_snapref.py`가 그 파일에서 읽고, 매핑표 도구는 빌드 폴더에 있는 `_b<범위>` 그래프를 찾아 싣습니다).
 - **생성 페이지 안에서 변환**: '사용자 설정'에서 폴더를 폴더 열기 API(`showDirectoryPicker`)로 열면 '체크포인트 변환해 넣기' 버튼이 보이고, 그 폴더 안에 변환 페이지와 같은 `<이름>_base/` · `<이름>_turbo/`를 만든 뒤 폴더를 다시 훑어 새 모델을 고릅니다. 폴더는 읽기 권한으로 열려 있어 변환을 누를 때 쓰기 권한을 청합니다(브라우저가 한 번 묻습니다). 이미 있는 이름은 덮어쓰지 않고, 취소하면 만들던 폴더를 지웁니다. 템플릿은 생성 페이지 기준 `out/dit/`에서 받습니다(변환 페이지와 같은 파일).
-- 다른 서브도메인에 따로 둘 수 있습니다: `convert/` + `js/convert-run.js` + `js/convert-core.js` + `js/safetensors.js` + `js/theme.js` + `workers/convert-*.js` + `css/tokens.css` + `css/app.css` + 템플릿. 생성 페이지의 링크 주소는 모델 목록의 `convert_url`로 정합니다.
+- 다른 서브도메인에 따로 둘 수 있습니다: `convert/` + `js/convert-run.js` + `js/convert-core.js` + `js/safetensors.js` + `js/theme.js` + `js/locale.js` + `js/i18n.js` + `js/i18n-page.js` + `js/locales/{ko,en,en.convert}.js` + `workers/convert-*.js` + `css/tokens.css` + `css/app.css` + 템플릿. 생성 페이지의 링크 주소는 모델 목록의 `convert_url`로 정합니다.
 
 ### 페이지에 모델 등록
 
@@ -241,7 +241,20 @@ models:
       turbo: { steps: 6 }
 ```
 
-`prompt:`는 `overrides.<variant>` 아래에도 둘 수 있습니다. 모델을 바꾸면 프롬프트 칸이 이전 모델의 권장 프롬프트로 시작할 때만 그 부분을 새 모델 것으로 갈아 끼웁니다(뒤에 쓴 내용은 그대로, 앞부분을 고쳤으면 그대로 둠). 최상위 `prompt_defaults:`는 사이트 전체 기본값입니다. 최상위 `defaults:`는 변형별 스텝·CFG·샘플러 기본값(사용자 설정 모델에도 적용), `selected:`는 처음 선택될 모델, `convert_url:`은 변환 페이지 주소(비우면 `convert/`)입니다. `tag_helper_url:`을 적으면 긍정 프롬프트 옆에 그 주소로 가는 '태그 도우미' 배지가 보이고(비우면 숨김), `sources_title:`은 하단 출처 링크 묶음의 제목입니다(기본 "파인튜닝 모델 출처"). `wakaaka_url:`은 프롬프트의 `${와일드카드}`를 받아 올 와카아카 서버 주소입니다(비우면 `{a|b}`만 쓸 수 있음). 브라우저가 직접 부르므로 그 서버가 `/api/w/{id}/bundle`, `/api/w/{id}/meta`, `/api/users/{username}/wildcards`에 CORS 헤더(`Access-Control-Allow-Origin`)를 붙여야 합니다.
+`prompt:`는 `overrides.<variant>` 아래에도 둘 수 있습니다. 모델을 바꾸면 프롬프트 칸이 이전 모델의 권장 프롬프트로 시작할 때만 그 부분을 새 모델 것으로 갈아 끼웁니다(뒤에 쓴 내용은 그대로, 앞부분을 고쳤으면 그대로 둠). 최상위 `prompt_defaults:`는 사이트 전체 기본값입니다. 최상위 `defaults:`는 변형별 스텝·CFG·샘플러 기본값(사용자 설정 모델에도 적용), `selected:`는 처음 선택될 모델, `convert_url:`은 변환 페이지 주소(비우면 `convert/`)입니다. `tag_helper_url:`을 적으면 긍정 프롬프트 옆에 그 주소로 가는 '태그 도우미' 배지가 보이고(비우면 숨김), `sources_title:`은 하단 출처 링크 묶음의 제목입니다(기본 "파인튜닝 모델 출처"). `label`·`label_suffix`·`sources_title`에는 모든 언어에 쓸 글 하나 또는 언어별 `{ ko: "…", en: "…" }`를 적습니다. `wakaaka_url:`은 프롬프트의 `${와일드카드}`를 받아 올 와카아카 서버 주소입니다(비우면 `{a|b}`만 쓸 수 있음). 브라우저가 직접 부르므로 그 서버가 `/api/w/{id}/bundle`, `/api/w/{id}/meta`, `/api/users/{username}/wildcards`에 CORS 헤더(`Access-Control-Allow-Origin`)를 붙여야 합니다.
+
+## 화면 언어
+
+화면은 한국어와 영어로 나옵니다. `js/locale.js`가 화면을 그리기 전에 언어를 정해(`?lang=` → 저장한 선택 → 브라우저 언어 → 영어) `<html lang>`에 적고, 언어를 바꾸면 페이지를 새로 엽니다.
+
+- **스크립트의 문구**는 키로 부릅니다: `$t("queue.saved", { name })`. 언어마다 `js/locales/<언어>.js`에 한 줄에 하나씩 있고, 값이 들어갈 자리는 `{name}`입니다. 다른 언어에 없는 키는 한국어로 나옵니다. 영어 복수형은 `{ by: "n", one: "…", other: "…" }`로 적습니다.
+- **HTML의 문구**는 한국어를 그대로 두고 옆에 키를 적습니다: `data-i18n`(그 요소의 글), `data-i18n-html`(링크·굵은 글씨가 섞인 문단), `data-i18n-title`·`-aria-label`·`-placeholder`·`-alt`. 다른 언어의 글은 `js/locales/<언어>.{page,convert,guide}.js`에 있고, 다 바꿀 때까지 본문을 가려 둡니다.
+- **CSS**는 언어를 따르지 못하므로 `content`에 문장을 적지 않고 속성을 그립니다(`attr(data-label)`).
+- **Worker**는 주소로 언어를 받습니다. `workerUrl("x.js")`로 만듭니다.
+- 화면에 나온 글로 분기하지 않습니다. 상태 값을 비교합니다.
+- 고친 뒤 `node tools/i18n-check.mjs`를 돌립니다: 없는 키·안 쓰는 키·다른 자리표·키로 옮기지 않은 한국어를 찾습니다.
+- 언어 추가: `js/locale.js`의 목록과 `js/i18n.js`의 표에 넣고 언어 파일 네 개를 만듭니다. 언어 버튼은 두 언어를 오가는 방식이라 셋째부터는 메뉴가 필요합니다.
+- 옮기지 않은 것: 태그 자동완성 데이터의 한글 별칭과 설명, WebNN 안내의 스크린샷, 브라우저가 그리는 파일 선택 버튼.
 
 ## 배포
 
@@ -271,6 +284,7 @@ out/
 - `node tools/devserver.mjs --port 5173 --upstream <가중치 서버> --local-out out-local` — `web/`을 서빙하고 `/out/`은 가중치 서버로 프록시합니다(GET만, `--upstream` 대신 환경변수 `ANIMA_UPSTREAM`도 됨). `--local-out`에 같은 경로 파일이 있으면 그것을 줍니다(배포 전 그래프 검증용, HTTP Range 지원). `--config <파일>`을 주면 `/js/config.js` 요청에 그 파일을 줍니다(자기 배포 구성으로 띄울 때). 레포 루트에 `tokenizers/`가 있으면 토크나이저도 로컬 것을 줍니다.
 - `tools/harness.mjs` — 골든 하네스. 9개 생성 케이스 + 자동완성 8개 질의의 픽셀 SHA-256을 `tools/golden.json`과 비교합니다. 수치가 바뀌는 변경은 기준 이미지 대비 PSNR로 봅니다. 기준은 환경마다 달라 레포에 없습니다: 페이지 콘솔에서 하네스를 불러(`const h = await import("/__tools/harness.mjs")`) `h.full()`을 돌리고, 끝나면 `await h.saveGolden()`이 개발 서버를 통해 `tools/golden.json`을 씁니다. 이후로는 `await h.compareToGolden()`으로 비교합니다.
 - `node tools/build-wakaaka-core.mjs --wakaaka <와카아카 저장소> --node <comfyui-wakaaka 저장소>` — 프롬프트 와일드카드 엔진(`web/js/vendor/`)을 다시 만듭니다. 와카아카의 전개 규칙이 바뀌었을 때만 돌립니다. 공통 테스트 세트와 하나라도 다르면 쓰지 않습니다. 페이지 쪽 규칙은 `web/js/wildcard.js`(노드의 `text.py`와 같음)에 있습니다. 문법도 주석도 없는 프롬프트는 엔진을 거치지 않습니다(거치면 끝 쉼표 등이 정리되어 같은 시드의 그림이 달라짐).
+- `node tools/i18n-check.mjs` — 화면 문구 검사([화면 언어](#화면-언어)). 생성 시험 도구는 한국어 로그를 읽으므로 `?lang=ko`로 연 페이지에서 돌립니다.
 - `tools/ui-snapshot.mjs` — 화면 스냅샷. 스타일·마크업을 정리한 전후로 화면이 같은지 봅니다: 요소마다 계산 스타일 전부와 위치를 저장해 두고(`u.save("before")`), 고친 뒤 `u.diff("before")`로 바뀐 요소와 속성을 받습니다. `u.fixtures()`가 평소 비어 있는 요소(큐·썸네일·자동완성·대화상자)를 채워 그 규칙들도 비교에 들어가게 합니다. 화면 폭마다(넓은 화면, 900px 이하) 따로 잽니다. `css/app.css`는 변환 페이지도 쓰므로 그쪽도 함께 봅니다.
 - `tools/convert-tags-kr.py` — 한글 Danbooru 태그 CSV([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))를 자동완성 형식(`out/danbooru_tags_kr.csv`)으로 바꿉니다. 표준 라이브러리만 씁니다: `uv run tools/convert-tags-kr.py <원본.csv> <출력.csv>`.
 - `tools/profile.mjs` — 세션 프로파일링으로 커널별 GPU 시간.

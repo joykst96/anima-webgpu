@@ -3,6 +3,7 @@
 // 생성·로드·LoRA·갤러리 자체는 다른 모듈이 하고, 여기서는 화면 요소의 값·이벤트만 읽고 쓴다
 // (loader.js·queue.js·snapref-prep.js와는 anima:load-progress / anima:load-reason / anima:gen-step / anima:snapref-prep 이벤트로 이어진다).
 // main.js가 다른 초기화를 모두 끝낸 뒤 initPageUI()를 부른다 — 모델 목록·기본값이 채워진 뒤여야 한다.
+import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { MODELS } from "./config.js";
 import { ditSessions, isDitCached } from "./loader.js";
@@ -33,7 +34,7 @@ function initModelPicker() {
   if (!families.size) return; // 모델 목록이 없는 배포: 원래 드롭다운을 그대로 둔다
 
   for (const name of families.keys()) fam.appendChild(new Option(name, name));
-  if (sel.querySelector('option[value="custom"]')) fam.appendChild(new Option("사용자 설정 (직접 지정)", "custom"));
+  if (sel.querySelector('option[value="custom"]')) fam.appendChild(new Option($t("pageUi.customModel"), "custom"));
 
   let wantTurbo = false; // 계열을 바꿔도 베이스/Turbo 선택은 유지한다
   const pick = (key) => {
@@ -55,18 +56,18 @@ function initModelPicker() {
       if (v && v.key === key && variants.length > 1) wantTurbo = v.turbo; // 하나뿐인 계열은 고른 것이 아니다
       const b = document.createElement("button");
       b.type = "button";
-      b.append(turbo ? "Turbo" : "베이스");
+      b.append(turbo ? "Turbo" : $t("pageUi.base"));
       if (v) {
         const s = document.createElement("small");
-        s.textContent = `${v.steps}스텝`;
+        s.textContent = $t("pageUi.stepsCount", { steps: v.steps });
         b.append(s);
         b.setAttribute("aria-pressed", String(v.key === key));
-        b.title = turbo ? "빠른 생성 (스텝 수가 적다)" : "원래 모델 (느리지만 CFG·부정 프롬프트가 온전히 동작)";
+        b.title = turbo ? $t("pageUi.turboTitle") : $t("pageUi.baseTitle");
         b.onclick = () => pick(v.key);
       } else {
         b.disabled = true;
         b.setAttribute("aria-pressed", "false");
-        b.title = turbo ? "이 모델은 Turbo가 없습니다" : "이 모델은 베이스가 없습니다";
+        b.title = turbo ? $t("pageUi.noTurbo") : $t("pageUi.noBase");
       }
       seg.append(b);
     }
@@ -84,11 +85,11 @@ function initModelPicker() {
 // ── 2. 접힌 묶음의 제목 줄에 지금 값 보여 주기 + 시드 버튼 상태 ──
 let shownSeed = null; // 지금 보이는 그림의 시드 (genStat 문구에서 읽는다)
 function refresh() {
-  $("nxSamplingSum").textContent = `${$("steps").value}스텝 · CFG ${$("cfg").value} · ${$("sampler").value} · ${$("scheduler").value}`;
+  $("nxSamplingSum").textContent = $t("pageUi.samplingSummary", { value: $("steps").value, value2: $("cfg").value, value3: $("sampler").value, value4: $("scheduler").value });
 
   const files = [...$("loraList").querySelectorAll('input[type="file"]')].filter((f) => f.files.length).length;
   const dirty = $("btnLoraApply").textContent.includes("●"); // lora-ui.js: 반영 안 된 변경이 있으면 "LoRA 반영 ●"
-  $("nxLoraSum").textContent = [files ? `${files}개` : dirty ? "" : "없음", dirty ? "반영 필요" : ""].filter(Boolean).join(" · ");
+  $("nxLoraSum").textContent = [files ? $t("pageUi.loraCount", { files }) : dirty ? "" : $t("pageUi.none"), dirty ? $t("pageUi.notApplied") : ""].filter(Boolean).join(" · ");
   $("nxLora").classList.toggle("nx-warn", dirty);
 
   $("nxSeedRandom").setAttribute("aria-pressed", String(+$("seed").value < 0));
@@ -155,7 +156,7 @@ function initBusy() {
   const sync = () => {
     const busy = cancel.style.display !== "none"; // queue.js가 큐가 도는 동안만 보이게 한다
     document.body.classList.toggle("nx-busy", busy);
-    if (busy !== was) $("nxGenText").textContent = busy ? "준비 중…" : ""; // 스텝이 돌기 시작하면 initEta가 덮어쓴다
+    if (busy !== was) $("nxGenText").textContent = busy ? $t("pageUi.preparing") : ""; // 스텝이 돌기 시작하면 initEta가 덮어쓴다
     if (busy && !was) {
       document.body.classList.add("nx-used");
       if (matchMedia("(max-width: 900px)").matches)
@@ -235,19 +236,19 @@ function setRing(src, frac, spin = false) {
 const fmtBytes = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)}GB` : `${Math.round(n / 2 ** 20)}MB`);
 function initLoadText() {
   const out = $("nxLoadText");
-  const NAMES = { te: "텍스트 인코더", adapter: "어댑터", vae: "이미지 변환기(VAE)" };
+  const NAMES = { te: $t("pageUi.textEncoder"), adapter: $t("pageUi.adapter"), vae: $t("pageUi.vae") };
   let samples = []; // [시각, 받은 바이트] — 최근 3초로 속도를 잰다
   let reason = ""; // 다시 올리는 까닭 ("참조 이미지 적용 중") — 진행 문구 앞에 붙는다
   const bar = document.querySelector(".nx-loadbar");
   document.addEventListener("anima:load-reason", (e) => {
     reason = e.detail.text + " · ";
-    out.textContent = `${reason}모델 내리는 중`;
+    out.textContent = $t("pageUi.unloadingModel", { reason });
     setRing("load", 0, true);
   });
   document.addEventListener("anima:load-progress", (e) => {
     const d = e.detail,
       now = performance.now();
-    const label = d.name.startsWith("dit:") ? "모델 본체" : (NAMES[d.name] ?? d.name);
+    const label = d.name.startsWith("dit:") ? $t("pageUi.mainModel") : (NAMES[d.name] ?? d.name);
     setRing("load", (d.index + d.fraction) / d.count, !!d.stage); // 아래 변의 바(#loadBar)와 같은 값
     bar.classList.toggle("nx-flow", !!d.stage); // 비율을 알 수 없는 일(셰이더 준비 등) — 바 위로 빛이 흐른다
     if (d.stage) {
@@ -256,11 +257,11 @@ function initLoadText() {
     }
     samples.push([now, d.downloaded]);
     while (samples.length > 2 && now - samples[0][0] > 3000) samples.shift();
-    let tail = " · 브라우저 캐시에서 읽는 중";
+    let tail = $t("pageUi.readingCache");
     if (d.downloaded > 0) {
       const [t0, b0] = samples[0];
       const speed = now > t0 ? (d.downloaded - b0) / ((now - t0) / 1000) : 0;
-      tail = ` · ${fmtBytes(d.downloaded)} 받음` + (speed > 2 ** 20 ? ` · 초당 ${fmtBytes(speed)}` : "");
+      tail = $t("pageUi.received", { fmtBytes: fmtBytes(d.downloaded), x: speed > 2 ** 20 ? $t("pageUi.perSecond", { fmtBytes: fmtBytes(speed) }) : "" });
     }
     out.textContent = `${reason}${label} ${Math.floor(d.fraction * 100)}% (${d.index + 1}/${d.count})${tail}`;
   });
@@ -289,7 +290,7 @@ function initEta() {
     lastStepAt = 0;
   const waiting = () => {
     const n = document.querySelectorAll("#queueList .qitem:not(.running)").length;
-    return n ? ` · 대기 ${n}장` : "";
+    return n ? $t("pageUi.queuedCount", { n }) : "";
   };
   document.addEventListener("anima:gen-step", (e) => {
     const { step, steps, elapsed } = e.detail;
@@ -299,11 +300,11 @@ function initEta() {
     if (gaps.length) lastGap = median(gaps.slice(-4));
     if (step >= steps) {
       lastStepAt = performance.now();
-      out.textContent = `${steps}/${steps} 스텝 · 그림으로 바꾸는 중${waiting()}`;
+      out.textContent = $t("pageUi.decodingImage", { steps, waiting: waiting() });
       return;
     }
     const left = ((steps - step) * (lastGap ?? elapsed) + tail) / 1000;
-    out.textContent = `${step}/${steps} 스텝 · 약 ${Math.max(1, Math.round(left))}초 남음${waiting()}`;
+    out.textContent = $t("pageUi.stepsLeft", { step, steps, sec: Math.max(1, Math.round(left)), waiting: waiting() });
   });
   // 참조 이미지를 준비하는 동안(수십 초, 아직 스텝이 없다): 그림 아래 바·문구에 단계를 보이고 상단에는 짧게 (snapref-prep.js)
   // 퍼센트·초는 자주 바뀌어 화면 낭독기가 읽지 않는 칸(nxPrepTail)에 따로 쓴다.
@@ -314,7 +315,7 @@ function initEta() {
   const drawTail = () => {
     const sec = Math.floor((performance.now() - prep.startedAt) / 1000),
       doing = prep.note || (prep.sub > 0 && prep.sub < 1 ? `${Math.floor(prep.sub * 100)}%` : "");
-    tailOut.textContent = [doing, `${sec}초째`, prep.title === "참조 준비" ? "화면이 잠깐 멈출 수 있음(같은 참조·해상도면 처음 한 번만)" : "화면이 잠깐 멈출 수 있음"].filter(Boolean).map((s) => ` · ${s}`).join("");
+    tailOut.textContent = [doing, $t("pageUi.elapsed", { sec }), prep.kind === "ref" ? $t("pageUi.mayFreezeRef") : $t("pageUi.mayFreeze")].filter(Boolean).map((s) => ` · ${s}`).join("");
   };
   document.addEventListener("anima:snapref-prep", (e) => {
     const was = prep;
@@ -327,12 +328,12 @@ function initEta() {
       tailOut.textContent = "";
       $("nxLoadText").textContent = "";
       $("genBar").style.width = "0%";
-      out.textContent = `준비 중…${waiting()}`; // 첫 스텝이 나올 때까지
+      out.textContent = $t("pageUi.preparingQueued", { waiting: waiting() }); // 첫 스텝이 나올 때까지
       return;
     }
     if (!was) timer = setInterval(drawTail, 500);
     const text = `${prep.title}${prep.count > 1 ? ` ${prep.index + 1}/${prep.count}` : ""} · ${prep.label}`,
-      top = prep.title === "참조 준비" ? "참조 이미지 준비 중" : "모델 준비 중";
+      top = prep.kind === "ref" ? $t("pageUi.preparingReference") : $t("pageUi.preparingModel");
     if (out.textContent !== text) out.textContent = text;
     if ($("nxLoadText").textContent !== top) $("nxLoadText").textContent = top;
     $("genBar").style.width = prep.frac * 100 + "%";
@@ -344,7 +345,7 @@ function initEta() {
     tail = performance.now() - lastStepAt;
     lastStepAt = 0;
     prev = null;
-    if (document.body.classList.contains("nx-busy")) out.textContent = `다음 그림 준비 중…${waiting()}`;
+    if (document.body.classList.contains("nx-busy")) out.textContent = $t("pageUi.preparingNext", { waiting: waiting() });
   }).observe($("genStat"), { childList: true, characterData: true, subtree: true });
 }
 
@@ -379,7 +380,7 @@ function initAutoLoad() {
     if (!(await isDitCached(key))) return;
     if (my !== seq || sel.value !== key || ditSessions[key]) return; // 확인하는 사이에 다시 바꿨다
     if (btn.disabled) return void (pending = true);
-    log(`${MODELS[key].label} — 이미 받은 모델이라 바로 로드`, "dim");
+    log($t("pageUi.autoLoadCached", { label: MODELS[key].label }), "dim");
     btn.click();
   };
   sel.addEventListener("change", () => {
@@ -496,7 +497,7 @@ function initFileDrop() {
       images = dropped.filter(isRefImage),
       loras = dropped.filter((f) => /\.safetensors$/i.test(f.name));
     if (!loras.length && !(slot && images.length))
-      return log(images.length ? "그림은 구도 제어나 참조 이미지의 칸 위에 놓으세요" : "LoRA(.safetensors)와 그림(PNG · JPEG · WebP)만 넣을 수 있습니다", "err");
+      return log(images.length ? $t("pageUi.dropImageOnSlot") : $t("pageUi.dropUnsupported"), "err");
     if (loras.length) $("nxLora").open = true;
     const inputs = () => [...$("loraList").querySelectorAll('input[type="file"]')];
     let input = inputs().find((i) => i === e.target); // LoRA 파일 칸 위에 놓았으면 그 칸부터(차 있으면 바꾼다), 아니면 빈 칸부터
@@ -540,7 +541,7 @@ export function initPageUI() {
     try {
       init();
     } catch (e) {
-      console.error(`page-ui: ${init.name} 실패`, e);
+      console.error($t("pageUi.initFailed", { name: init.name }), e);
     }
   }
 }

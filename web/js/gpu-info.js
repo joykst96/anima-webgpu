@@ -1,6 +1,7 @@
 // 기기 정보(#gpuInfo — 첫 안내와 상태 줄의 팝오버): 엔진 · 권장 VRAM · 다운로드 크기.
 // 표준 커널(WebGPU)과 WebNN은 엔진·가중치 크기·쓰는 GPU 메모리가 달라 나눠 적는다. 고른 모델이 올라와 있으면 실제로 올라간 쪽을,
 // 아니면 지금 설정으로 올릴 쪽을 보인다. WebNN이어도 텍스트 인코더·어댑터·픽셀 헤드는 WebGPU에서 돈다(shader-f16이 필요한 것은 같다).
+import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { MODELS, PATHS } from "./config.js";
 import { ditSessions, sess } from "./loader.js";
@@ -19,7 +20,7 @@ const SIZE = {
 // 압축본(PATHS.packed — loader.js fetchPacked)으로 받으면 줄어드는 양(GB, 2026-12-22 운영 파일). 셋 다면 0.48 — 실측 3.6 → 3.1, WebNN fp16 5.2 → 4.8
 const PACK_SAVES = { te: 0.34, adapter: 0.08, vae: 0.06 };
 const saved = Object.entries(PACK_SAVES).reduce((sum, [k, gb]) => sum + (PATHS.packed?.includes(PATHS[k]) ? gb : 0), 0);
-const downNote = (kind) => ` · 최초 로드 시 ~${(SIZE[kind].first - saved).toFixed(1)}GB 다운로드, 다른 모델은 ~${SIZE[kind].more}GB씩 추가 (이후 캐시)`;
+const downNote = (kind) => $t("gpuInfo.downloadNote", { gb: (SIZE[kind].first - saved).toFixed(1), more: SIZE[kind].more });
 // 생성 중 GPU 메모리 최대치(GB). 2026-12-01 RTX 5070 Ti(16GB) · 1024² · nvidia-smi 전체 사용량(다른 프로그램 약 0.8GB 포함)으로 잰 값을 반올림했다.
 // pixel = 픽셀 헤드 디코드(기본값), vae = 픽셀 헤드를 끄고 VAE로 디코드. webnn-guide · 고급 옵션 · README의 값과 같다.
 //   표준 커널 '빠르게' 6.1 / 10.2 · '표준' 6.9 / 10.4 · WebNN fp16 Turbo 8.5(베이스 CFG 5는 9.0) / 13.2 · WebNN int8 6.9 / 11.5
@@ -33,7 +34,7 @@ const VRAM = {
 const pixelOn = (dit) => (dit ? !!(dit.outputNames?.includes(PIXEL_FEAT) && sess.pixelHead) : settings.pixelHead);
 const vramNote = (kind, dit) => {
   const px = pixelOn(dit);
-  return `생성 중 GPU 메모리 약 ${VRAM[kind][px ? "pixel" : "vae"]}GB${px ? "" : " — 픽셀 헤드 디코드를 꺼서 VAE로 변환합니다"}`;
+  return $t("gpuInfo.vramNote", { v: VRAM[kind][px ? "pixel" : "vae"], x: px ? "" : $t("gpuInfo.pixelOffVae") });
 };
 
 let bufGB = 0;
@@ -48,13 +49,12 @@ async function webnnPlanned(key) {
 
 function standardHtml(dit) {
   const kind = (dit?.precision ?? settings.precision) === "fast" ? "fast" : "standard"; // WebNN을 골랐지만 쓸 수 없으면 '표준'으로 올라간다
-  const warn = bufGB < 2 ? ' · <span class="text-danger">maxBufferSize가 작아 DiT 로드가 실패할 수 있음</span>' : "";
+  const warn = bufGB < 2 ? $t("gpuInfo.smallBuffer") : "";
   const engine = HAS_JSPI
     ? '<span class="text-success">native EP (jspi)</span>'
-    : '<span class="text-warning">JSEP ⚠ — DP4A·FlashAttention 가속 불가 (Chrome/Edge 권장)</span>';
+    : $t("gpuInfo.jsepWarning");
   return (
-    `WebGPU OK · shader-f16 <span class="text-success">지원</span> · maxBufferSize ${bufGB.toFixed(1)}GB · 엔진 ${engine}${warn}` +
-    `<br><span class="text-muted">권장: VRAM 8GB 이상 (${vramNote(kind, dit)})${downNote("standard")}</span>`
+    $t("gpuInfo.standardInfo", { gb: bufGB.toFixed(1), engine, warn, vramNote: vramNote(kind, dit), downNote: downNote("standard") })
   );
 }
 
@@ -63,8 +63,7 @@ function webnnHtml(weights, custom, dit) {
   // 8GB 그래픽카드: int8 가중치 + 픽셀 헤드 디코드면 들어가고 fp16은 넘친다 (8GB 흉내 실측 2026-12-02 — webnn-suggest.js 머리말)
   const int8 = weights === "int8";
   return (
-    `WebGPU OK · shader-f16 <span class="text-success">지원</span> · 엔진 <span class="text-success">WebNN (${weights} 가중치)</span> · 텍스트 인코더는 WebGPU` +
-    `<br><span class="text-muted">권장: VRAM ${int8 ? "8GB 이상" : "8GB 초과"} (${vramNote(int8 ? "int8" : "fp16", dit)})${int8 ? "" : " · 8GB 그래픽카드는 int8 가중치"}${down}</span>`
+    $t("gpuInfo.webnnInfo", { weights, x: int8 ? $t("gpuInfo.vram8OrMore") : $t("gpuInfo.vramOver8"), vramNote: vramNote(int8 ? "int8" : "fp16", dit), x2: int8 ? "" : $t("gpuInfo.int8For8gb"), down })
   );
 }
 
@@ -78,9 +77,9 @@ async function render() {
   let html = webnn ? webnnHtml(dit?.weights ?? settings.webnnWeights, !MODELS[key]?.dit, dit) : standardHtml(dit);
   const toWebnn = settings.precision === "webnn";
   if (dit && (dit.requested !== settings.precision || (toWebnn && dit.requestedWeights !== settings.webnnWeights)))
-    html += `<br><span class="text-muted">지금 올라간 모델 기준입니다 — 다음 로드부터 ${PRECISION_LABEL[settings.precision]}${toWebnn ? " " + settings.webnnWeights : ""}</span>`;
+    html += $t("gpuInfo.appliesNextLoad", { v: PRECISION_LABEL[settings.precision], x: toWebnn ? " " + settings.webnnWeights : "" });
   else if (toWebnn && !webnn)
-    html += `<br><span class="text-warning">연산 정밀도가 WebNN이지만 ${HAS_WEBNN ? (dit ? "쓸 수 없어 표준으로 올라갔습니다 (이유는 로그)" : "이 모델에 WebNN 그래프가 없어 표준으로 로드됩니다") : "이 브라우저에 WebNN이 없어 표준으로 로드됩니다"}</span>`;
+    html += $t("gpuInfo.webnnFallback", { x: HAS_WEBNN ? (dit ? $t("gpuInfo.webnnUnusable") : $t("gpuInfo.webnnNoGraph")) : $t("gpuInfo.webnnNoBrowser") });
   $("gpuInfo").innerHTML = html;
 }
 

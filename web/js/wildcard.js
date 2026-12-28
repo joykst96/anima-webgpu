@@ -3,6 +3,7 @@
 // 규칙은 ComfyUI 노드 Wakaaka Text와 같다(wakaaka_node/text.py) — 같은 텍스트·시드·와일드카드 버전이면 결과가 글자까지 같다.
 // 프롬프트는 어디로도 보내지 않는다. 와카아카로 나가는 것은 유저 아이디(이름 → ID 목록)와 와일드카드 ID(묶음)뿐이다.
 // DOM을 쓰지 않는다(화면은 wildcard-ui.js, 자동완성은 autocomplete.js, 생성 연결은 queue.js).
+import { $t } from "./i18n.js";
 import * as config from "./config.js"; // 이름으로 가져오면 WAKAAKA_URL이 없는 예전 배포 구성에서 페이지가 멈춘다
 import { stripCommentLines } from "./vendor/wakaaka-text.js";
 
@@ -18,19 +19,19 @@ const TIMEOUT = 10_000;
 class WildcardError extends Error {}
 
 const SYNTAX_MESSAGES = {
-  E_UNCLOSED_CHOICE: "닫히지 않은 {",
-  E_UNMATCHED_CLOSE: "짝이 없는 }",
-  E_UNCLOSED_REF: "닫히지 않은 ${",
-  E_REF_EMPTY: "빈 참조 ${}",
-  E_REF_INVALID: "참조에 쓸 수 없는 글자",
-  E_REF_RESERVED: "예약된 문법 (= 또는 h:)",
-  E_NESTING: "선택지가 64겹을 넘음",
-  E_CHOICE_WEIGHT: "보기 가중치는 0~1,000,000 정수(예: 3*)이고, 모든 보기가 0이면 안 됨",
+  E_UNCLOSED_CHOICE: $t("wildcard.unclosedChoice"),
+  E_UNMATCHED_CLOSE: $t("wildcard.unmatchedClose"),
+  E_UNCLOSED_REF: $t("wildcard.unclosedRef"),
+  E_REF_EMPTY: $t("wildcard.emptyRef"),
+  E_REF_INVALID: $t("wildcard.invalidRefChar"),
+  E_REF_RESERVED: $t("wildcard.reservedSyntax"),
+  E_NESTING: $t("wildcard.tooDeeplyNested"),
+  E_CHOICE_WEIGHT: $t("wildcard.badChoiceWeight"),
 };
 const EXPAND_MESSAGES = {
-  E_BUDGET: "펼칠 것이 너무 많음",
-  E_DEPTH: "참조가 너무 깊음",
-  E_UNRESOLVED: "묶음에 없는 와일드카드를 참조함",
+  E_BUDGET: $t("wildcard.budgetExceeded"),
+  E_DEPTH: $t("wildcard.depthExceeded"),
+  E_UNRESOLVED: $t("wildcard.unresolved"),
 };
 
 // 와일드카드 문법이나 주석이 있는지. 없으면 엔진을 거치지 않고 친 그대로 쓴다 — 거치면 끝 쉼표 같은 것이 정리돼
@@ -41,7 +42,7 @@ let coreLoading = null;
 function loadCore() {
   coreLoading ??= import("./vendor/wakaaka-core.js").catch((e) => {
     coreLoading = null; // 다음에 다시 받는다
-    throw new WildcardError(`와일드카드 엔진을 불러오지 못함: ${e.message}`);
+    throw new WildcardError($t("wildcard.engineLoadFailed", { error: e.message }));
   });
   return coreLoading;
 }
@@ -84,11 +85,11 @@ async function userList(user) {
   return next;
 }
 const LIST_MESSAGES = {
-  no_api: "이 사이트에는 와카아카 서버가 설정되지 않음",
-  no_user: "고급 옵션의 '와일드카드'에 와카아카 유저 아이디를 넣으세요",
-  bad_user: "와카아카 유저 아이디 형식이 아님 (영문·숫자·_·- 3~32자)",
-  not_found: "와카아카에 없는 유저 아이디",
-  unavailable: "와카아카에서 목록을 받지 못함",
+  no_api: $t("wildcard.noApi"),
+  no_user: $t("wildcard.noUser"),
+  bad_user: $t("wildcard.badUser"),
+  not_found: $t("wildcard.userNotFound"),
+  unavailable: $t("wildcard.listUnavailable"),
 };
 
 // 목록에서 찾기: 대소문자 무시 부분 일치. 완전 일치 → 접두 → 그 밖, 같은 단계는 이름 순 (노드와 같다)
@@ -128,13 +129,13 @@ async function fetchBundle(id, notes) {
   try {
     b = await getJson(`/api/w/${id}/bundle`);
   } catch (e) {
-    if (e.status === 404) throw new WildcardError(`와일드카드를 찾을 수 없음: ${id}`);
-    if (!bundles.has(id)) throw new WildcardError(`와카아카에서 와일드카드를 받지 못함: ${id} (${e.message})`);
-    notes.add("와카아카에 연결하지 못해 앞서 받은 와일드카드로 전개");
+    if (e.status === 404) throw new WildcardError($t("wildcard.notFound", { id }));
+    if (!bundles.has(id)) throw new WildcardError($t("wildcard.fetchFailed", { id, error: e.message }));
+    notes.add($t("wildcard.usedStale"));
     return bundles.get(id);
   }
-  if (!isObj(b) || !isObj(b.lock) || !isObj(b.docs)) throw new WildcardError(`와카아카의 응답을 읽을 수 없음: ${id}`);
-  if (b.format !== 1) throw new WildcardError("와카아카의 묶음 형식이 바뀜 — 페이지를 새로 고치세요");
+  if (!isObj(b) || !isObj(b.lock) || !isObj(b.docs)) throw new WildcardError($t("wildcard.badResponse", { id }));
+  if (b.format !== 1) throw new WildcardError($t("wildcard.formatChanged"));
   bundles.set(id, b);
   return b;
 }
@@ -189,14 +190,14 @@ async function prepareWildcards(texts, user, notes = new Set()) {
     if (!p.ok) {
       const near = src.slice(p.error.start, p.error.start + 20).split("\n")[0];
       throw new WildcardError(
-        `와일드카드 문법 오류: ${SYNTAX_MESSAGES[p.error.code] ?? p.error.code} — "${near}" 근처. 글자로 쓰려면 앞에 \\를 붙이세요 (\\{ \\} \\$)`,
+        $t("wildcard.syntaxError", { x: SYNTAX_MESSAGES[p.error.code] ?? p.error.code, near }),
       );
     }
     return { src, refs: collectRefs(p.nodes), expands: p.nodes.some((n) => n.type !== "text") };
   });
 
   const refs = plans.flatMap((p) => p.refs ?? []);
-  if (refs.length && !API) throw new WildcardError(`\${…}를 쓸 수 없음: ${LIST_MESSAGES.no_api}`);
+  if (refs.length && !API) throw new WildcardError($t("wildcard.cannotUseRefs", { no_api: LIST_MESSAGES.no_api }));
   const names = [...new Set(refs.filter((r) => r.kind === "name").map((r) => r.name))];
   const idOf = new Map();
   if (names.length) {
@@ -205,10 +206,10 @@ async function prepareWildcards(texts, user, notes = new Set()) {
     const missing = names.filter((n) => !byName.has(n.toLowerCase()));
     if (missing.length)
       throw new WildcardError(
-        `와일드카드 이름을 찾을 수 없음: ${missing.map((n) => `\${${n}}`).join(", ")} (${LIST_MESSAGES[state] ?? `${user}의 와일드카드에 없음`})`,
+        $t("wildcard.namesNotFound", { v: missing.map((n) => `\${${n}}`).join(", "), x: LIST_MESSAGES[state] ?? $t("wildcard.notInUserList", { user }) }),
       );
     for (const n of names) idOf.set(n, byName.get(n.toLowerCase()));
-    if (state === "stale") notes.add("와카아카에 연결하지 못해 앞서 받은 이름 목록을 씀");
+    if (state === "stale") notes.add($t("wildcard.usedStaleNames"));
   }
   const refId = (r) => (r.kind === "w" ? r.id : idOf.get(r.name));
 
@@ -217,7 +218,7 @@ async function prepareWildcards(texts, user, notes = new Set()) {
   const fetchAll = async () => mergeBundles(await Promise.all(ids.map((id) => fetchBundle(id, notes))));
   let merged = await fetchAll();
   if (merged.clash) merged = await fetchAll();
-  if (merged.clash) throw new WildcardError("받는 사이에 와일드카드가 바뀜 — 다시 생성해 주세요");
+  if (merged.clash) throw new WildcardError($t("wildcard.changedWhileFetching"));
 
   for (const p of plans) {
     if (p.src === undefined) continue;
@@ -235,7 +236,7 @@ async function prepareWildcards(texts, user, notes = new Set()) {
     plans.map((p) => {
       if (p.src === undefined) return p.text;
       const r = expand(p.bundle, String(BigInt(Math.trunc(seed))), { limits: LIMITS });
-      if (!r.ok) throw new WildcardError(`와일드카드를 전개하지 못함: ${EXPAND_MESSAGES[r.error.code] ?? r.error.code}`);
+      if (!r.ok) throw new WildcardError($t("wildcard.expandFailed", { x: EXPAND_MESSAGES[r.error.code] ?? r.error.code }));
       return p.expands ? tidy(r.text) : r.text;
     });
 }

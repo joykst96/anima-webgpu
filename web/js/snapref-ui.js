@@ -3,6 +3,7 @@
 // 참조를 켜고 끄면(칸이 하나라도 차 있는가) DiT 그래프가 달라진다(타깃용 ↔ 원래 그래프) — LoRA처럼 모델을 다시 올려야 적용된다.
 // 한가할 때는 바로 다시 올리고, 생성 중이면 "모델에 반영" 버튼을 남겨 둔다. 장을 더하거나 모드를 바꾸는 것은 다시 올리지 않는다(다음 생성 때 레퍼런스 패스만 돈다).
 // WebNN으로 올린 모델은 다시 올릴 것이 없다 — 참조를 쓰는 장을 시작할 때 세션을 맞춰 만든다(snapref.js webnnSessionForJob).
+import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { ditNeedsReload, ditSessions, loadAll } from "./loader.js";
 import { queueBusy } from "./queue-state.js";
@@ -13,7 +14,7 @@ import { DUO_MAX, SNAPREF_SLOTS, duoCount, snap, snaprefAvailable } from "./snap
 const SLOTS = Array.from({ length: SNAPREF_SLOTS }, (_, i) => i);
 // 모드의 화면 이름. style은 가지가 있는 어댑터(v2s · v3)에만 있다 — 어댑터 정보를 읽은 뒤 선택지에 더한다.
 // duo는 칸의 선택지가 아니라 '두 캐릭터' 체크로 고른다(v3) — 켜면 캐릭터 칸의 모드가 두 캐릭터 모드로 바뀐다(snapref.js snapshotSnapref).
-const MODE_LABEL = { cs: "캐릭터 + 그림체", char: "캐릭터", style: "그림체" };
+const MODE_LABEL = { cs: $t("snaprefUi.modeCharStyle"), char: $t("snaprefUi.modeChar"), style: $t("snaprefUi.modeStyle") };
 const NOT_A_CHOICE = new Set(["duo"]);
 const thumbUrls = SLOTS.map(() => null);
 const files = SLOTS.map(() => null); // 칸에 넣은 원본 파일 — 참조 크기를 바꾸면 다시 줄인다
@@ -29,22 +30,22 @@ function refresh() {
     pending = needsReload();
   for (const i of SLOTS) $(`btnSnaprefClear${i}`).hidden = !snap.slots[i].image;
   $("btnSnaprefApply").disabled = !pending;
-  const name = used.length === 1 ? used[0].image.name || "1장" : used.length ? `${used.length}장` : "없음";
-  $("nxSnaprefSum").textContent = [name, pending ? "반영 필요" : ""].filter(Boolean).join(" · ");
+  const name = used.length === 1 ? used[0].image.name || $t("snaprefUi.oneImage") : used.length ? $t("snaprefUi.imageCount", { n: used.length }) : $t("snaprefUi.none");
+  $("nxSnaprefSum").textContent = [name, pending ? $t("snaprefUi.notApplied") : ""].filter(Boolean).join(" · ");
   $("nxSnapref").classList.toggle("nx-warn", pending);
   const notes = [];
   if (used.length) {
     const all = used.reduce((n, s) => n + referenceTokens(s.image, false), 0),
       tokens = used.reduce((n, s) => n + referenceTokens(s.image), 0); // 단색 배경을 빼면 읽는 토큰이 준다
-    notes.push(`${used.map((s) => `${s.image.width}×${s.image.height}`).join(" + ")}로 씀 (토큰 ${tokens}${tokens < all ? ` — 배경 ${all - tokens}개 뺌` : ""})`);
-    if (new Set(used.map((s) => s.mode)).size > 1) notes.push("따라 할 것을 섞는 것은 실험 기능입니다(어댑터가 학습한 적 없는 조합)");
+    notes.push($t("snaprefUi.readAs", { v: used.map((s) => `${s.image.width}×${s.image.height}`).join(" + "), tokens, x: tokens < all ? $t("snaprefUi.backgroundDropped", { v: all - tokens }) : "" }));
+    if (new Set(used.map((s) => s.mode)).size > 1) notes.push($t("snaprefUi.mixedModes"));
     if (snap.duo) {
       const chars = duoCount();
-      if (chars > DUO_MAX) notes.push(`두 캐릭터: 캐릭터 칸은 ${DUO_MAX}장까지입니다 — 셋째 장은 '그림체'로 두세요(지금은 두 캐릭터 없이 읽습니다)`);
-      else notes.push(chars > 1 ? "두 캐릭터: 캐릭터 칸마다 다른 캐릭터로 읽습니다" : "두 캐릭터: 다른 한 사람은 프롬프트로 적으세요");
-      if (used.some((s) => s.mode === "char")) notes.push("'캐릭터'와 두 캐릭터를 함께 쓰는 것은 실험 기능입니다(학습한 것은 '캐릭터 + 그림체')");
+      if (chars > DUO_MAX) notes.push($t("snaprefUi.duoTooMany", { duoMax: DUO_MAX }));
+      else notes.push(chars > 1 ? $t("snaprefUi.duoEach") : $t("snaprefUi.duoOther"));
+      if (used.some((s) => s.mode === "char")) notes.push($t("snaprefUi.duoCharOnly"));
     }
-    if (pending) notes.push("모델을 다시 올려야 적용됩니다");
+    if (pending) notes.push($t("snaprefUi.reloadToApply"));
   }
   $("snaprefStat").textContent = notes.join(" · ");
 }
@@ -67,11 +68,11 @@ async function setSlotFile(i, f) {
     thumbUrls[i] = URL.createObjectURL(f);
     $(`snaprefThumb${i}`).src = thumbUrls[i];
     $(`snaprefThumb${i}`).hidden = false;
-    log(`참조 이미지 ${i + 1}: ${f.name} (${img.srcWidth}×${img.srcHeight} → ${img.width}×${img.height})`, "dim");
+    log($t("snaprefUi.imageInfo", { v: i + 1, name: f.name, srcWidth: img.srcWidth, srcHeight: img.srcHeight, width: img.width, height: img.height }), "dim");
     return true;
   } catch (err) {
     console.error(err);
-    log(`참조 이미지 ${i + 1}을(를) 읽지 못함: ${err.message}`, "err");
+    log($t("snaprefUi.readFailed", { v: i + 1, error: err.message }), "err");
     return false;
   }
 }
@@ -108,7 +109,7 @@ function pickSnaprefFile(files, first = null) {
 function onPaste(e) {
   e.preventDefault();
   const row = e.target.closest?.(".snapref-row");
-  if (!pickSnaprefFile(e.clipboardData?.files ?? [], row ? Number(row.dataset.slot) : null)) log("참조 이미지: 클립보드에 PNG · JPEG · WebP 이미지가 없습니다", "err");
+  if (!pickSnaprefFile(e.clipboardData?.files ?? [], row ? Number(row.dataset.slot) : null)) log($t("snaprefUi.noClipboardImage"), "err");
 }
 
 async function onClear(i) {

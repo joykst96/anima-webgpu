@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="ko" data-theme="dark">
+<html lang="ko" data-theme="dark" data-i18n-page="guide">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="../css/icon.svg" />
-    <title>WebNN 켜는 방법 — Anima</title>
+    <title data-i18n="page.title">WebNN 켜는 방법 — Anima</title>
     <script src="../js/theme.js" data-key="anima:theme"></script>
+    <!-- 화면 언어를 정하고(locale.js), 한국어가 아니면 data-i18n* 표시가 있는 글을 바꿔 끼운다(i18n-page.js) -->
+    <script src="../js/locale.js"></script>
+    <script type="module" src="../js/i18n-page.js"></script>
     <link rel="stylesheet" href="../css/tokens.css" />
     <link rel="stylesheet" href="../css/app.css" />
     <style>
@@ -146,123 +149,126 @@
   </head>
   <body>
     <div class="wrap">
-      <a class="link back" href="../">← 생성 페이지로</a>
-      <h1>WebNN 켜는 방법</h1>
-      <div class="sub">
+      <button class="icon-btn lang-toggle lang-toggle-page" type="button" data-lang-toggle>EN</button>
+      <a data-i18n="nav.back" class="link back" href="../">← 생성 페이지로</a>
+      <h1 data-i18n="page.heading">WebNN 켜는 방법</h1>
+      <div data-i18n="page.intro" class="sub">
         WebNN은 브라우저가 신경망 계산을 GPU에 직접 맡기는 기능입니다. 이 페이지의 모델을 WebNN으로 돌리면 같은 그림을 3배쯤 빨리 만듭니다.
         아직 실험 기능이라, 필요한 옵션이 든 바로 가기를 바탕 화면에 하나 만들어 그것으로 엽니다. 1분이면 됩니다.
       </div>
 
       <div class="pair">
       <div class="panel">
-        <h2>얼마나 빨라지나</h2>
+        <h2 data-i18n="speed.heading">얼마나 빨라지나</h2>
         <table>
           <thead>
             <tr>
-              <th>모델 (1024×1024 한 장)</th>
-              <th>표준 커널</th>
+              <th data-i18n="speed.model">모델 (1024×1024 한 장)</th>
+              <th data-i18n="speed.standard">표준 커널</th>
               <th>WebNN</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td>베이스 · 30스텝 · CFG 5</td>
-              <td>78초</td>
-              <td>26초</td>
+              <td data-i18n="speed.base">베이스 · 30스텝 · CFG 5</td>
+              <td data-i18n="speed.baseStandard">78초</td>
+              <td data-i18n="speed.baseWebnn">26초</td>
             </tr>
             <tr>
-              <td>Turbo · 8스텝 · CFG 1</td>
-              <td>11초</td>
-              <td>4초</td>
+              <td data-i18n="speed.turbo">Turbo · 8스텝 · CFG 1</td>
+              <td data-i18n="speed.turboStandard">11초</td>
+              <td data-i18n="speed.turboWebnn">4초</td>
             </tr>
           </tbody>
         </table>
-        <div class="note">RTX 5070 Ti · Chrome 158에서 잰 값입니다(표준 커널은 연산 정밀도 '빠르게'(기본값), WebNN은 fp16 가중치). 기기에 따라 다릅니다.</div>
+        <div data-i18n="speed.note" class="note">RTX 5070 Ti · Chrome 158에서 잰 값입니다(표준 커널은 연산 정밀도 '빠르게'(기본값), WebNN은 fp16 가중치). 기기에 따라 다릅니다.</div>
       </div>
 
       <div class="panel">
-        <h2>준비</h2>
+        <h2 data-i18n="need.heading">준비</h2>
         <ul>
-          <li><b>Windows의 Chrome · Edge · 웨일.</b> Chrome과 Edge는 159, 웨일은 5.41에서 확인했습니다. 다른 브라우저를 쓰더라도 Windows에 들어 있는 Edge로 만들면 됩니다.</li>
-          <li><b>GPU 메모리 8GB 이상.</b> WebNN은 생성 중 GPU 메모리를 약 8.5~9GB 씁니다(int8 가중치는 약 7GB). 픽셀 헤드 디코드(기본값)를 켠 1024² 기준이고, 끄고 VAE로 변환하면 약 13GB(int8 약 11.5GB)입니다. <b>8GB 그래픽카드는 int8 가중치를 고르세요</b> — 16GB 카드에서 8GB를 흉내 내 재면 int8은 속도가 그대로였고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에서는 권하지 않습니다.</li>
-          <li><b>추가 다운로드.</b> WebNN 전용 가중치를 처음 한 번 따로 받습니다 — fp16 약 3.7GB, int8 약 2GB. 바로 가기로 연 창은 저장 공간을 따로 쓰기 때문에, 이미 쓰던 모델도 처음 한 번은 새로 받습니다(fp16이면 모두 약 5GB). 받은 뒤에는 남습니다.</li>
+          <li data-i18n-html="need.browser"><b>Windows의 Chrome · Edge · 웨일.</b> Chrome과 Edge는 159, 웨일은 5.41에서 확인했습니다. 다른 브라우저를 쓰더라도 Windows에 들어 있는 Edge로 만들면 됩니다.</li>
+          <li data-i18n-html="need.memory"><b>GPU 메모리 8GB 이상.</b> WebNN은 생성 중 GPU 메모리를 약 8.5~9GB 씁니다(int8 가중치는 약 7GB). 픽셀 헤드 디코드(기본값)를 켠 1024² 기준이고, 끄고 VAE로 변환하면 약 13GB(int8 약 11.5GB)입니다. <b>8GB 그래픽카드는 int8 가중치를 고르세요</b> — 16GB 카드에서 8GB를 흉내 내 재면 int8은 속도가 그대로였고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에서는 권하지 않습니다.</li>
+          <li data-i18n-html="need.download"><b>추가 다운로드.</b> WebNN 전용 가중치를 처음 한 번 따로 받습니다 — fp16 약 3.7GB, int8 약 2GB. 바로 가기로 연 창은 저장 공간을 따로 쓰기 때문에, 이미 쓰던 모델도 처음 한 번은 새로 받습니다(fp16이면 모두 약 5GB). 받은 뒤에는 남습니다.</li>
         </ul>
       </div>
 
       </div>
 
       <div class="panel" id="shortcut">
-        <h2><span class="step-no">1</span> · 바탕 화면에 바로 가기를 만듭니다</h2>
+        <h2 data-i18n="shortcut.heading"><span class="step-no">1</span> · 바탕 화면에 바로 가기를 만듭니다</h2>
         <ol>
-          <li>열고 싶은 브라우저를 고르고 아래 줄을 <b>복사</b>합니다.</li>
-          <li>바탕 화면 빈 곳을 오른쪽 클릭하고 <b>새로 만들기 › 바로 가기</b>를 누릅니다.</li>
-          <li>위치 칸에 <b>붙여 넣고</b> <b>다음</b>을 누릅니다.</li>
-          <li>이름을 <b>Anima</b>로 적고 <b>마침</b>을 누릅니다.</li>
+          <li data-i18n-html="shortcut.copyStep">열고 싶은 브라우저를 고르고 아래 줄을 <b>복사</b>합니다.</li>
+          <li data-i18n-html="shortcut.newStep">바탕 화면 빈 곳을 오른쪽 클릭하고 <b>새로 만들기 › 바로 가기</b>를 누릅니다.</li>
+          <li data-i18n-html="shortcut.pasteStep">위치 칸에 <b>붙여 넣고</b> <b>다음</b>을 누릅니다.</li>
+          <li data-i18n-html="shortcut.nameStep">이름을 <b>Anima</b>로 적고 <b>마침</b>을 누릅니다.</li>
         </ol>
-        <div class="nx-seg pick" role="group" aria-label="브라우저">
+        <div data-i18n-aria-label="shortcut.browser" class="nx-seg pick" role="group" aria-label="브라우저">
           <button type="button" data-browser="chrome" aria-pressed="false">Chrome</button>
           <button type="button" data-browser="edge" aria-pressed="false">Edge</button>
-          <button type="button" data-browser="whale" aria-pressed="false">웨일</button>
+          <button data-i18n="shortcut.whale" type="button" data-browser="whale" aria-pressed="false">웨일</button>
         </div>
         <div class="addr">
           <code id="lnkLine"></code>
-          <button type="button" id="btnCopy" class="secondary">복사</button>
+          <button data-i18n="shortcut.copy" type="button" id="btnCopy" class="secondary">복사</button>
         </div>
-        <div class="note">
+        <div data-i18n="shortcut.note" class="note">
           프로그램을 설치하는 것이 아니라, 이 페이지를 필요한 옵션과 함께 여는 아이콘을 만드는 것입니다. 지우려면 아이콘을 지우면 됩니다(받은 모델까지 지우려면 그 창의 고급 옵션에서 캐시를 먼저 비웁니다).
           파일을 찾을 수 없다고 나오면 다른 브라우저로 만드세요. Edge는 Windows에 들어 있습니다.
         </div>
       </div>
 
       <div class="panel" id="use">
-        <h2><span class="step-no">2</span> · 그 아이콘으로 엽니다</h2>
-        <p>
+        <h2 data-i18n="open.heading"><span class="step-no">2</span> · 그 아이콘으로 엽니다</h2>
+        <p data-i18n-html="open.body">
           주소창이 없는 창으로 이 페이지가 열립니다. 쓰던 브라우저는 닫지 않아도 됩니다. 이 창은 평소 브라우저와 저장 공간을 따로 써서, <b>설정과 브라우저에 저장된 그림은 옮겨지지 않습니다.</b>
         </p>
       </div>
 
       <div class="panel step">
-        <h2><span class="step-no">3</span> · 그 창에서 WebNN을 고릅니다</h2>
-        <p>
+        <h2 data-i18n="pick.heading"><span class="step-no">3</span> · 그 창에서 WebNN을 고릅니다</h2>
+        <p data-i18n-html="pick.body">
           생성 페이지 오른쪽 위의 <b>톱니바퀴(고급 옵션)</b>를 누르고, 연산 정밀도에서 <b>WebNN (실험)</b>을 고릅니다. 그 아래에서 가중치를 고릅니다 —
           GPU 메모리가 넉넉하면 <b>fp16</b>, 8GB이거나 아끼려면 <b>int8</b>입니다.
         </p>
         <figure>
-          <img src="img/app-1.png" width="1100" height="760" loading="lazy" alt="생성 페이지의 고급 옵션 창. 연산 정밀도에서 'WebNN (실험)'이 선택되어 있고 그 아래 fp16 가중치가 선택되어 있다." />
-          <figcaption>바로 가기로 열지 않은 브라우저에서는 이 항목이 회색으로 잠겨 있을 수 있습니다.</figcaption>
+          <img data-i18n-alt="pick.imageAlt" src="img/app-1.png" width="1100" height="760" loading="lazy" alt="생성 페이지의 고급 옵션 창. 연산 정밀도에서 'WebNN (실험)'이 선택되어 있고 그 아래 fp16 가중치가 선택되어 있다." />
+          <figcaption data-i18n="pick.imageCaption">바로 가기로 열지 않은 브라우저에서는 이 항목이 회색으로 잠겨 있을 수 있습니다.</figcaption>
         </figure>
-        <p>창을 닫고 <b>모델 로드</b>를 누릅니다. 이미 모델이 올라와 있으면 창 위쪽의 <b>지금 적용</b>을 누르면 됩니다.</p>
+        <p data-i18n-html="pick.load">창을 닫고 <b>모델 로드</b>를 누릅니다. 이미 모델이 올라와 있으면 창 위쪽의 <b>지금 적용</b>을 누르면 됩니다.</p>
       </div>
 
       <div class="pair">
       <div class="panel">
-        <h2><span class="step-no">4</span> · 됐는지 확인합니다</h2>
+        <h2 data-i18n="check.heading"><span class="step-no">4</span> · 됐는지 확인합니다</h2>
         <ul>
-          <li>로드가 끝나면 로그에 <code>OK (WebNN · fp16 · …)</code>이 찍힙니다.</li>
-          <li>만든 그림 아래의 정보 줄(시드 · 크기 · 스텝 …)에 <code>WebNN</code>이 들어갑니다.</li>
-          <li>WebNN으로 올리지 못하면 표준 커널로 대신 올리고, 이유를 로그에 적습니다.</li>
+          <li data-i18n-html="check.log">로드가 끝나면 로그에 <code>OK (WebNN · fp16 · …)</code>이 찍힙니다.</li>
+          <li data-i18n-html="check.info">만든 그림 아래의 정보 줄(시드 · 크기 · 스텝 …)에 <code>WebNN</code>이 들어갑니다.</li>
+          <li data-i18n="check.fallback">WebNN으로 올리지 못하면 표준 커널로 대신 올리고, 이유를 로그에 적습니다.</li>
         </ul>
       </div>
 
       <div class="panel">
-        <h2>알아 둘 것</h2>
+        <h2 data-i18n="notes.heading">알아 둘 것</h2>
         <ul>
-          <li>해상도를 바꾸면 그 크기로 모델을 다시 준비하느라 첫 장이 12초쯤 더 걸립니다. 전에 쓰던 크기로 돌아가도 같습니다.</li>
-          <li>참조 이미지를 쓰면 참조를 처음 쓰는 장에서 30초쯤 준비 시간이 듭니다. 같은 참조로 이어서 만드는 장은 바로 시작합니다.</li>
-          <li>되돌리려면 고급 옵션에서 연산 정밀도를 <b>빠르게</b>로 바꾸면 됩니다.</li>
+          <li data-i18n="notes.resolution">해상도를 바꾸면 그 크기로 모델을 다시 준비하느라 첫 장이 12초쯤 더 걸립니다. 전에 쓰던 크기로 돌아가도 같습니다.</li>
+          <li data-i18n="notes.reference">참조 이미지를 쓰면 참조를 처음 쓰는 장에서 30초쯤 준비 시간이 듭니다. 같은 참조로 이어서 만드는 장은 바로 시작합니다.</li>
+          <li data-i18n-html="notes.revert">되돌리려면 고급 옵션에서 연산 정밀도를 <b>빠르게</b>로 바꾸면 됩니다.</li>
         </ul>
       </div>
       </div>
       <div class="panel" id="why">
-        <h2>왜 바로 가기로 여나요</h2>
-        <p>
+        <h2 data-i18n="why.heading">왜 바로 가기로 여나요</h2>
+        <p data-i18n-html="why.body">
           최근 Chrome과 Edge(159에서 확인)는 WebNN을 DirectML 대신 WebGPU로 돌립니다. 이 페이지의 모델은 그 방식에서 3배쯤 느리고 그림도 다르게 나옵니다.
           DirectML로 돌리려면 브라우저를 켤 때 <code>--webnn-ort-ignore-ihv-eps</code> 옵션을 줘야 하는데, 브라우저 설정 화면에는 이 항목이 없습니다. 그래서 옵션이 든 바로 가기를 씁니다.
         </p>
-        <div class="note">브라우저의 시험용 옵션이라 나중 버전에서 없어질 수 있습니다. 생성 페이지는 WebNN으로 모델을 올리기 전에 DirectML로 도는지 검사하고, 아니면 올리지 않고 알려 줍니다.</div>
+        <div data-i18n="why.note" class="note">브라우저의 시험용 옵션이라 나중 버전에서 없어질 수 있습니다. 생성 페이지는 WebNN으로 모델을 올리기 전에 DirectML로 도는지 검사하고, 아니면 올리지 않고 알려 줍니다.</div>
       </div>
     </div>
     <script type="module">
+      import "../js/i18n-page.js"; // 문구를 다 바꾼 뒤에 돈다
+      import { $t } from "../js/i18n.js";
       import { shortcutBrowser, shortcutLine } from "../js/webnn-provider.js";
       const line = document.getElementById("lnkLine"),
         btn = document.getElementById("btnCopy"),
@@ -276,11 +282,11 @@
       btn.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(line.textContent);
-          btn.textContent = "복사됨";
+          btn.textContent = $t("guide.copied");
         } catch {
-          btn.textContent = "직접 복사하세요";
+          btn.textContent = $t("guide.copyByHand");
         }
-        setTimeout(() => (btn.textContent = "복사"), 2000);
+        setTimeout(() => (btn.textContent = $t("guide.copy")), 2000);
       });
     </script>
   </body>

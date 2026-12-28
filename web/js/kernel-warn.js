@@ -2,6 +2,7 @@
 // 베이스 모델은 30스텝 × (조건 + 무조건)이라 표준 커널에서 한 장에 1분이 넘고, WebNN에서는 3배쯤 빠르다
 // (RTX 5070 Ti · 1024² 실측 2026-11-29: '빠르게' 78.4초 · '표준' 87.8초 → WebNN fp16 25.8초).
 // '모델 로드' 버튼에서만 묻는다 — LoRA 반영·옵션 적용처럼 이미 올린 모델을 다시 올리는 경로(loadAll 직접 호출)는 묻지 않는다.
+import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { MODELS } from "./config.js";
 import { ditSessions, loadAll } from "./loader.js";
@@ -32,8 +33,8 @@ function ask() {
   $("kernelInt8Row").hidden = !HAS_WEBNN;
   $("kernelInt8").checked = int8Default();
   $("kernelNote").textContent = HAS_WEBNN
-    ? `${weightsNote(true)} 고급 옵션(톱니바퀴)에서 언제든 되돌릴 수 있습니다.`
-    : "이 브라우저에서는 WebNN이 꺼져 있습니다. 'WebNN 켜는 방법'대로 바탕 화면에 바로 가기를 만들어 열고, 고급 옵션(톱니바퀴)에서 WebNN을 고르세요. GPU 메모리가 8GB이면 그 아래의 int8 가중치도 고르세요(8GB보다 작으면 권하지 않습니다).";
+    ? $t("kernelWarn.switchNote", { weightsNote: weightsNote(true) })
+    : $t("kernelWarn.webnnOff");
   return new Promise((resolve) => {
     $("btnKernelWebnn").onclick = () => dlg.close("webnn");
     $("btnKernelKeep").onclick = () => dlg.close("keep");

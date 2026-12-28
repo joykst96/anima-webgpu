@@ -2,15 +2,16 @@
 // comfyui-kludge의 web/pose3d_editor.js(MIT)를 옮긴 것 — ComfyUI 노드와 이어지는 부분을 빼고 화면을 이 페이지에 맞췄다.
 // 브라우저 3D 포즈 편집기라는 착상은 ZhUyU1997/open-pose-editor(MIT)에서 왔고 코드·자산은 쓰지 않았다. three.js(MIT)는 편집기를 처음 열 때 받는다.
 // 장면은 렌더러(pose3d.js)와 같은 뼈대 · 회전이라, 편집기에 보이는 몸이 그대로 조건 그림이 된다.
+import { $t } from "./i18n.js";
 import { BODY_COLORS, BODY_LABEL, DEFAULT_CAMERA, defaultScene, matQuat } from "./pose3d.js";
 import { loadRigs } from "./pose3d-source.js";
 
 const UNDO_LIMIT = 100;
 // 잡을 수 있는 관절. root(골반)는 몸 전체를 돌리고, '옮기기'에서는 몸을 옮긴다
 const CONTROLS = {
-  root: "골반", c_spine1: "허리", c_spine3: "가슴", c_neck: "목", c_head: "머리", l_clavicle: "왼쪽 빗장뼈", r_clavicle: "오른쪽 빗장뼈",
-  l_uparm: "왼쪽 어깨", r_uparm: "오른쪽 어깨", l_lowarm: "왼쪽 팔꿈치", r_lowarm: "오른쪽 팔꿈치", l_wrist: "왼쪽 손목", r_wrist: "오른쪽 손목",
-  l_upleg: "왼쪽 엉덩관절", r_upleg: "오른쪽 엉덩관절", l_lowleg: "왼쪽 무릎", r_lowleg: "오른쪽 무릎", l_foot: "왼쪽 발목", r_foot: "오른쪽 발목",
+  root: $t("pose3dEditor.pelvis"), c_spine1: $t("pose3dEditor.waist"), c_spine3: $t("pose3dEditor.chest"), c_neck: $t("pose3dEditor.neck"), c_head: $t("pose3dEditor.head"), l_clavicle: $t("pose3dEditor.leftCollarbone"), r_clavicle: $t("pose3dEditor.rightCollarbone"),
+  l_uparm: $t("pose3dEditor.leftShoulder"), r_uparm: $t("pose3dEditor.rightShoulder"), l_lowarm: $t("pose3dEditor.leftElbow"), r_lowarm: $t("pose3dEditor.rightElbow"), l_wrist: $t("pose3dEditor.leftWrist"), r_wrist: $t("pose3dEditor.rightWrist"),
+  l_upleg: $t("pose3dEditor.leftHip"), r_upleg: $t("pose3dEditor.rightHip"), l_lowleg: $t("pose3dEditor.leftKnee"), r_lowleg: $t("pose3dEditor.rightKnee"), l_foot: $t("pose3dEditor.leftAnkle"), r_foot: $t("pose3dEditor.rightAnkle"),
 };
 // 손목을 돌린 것은 놓을 때 나눈다: 팔뚝 축의 비틀림은 *_wrist_twist(팔뚝의 비틀림 뼈가 따라가는 뼈)로, 나머지는 *_wrist에
 const WRIST_TWIST = { l_wrist: "l_wrist_twist", r_wrist: "r_wrist_twist" };
@@ -179,7 +180,7 @@ class Pose3DEditor {
     Object.assign(this, { T, rigFor });
     this.ui.body.replaceChildren(...rigFor.bodies.map((b) => new Option(BODY_LABEL[b] ?? b, b)));
     const canvas = document.createElement("canvas");
-    canvas.setAttribute("aria-label", "3D 포즈 편집 화면");
+    canvas.setAttribute("aria-label", $t("pose3dEditor.canvasLabel"));
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true });
     this.canvas = canvas;
     this.ui.stage.append(canvas);
@@ -454,8 +455,7 @@ class Pose3DEditor {
     const s = this.selected;
     this.ui.del.disabled = !s;
     this.ui.info.textContent =
-      (s ? `${this.people.indexOf(s.person) + 1}번째 사람 · ${this.mode === "move" ? "화살표를 끌어 옮기기" : `${CONTROLS[s.bone]} — 고리를 끌어 돌리기`}` : this.people.length ? "관절(흰 점)을 누르면 돌릴 수 있습니다" : "사람을 추가하세요") +
-      " · 빈 곳 끌기: 시점 돌리기 · 오른쪽 버튼: 시점 옮기기 · 휠: 확대";
+      $t("pose3dEditor.help", { x: s ? $t("pose3dEditor.personStatus", { v: this.people.indexOf(s.person) + 1, x: this.mode === "move" ? $t("pose3dEditor.dragArrow") : $t("pose3dEditor.dragRing", { v: CONTROLS[s.bone] }) }) : this.people.length ? $t("pose3dEditor.clickJoint") : $t("pose3dEditor.addPerson") });
   }
 }
 

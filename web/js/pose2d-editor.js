@@ -1,5 +1,6 @@
 // 2D 포즈 편집기: OpenPose 관절 18개를 끌어 자세를 만든다. '3D로 바꾸기'를 누르면 pose3d.js가 깊이를 추정해 3D 몸으로 세운다.
 // comfyui-kludge의 web/pose_editor.js(MIT)를 옮긴 것 — ComfyUI 노드와 이어지는 부분을 빼고 화면을 이 페이지에 맞췄다.
+import { $t } from "./i18n.js";
 import { COLORS, LIMBS } from "./pose3d.js";
 
 // 체형별 기본 자세: x는 몸의 중심선에서, y는 머리 꼭대기에서 — 단위는 키 (kludge pose_editor.py BODIES)
@@ -8,7 +9,7 @@ const BODIES = {
   male: [[0, 0.079], [0, 0.159], [-0.125, 0.173], [-0.168, 0.322], [-0.187, 0.478], [0.125, 0.173], [0.168, 0.322], [0.187, 0.478], [-0.046, 0.471], [-0.075, 0.715], [-0.105, 0.958], [0.046, 0.471], [0.075, 0.715], [0.105, 0.958], [-0.017, 0.061], [0.017, 0.061], [-0.041, 0.075], [0.041, 0.075]],
   child: [[0, 0.13], [0, 0.215], [-0.08, 0.227], [-0.116, 0.352], [-0.133, 0.471], [0.08, 0.227], [0.116, 0.352], [0.133, 0.471], [-0.044, 0.502], [-0.07, 0.715], [-0.096, 0.936], [0.044, 0.502], [0.07, 0.715], [0.096, 0.936], [-0.028, 0.11], [0.028, 0.11], [-0.065, 0.125], [0.065, 0.125]],
 };
-const JOINTS = ["코", "목", "오른쪽 어깨", "오른쪽 팔꿈치", "오른쪽 손목", "왼쪽 어깨", "왼쪽 팔꿈치", "왼쪽 손목", "오른쪽 엉덩이", "오른쪽 무릎", "오른쪽 발목", "왼쪽 엉덩이", "왼쪽 무릎", "왼쪽 발목", "오른쪽 눈", "왼쪽 눈", "오른쪽 귀", "왼쪽 귀"];
+const JOINTS = [$t("pose2dEditor.nose"), $t("pose2dEditor.neck"), $t("pose2dEditor.rightShoulder"), $t("pose2dEditor.rightElbow"), $t("pose2dEditor.rightWrist"), $t("pose2dEditor.leftShoulder"), $t("pose2dEditor.leftElbow"), $t("pose2dEditor.leftWrist"), $t("pose2dEditor.rightHip"), $t("pose2dEditor.rightKnee"), $t("pose2dEditor.rightAnkle"), $t("pose2dEditor.leftHip"), $t("pose2dEditor.leftKnee"), $t("pose2dEditor.leftAnkle"), $t("pose2dEditor.rightEye"), $t("pose2dEditor.leftEye"), $t("pose2dEditor.rightEar"), $t("pose2dEditor.leftEar")];
 const UNDO_LIMIT = 100,
   PAD = 6, // 관절 원이 그림 밖으로 나가지 않을 여백
   MIN_H = 160; // 새 사람을 줄이는 한계(px)
@@ -88,7 +89,7 @@ class Pose2DEditor {
     this.notice = "";
     this.view = { scale: 1, offX: 0, offY: 0 };
     const c = (this.canvas = document.createElement("canvas"));
-    c.setAttribute("aria-label", "2D 관절 편집 화면");
+    c.setAttribute("aria-label", $t("pose2dEditor.canvasLabel"));
     ui.stage.append(c);
     ui.add.onclick = () => this.addPerson();
     ui.del.onclick = () => this.removePerson();
@@ -168,7 +169,7 @@ class Pose2DEditor {
     this.pushUndo();
     const { person, overlaps } = placePerson(this.people, this.W, this.H, this.ui.body.value);
     this.people.push(person);
-    if (overlaps) this.notice = "빈 자리가 없어 다른 사람과 겹쳤습니다 — 옮기거나 줄이세요";
+    if (overlaps) this.notice = $t("pose2dEditor.overlapped");
     this.pick(this.people.length - 1);
   }
   removePerson() {
@@ -382,7 +383,7 @@ class Pose2DEditor {
     ui.bgClear.hidden = ui.bgOpacity.hidden = !this.bg;
     ui.info.textContent =
       this.notice ||
-      `${this.hover ? JOINTS[this.hover.joint] + " · " : ""}${this.multi.length ? `관절 ${this.multi.length}개 고름 · ` : ""}관절을 끌어 옮기기 · 뼈를 끌면 사람 전체 · 빈 곳을 끌면 여러 관절 고르기 · 관절을 두 번 누르면 숨기기`;
+      $t("pose2dEditor.help", { x: this.hover ? JOINTS[this.hover.joint] + " · " : "", x2: this.multi.length ? $t("pose2dEditor.jointsSelected", { n: this.multi.length }) : "" });
   }
 }
 

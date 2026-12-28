@@ -1,4 +1,5 @@
 // 멀티 LoRA 입력 UI + 반영
+import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { lora, LORA_DIRTY_MSG } from "./lora.js";
 import { ditSessions, reloadDit } from "./loader.js";
@@ -12,7 +13,7 @@ function markLoraDirty() {
   lora.dirty = true;
   const btn = $("btnLoraApply");
   btn.disabled = queueBusy(); // 생성 중엔 반영 불가 — 큐가 끝나면 queue.js가 다시 켠다
-  btn.textContent = "LoRA 반영 ●";
+  btn.textContent = $t("loraUi.applyPending");
   $("loraStat").textContent = LORA_DIRTY_MSG;
 }
 
@@ -20,6 +21,7 @@ function createLoraRow(item) {
   const row = document.createElement("div");
   row.dataset.loraId = item.id;
   row.className = "lora-row";
+  row.dataset.label = $t("loraUi.strength"); // 슬라이더 앞 글자 (app.css .lora-row::before)
   const file = document.createElement("input");
   file.type = "file";
   file.accept = ".safetensors";
@@ -28,7 +30,7 @@ function createLoraRow(item) {
     if (!f) return;
     try {
       log(
-        `LoRA 읽는 중: ${f.name} (${(f.size / 2 ** 20).toFixed(0)}MB)`,
+        $t("loraUi.reading", { name: f.name, mb: (f.size / 2 ** 20).toFixed(0) }),
         "dim",
       );
       // 파싱은 Worker가 수행 — 메인은 ArrayBuffer만 보관 (메인 스레드 비차단)
@@ -37,7 +39,7 @@ function createLoraRow(item) {
       item.fileName = f.name;
       markLoraDirty(); // 즉시 컴파일 안 함 — 대기
     } catch (err) {
-      log("LoRA 로드 실패: " + err.message, "err");
+      log($t("loraUi.loadFailed", { error: err.message }), "err");
       item.src = null;
     }
   };
@@ -84,27 +86,27 @@ async function applyLora() {
   }
   const btn = $("btnLoraApply");
   btn.disabled = true;
-  btn.textContent = "반영 중...";
+  btn.textContent = $t("loraUi.applying");
   // 병합·컴파일 중 생성 차단 (오류 방지)
   $("btnGen").disabled = true;
   $("loadBar").style.width = "0%";
   const n = lora.items.filter((i) => i.src).length;
   $("loraStat").textContent = n
-    ? `${n}개 LoRA 병합·컴파일...`
-    : "LoRA 해제·컴파일...";
+    ? $t("loraUi.merging", { n })
+    : $t("loraUi.removing");
   try {
     const r = await reloadDit(); // 한 번만 컴파일 (병합은 Worker)
     // 실제로 다시 올렸을 때만 '반영됨'. 건너뛴 경우 dirty를 남겨야 나중에 다시 반영할 수 있다
     // (예전엔 항상 dirty=false → 상주 모델엔 LoRA가 안 들어갔는데 반영 버튼까지 잠겼다).
     if (r === "ok") lora.dirty = false; // 상태 문구는 loadAll이 채운다
     else if (r === "not-loaded")
-      $("loraStat").textContent = "선택한 모델이 아직 로드되지 않음 — [모델 로드] 때 함께 적용됩니다";
-    else if (r === "failed") $("loraStat").textContent = "LoRA 반영 실패 (로그 참고)";
+      $("loraStat").textContent = $t("loraUi.modelNotLoaded");
+    else if (r === "failed") $("loraStat").textContent = $t("loraUi.applyFailedSeeLog");
   } catch (e) {
-    log("LoRA 반영 실패: " + e.message, "err");
-    $("loraStat").textContent = "LoRA 반영 실패";
+    log($t("loraUi.applyFailedError", { error: e.message }), "err");
+    $("loraStat").textContent = $t("loraUi.applyFailed");
   } finally {
-    btn.textContent = lora.dirty ? "LoRA 반영 ●" : "LoRA 반영";
+    btn.textContent = lora.dirty ? $t("loraUi.applyPending") : $t("loraUi.apply");
     btn.disabled = !lora.dirty;
     // 생성 가능 = 드롭다운의 모델이 상주 중 (onModelChange와 같은 기준). 다른 모델이 상주해도 켜지 않는다.
     const ready = !!ditSessions[$("modelSel").value];

@@ -4,6 +4,8 @@
 // 브라우저를 DIRECTML_SWITCH로 켜면 DirectML로 돈다 → 그 옵션이 든 바탕 화면 바로 가기를 만들게 안내한다.
 // 바로 가기는 프로필 폴더를 따로 쓴다: 이미 켜져 있는 브라우저에는 옵션이 먹지 않는데, 폴더가 다르면 따로 켜지기 때문이다(대신 모델을 한 번 새로 받는다).
 // WebNN 플래그도 함께 켜므로 chrome://flags 설정은 필요 없다.
+import { $t } from "./i18n.js";
+
 const DIRECTML_SWITCH = "--webnn-ort-ignore-ihv-eps";
 const BROWSERS = {
   chrome: { brand: "Google Chrome", exe: "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" },
@@ -51,6 +53,6 @@ async function probe() {
 
 let result = null; // 실행기는 브라우저를 다시 켜야 바뀐다 — 한 번만 잰다
 // true = DirectML, false = 아니다(WebNN을 쓰지 않는다), null = 검사 자체가 실패했다(WebNN이 이 정도도 못 돌리면 모델을 올릴 때 이유가 나온다)
-const webnnIsDirectml = () => (result ??= probe().catch((e) => (console.warn("WebNN 실행기 검사 실패:", e), null)));
+const webnnIsDirectml = () => (result ??= probe().catch((e) => (console.warn($t("webnnProvider.probeFailed"), e), null)));
 
 export { shortcutBrowser, shortcutLine, webnnIsDirectml };

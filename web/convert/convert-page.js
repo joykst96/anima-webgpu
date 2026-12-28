@@ -1,8 +1,11 @@
 // 독립 변환 페이지: 로컬 safetensors → (사용자가 고른 폴더 | OPFS 임시 후 다운로드) — 생성 페이지 '사용자 설정'에서 그 파일들을 고른다.
-// 다른 서브도메인에 따로 배포할 수 있다: 이 폴더(convert/) + js/convert-run.js + js/convert-core.js + js/safetensors.js + workers/convert-*.js + css/app.css +
+// 다른 서브도메인에 따로 배포할 수 있다: 이 폴더(convert/) + js/convert-run.js + js/convert-core.js + js/safetensors.js + js/locale.js + js/i18n*.js + js/locales/ + js/theme.js +
+// workers/convert-*.js + css/ +
 // 템플릿 out/dit/animav10_*.onnx·*.lora_manifest.json(매핑표의 graphs·copies). 템플릿 경로는 이 페이지 기준 ../out/dit/ (?templates=로 바꿀 수 있음).
 // 무엇을 어떤 순서로 쓰는지는 js/convert-core.js convertMap이 정한다(Node 도구 tools/convert-folder.mjs와 같은 함수) — 이 파일은 화면과 폴더 고르기만 맡는다.
 // Worker를 띄우는 쪽(매핑표 주소 · 메시지 · 폴더 이름)은 js/convert-run.js — 생성 페이지 '사용자 설정'의 '체크포인트 변환해 넣기'와 같이 쓴다.
+import { $t } from "../js/i18n.js";
+import "../js/i18n-page.js"; // 문구를 다 바꾼 뒤에 돈다
 import { urlSource } from "../js/convert-core.js";
 import { convertFolderName, OFFICIAL_LORA, snaprefConvertible, startConvert, TURBO_LORA } from "../js/convert-run.js";
 
@@ -19,23 +22,23 @@ const TMP = "anima-convert-out";
   if (await snaprefConvertible(TEMPLATE_DIR)) return;
   box.checked = false;
   box.disabled = true;
-  $("convSnaprefNote").textContent = "이 배포에는 참조 이미지용 템플릿 그래프가 없어 만들 수 없습니다.";
+  $("convSnaprefNote").textContent = $t("convertPage.noSnaprefTemplates");
 })();
 
 $("saveMode").textContent = PICK
-  ? "변환을 누르면 저장할 폴더를 고릅니다 — 그 안에 '<이름>_base'(와 '_turbo') 폴더가 생깁니다."
-  : "이 브라우저는 폴더 저장을 지원하지 않아, 변환이 끝나면 파일별 다운로드 링크를 보여 줍니다 (그동안 브라우저 저장소를 임시로 씀).";
+  ? $t("convertPage.pickFolderHint")
+  : $t("convertPage.noFolderSupport");
 
 // ?src=<URL>: 파일 대신 URL에서 읽는다(HTTP Range로 텐서 단위 — 수 GB를 통째로 받지 않음)
 let srcUrl = null;
 if (params.get("src"))
   urlSource(new URL(params.get("src"), location.href).href).then(
-    (s) => ((srcUrl = s), ($("convCkpt").disabled = true), ($("convStat").textContent = `입력: ${s.name} (URL)`), updateButton()),
-    (e) => ($("convStat").textContent = `src 실패: ${e.message}`),
+    (s) => ((srcUrl = s), ($("convCkpt").disabled = true), ($("convStat").textContent = $t("convertPage.inputUrl", { name: s.name })), updateButton()),
+    (e) => ($("convStat").textContent = $t("convertPage.srcFailed", { error: e.message })),
   );
 
 // Turbo LoRA: 기본은 공식 LoRA를 Hugging Face에서 받아 쓰기(js/convert-run.js officialTurboLora), 직접 고른 파일도 된다
-$("convLoraOfficialText").textContent = `공식 ${TURBO_LORA.label} 받아 쓰기 (${(TURBO_LORA.size / 2 ** 20).toFixed(0)}MB)`;
+$("convLoraOfficialText").textContent = $t("convertPage.useOfficialLora", { label: TURBO_LORA.label, mb: (TURBO_LORA.size / 2 ** 20).toFixed(0) });
 function updateButton() {
   const turbo = $("convTurbo").checked,
     pickFile = $("convLoraFile").checked;
@@ -59,7 +62,7 @@ async function showDownloads(dir, folders) {
     const sub = await dir.getDirectoryHandle(name);
     const g = document.createElement("div");
     g.className = "grp";
-    g.textContent = `${name}/ — 같은 폴더에 모두 받아 두세요`;
+    g.textContent = $t("convertPage.saveAllHere", { name });
     box.appendChild(g);
     const entries = [];
     for await (const [n, h] of sub.entries()) if (h.kind === "file") entries.push([n, h]);
@@ -76,7 +79,7 @@ async function showDownloads(dir, folders) {
   }
   const all = document.createElement("button");
   all.className = "secondary";
-  all.textContent = `모두 다운로드 (${links.length}개 — 브라우저가 여러 파일 다운로드 허용을 물을 수 있음)`;
+  all.textContent = $t("convertPage.downloadAll", { n: links.length });
   all.onclick = async () => {
     for (const a of links) {
       a.click();
@@ -85,12 +88,12 @@ async function showDownloads(dir, folders) {
   };
   const clr = document.createElement("button");
   clr.className = "secondary";
-  clr.textContent = "임시 저장 지우기 (다 받은 뒤)";
+  clr.textContent = $t("convertPage.clearTemp");
   clr.onclick = async () => {
     links.forEach((a) => URL.revokeObjectURL(a.href));
     await tmpRoot(true);
     await (await navigator.storage.getDirectory()).removeEntry(TMP).catch(() => {});
-    box.textContent = "임시 저장을 지웠습니다.";
+    box.textContent = $t("convertPage.tempCleared");
   };
   box.append(all, clr);
 }
@@ -106,7 +109,7 @@ $("btnConvert").onclick = async () => {
   try {
     dir = PICK ? await window.showDirectoryPicker({ id: "anima-convert", mode: "readwrite" }) : await tmpRoot(true);
   } catch (e) {
-    stat.textContent = e.name === "AbortError" ? "폴더 선택 취소" : `폴더 열기 실패: ${e.message}`;
+    stat.textContent = e.name === "AbortError" ? $t("convertPage.folderPickCancelled") : $t("convertPage.folderOpenFailed", { error: e.message });
     return;
   }
   $("btnConvert").disabled = true;
@@ -125,11 +128,11 @@ $("btnConvert").onclick = async () => {
     }).done;
     window.__convertResult = { meta, folders, skipped }; // 확인용
     // 템플릿이 서버에 없어 빠진 그래프(없어도 되는 것 — 그림체 모드 · 캐릭터 모드의 빠른 WebNN 그래프): 그 기능만 빠지고 나머지는 동작한다
-    stat.textContent = `완료 ${meta.seconds}s — ${Object.values(folders).join(", ")}` + (skipped.length ? ` (참조 이미지용 그래프 ${skipped.length}개는 서버에 템플릿이 없어 건너뜀)` : "");
-    if (PICK) $("outList").textContent = `저장됨: ${dir.name}/${Object.values(folders).join(`, ${dir.name}/`)}`;
+    stat.textContent = $t("convertPage.done", { seconds: meta.seconds, v: Object.values(folders).join(", "), x: skipped.length ? $t("convertPage.snaprefSkipped", { n: skipped.length }) : "" });
+    if (PICK) $("outList").textContent = $t("convertPage.saved", { name: dir.name, v: Object.values(folders).join(`, ${dir.name}/`) });
     else await showDownloads(dir, folders);
   } catch (e) {
-    stat.textContent = `실패: ${e.message}`;
+    stat.textContent = $t("convertPage.failed", { error: e.message });
   } finally {
     updateButton();
   }

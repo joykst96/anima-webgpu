@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="ko" data-theme="dark">
+<html lang="ko" data-theme="dark" data-i18n-page="convert">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="../css/icon.svg" />
-    <title>Anima 체크포인트 변환</title>
+    <title data-i18n="page.title">Anima 체크포인트 변환</title>
     <script src="../js/theme.js" data-key="anima:theme"></script>
+    <!-- 화면 언어를 정하고(locale.js), 한국어가 아니면 data-i18n* 표시가 있는 글을 바꿔 끼운다(i18n-page.js) -->
+    <script src="../js/locale.js"></script>
+    <script type="module" src="../js/i18n-page.js"></script>
     <link rel="stylesheet" href="../css/tokens.css" />
     <link rel="stylesheet" href="../css/app.css" />
     <style>
@@ -48,49 +51,50 @@
   </head>
   <body>
     <div class="wrap">
-      <h1>Anima 체크포인트 변환</h1>
-      <div class="sub">
+      <button class="icon-btn lang-toggle lang-toggle-page" type="button" data-lang-toggle>EN</button>
+      <h1 data-i18n="page.title">Anima 체크포인트 변환</h1>
+      <div data-i18n-html="page.intro" class="sub">
         Anima 2B(28블록) 계열 DiT <code>.safetensors</code>를 이 브라우저에서 생성 페이지용 ONNX(int8)로 바꿉니다.
         파일은 서버로 올라가지 않습니다. 결과는 ComfyUI 변환 파이프라인과 같은 바이트입니다.
       </div>
       <div class="panel">
-        <label for="convCkpt">체크포인트 (.safetensors)</label>
+        <label data-i18n="ckpt.label" for="convCkpt">체크포인트 (.safetensors)</label>
         <input id="convCkpt" type="file" accept=".safetensors" />
-        <label class="row-chk"><input id="convTurbo" type="checkbox" />Turbo 변형도 만들기</label>
+        <label data-i18n="turbo.also" class="row-chk"><input id="convTurbo" type="checkbox" />Turbo 변형도 만들기</label>
         <!-- Turbo를 켰을 때만 보인다. 공식 LoRA의 이름 · 크기는 convert-page.js가 js/convert-run.js TURBO_LORA로 채운다 -->
         <div class="adv-sub" id="convLoraMode" role="radiogroup" aria-label="Turbo LoRA" hidden>
-          <label class="row-chk"><input id="convLoraOfficial" type="radio" name="convLoraSrc" checked /><span id="convLoraOfficialText">공식 Turbo LoRA 받아 쓰기</span></label>
-          <div class="note">
+          <label class="row-chk"><input id="convLoraOfficial" type="radio" name="convLoraSrc" checked /><span data-i18n="turbo.official" id="convLoraOfficialText">공식 Turbo LoRA 받아 쓰기</span></label>
+          <div data-i18n-html="turbo.officialNote" class="note">
             <a class="link" href="https://huggingface.co/circlestone-labs/Anima-Official-LoRAs" target="_blank" rel="noopener">Hugging Face</a
             >에서 이 브라우저가 직접 받아 브라우저 저장소에 보관합니다(처음 한 번만 받습니다).
           </div>
-          <label class="row-chk"><input id="convLoraFile" type="radio" name="convLoraSrc" />LoRA 파일 직접 고르기</label>
+          <label data-i18n="turbo.pickFile" class="row-chk"><input id="convLoraFile" type="radio" name="convLoraSrc" />LoRA 파일 직접 고르기</label>
           <input id="convLora" type="file" accept=".safetensors" disabled />
         </div>
-        <label class="row-chk"><input id="convWebnn" type="checkbox" />WebNN fp16 파일도 만들기 (변형당 3.7GB 추가)</label>
-        <label class="row-chk"><input id="convWebnn8" type="checkbox" />WebNN int8 (ConvRot) 파일도 만들기 (변형당 2.1GB 추가)</label>
-        <div class="note">
+        <label data-i18n="webnn.fp16" class="row-chk"><input id="convWebnn" type="checkbox" />WebNN fp16 파일도 만들기 (변형당 3.7GB 추가)</label>
+        <label data-i18n="webnn.int8" class="row-chk"><input id="convWebnn8" type="checkbox" />WebNN int8 (ConvRot) 파일도 만들기 (변형당 2.1GB 추가)</label>
+        <div data-i18n="webnn.note" class="note">
           생성 페이지 고급 옵션의 연산 정밀도 'WebNN (실험)'에서 쓰는 그래프·가중치(NegPip·LoRA 슬롯·Spectrum용 포함)를 같은 폴더에 더합니다.
           fp16과 int8은 같은 옵션 안의 'fp16 가중치'·'int8 가중치 (ConvRot)'에 대응하며, 둘 중 하나만 만들어도 됩니다.
           int8은 가중치를 회전한 뒤 양자화하는 계산이 더해져 변환이 더 걸립니다.
         </div>
-        <label class="row-chk"><input id="convSnapref" type="checkbox" checked />참조 이미지(SnapRef)용 그래프도 만들기 (변형당 약 50MB 추가, WebNN용 파일을 만들면 종류마다 약 270MB 더)</label>
-        <div class="note" id="convSnaprefNote">
+        <label data-i18n="snapref.also" class="row-chk"><input id="convSnapref" type="checkbox" checked />참조 이미지(SnapRef)용 그래프도 만들기 (변형당 약 50MB 추가, WebNN용 파일을 만들면 종류마다 약 270MB 더)</label>
+        <div data-i18n="snapref.note" class="note" id="convSnaprefNote">
           생성 페이지의 '참조 이미지'(올린 그림의 캐릭터·그림체를 따라 그리기)를 이 모델에서도 쓸 수 있게 합니다.
           가중치는 더 만들지 않고 같은 가중치를 쓰는 그래프만 더하므로 변환 시간은 거의 늘지 않습니다.
           WebNN용 파일을 함께 만들면 WebNN에서 참조 이미지를 쓰는 그래프도 같이 만듭니다.
         </div>
-        <label for="convName">결과 폴더 이름</label>
-        <input id="convName" type="text" placeholder="비우면 체크포인트 파일 이름" />
-        <button id="btnConvert" disabled>변환</button>
+        <label data-i18n="folder.label" for="convName">결과 폴더 이름</label>
+        <input data-i18n-placeholder="folder.placeholder" id="convName" type="text" placeholder="비우면 체크포인트 파일 이름" />
+        <button data-i18n="convert.button" id="btnConvert" disabled>변환</button>
         <div class="note" id="saveMode"></div>
         <div class="bar"><i id="convBar"></i></div>
         <div id="convStat" class="stats"></div>
         <div id="outList" class="stats"></div>
       </div>
       <div class="panel">
-        <h2>생성 페이지에서 쓰기</h2>
-        <div class="note note-md">
+        <h2 data-i18n="use.heading">생성 페이지에서 쓰기</h2>
+        <div data-i18n-html="use.body" class="note note-md">
           모델 → <b>사용자 설정 (직접 지정)</b> → <b>모델 폴더 선택</b>에서 결과 폴더(<code>…_base</code> 또는
           <code>…_turbo</code>)나 그 상위 폴더를 고르고, 목록에서 모델을 골라 모델 로드. LoRA·'빠르게' 모드도 서버 모델과 똑같이 동작합니다.
           크기는 변형당 2.3GB(Turbo 포함 4.6GB). WebNN용 파일을 함께 만들었으면 fp16은 3.7GB, int8은 2.1GB가 더해지고,

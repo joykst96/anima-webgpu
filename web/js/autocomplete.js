@@ -1,4 +1,5 @@
 // 태그 자동완성 (Danbooru + 한글 alias, 전부 로컬)
+import { $t, workerUrl } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { LIST_MESSAGES, extractId, fetchMeta, getUser, searchList, userList } from "./wildcard.js";
 import { handleWeightKey } from "./prompt-weight.js";
@@ -58,7 +59,7 @@ async function acIdbSet(key, val) {
       tx.onerror = () => reject(tx.error);
     });
   } catch (e) {
-    console.warn("자동완성 캐시 저장 실패:", e);
+    console.warn($t("autocomplete.cacheSaveFailed"), e);
   }
 }
 
@@ -83,12 +84,12 @@ async function acEnsureLoaded() {
         ac.bigram.set(cached.bigramKeys[i], cached.bigramVals[i]);
       ac.ready = true;
       ac.loading = false;
-      log(`태그 자동완성 준비됨 (캐시 ${ac.tags.length}개)`, "ok");
+      log($t("autocomplete.readyCached", { n: ac.tags.length }), "ok");
       return;
     }
     // 2) Worker로 CSV 파싱 + 인덱스 빌드
-    log("태그 자동완성 데이터 빌드 중... (최초 1회)", "dim");
-    const wk = new Worker(new URL("../workers/tag-worker.js", import.meta.url), {
+    log($t("autocomplete.building"), "dim");
+    const wk = new Worker(workerUrl("tag-worker.js"), {
       type: "module",
     });
     const result = await new Promise((resolve, reject) => {
@@ -97,7 +98,7 @@ async function acEnsureLoaded() {
         if (m.type === "done") resolve(m);
         else if (m.type === "error") reject(new Error(m.message));
       };
-      wk.onerror = (e) => reject(new Error(e.message || "worker 오류"));
+      wk.onerror = (e) => reject(new Error(e.message || $t("autocomplete.workerError")));
       // Worker는 blob: URL에서 실행돼 상대경로 base가 없으므로 절대 URL로 변환해 전달
       wk.postMessage({ url: new URL(AC_CSV_URL, location.href).href });
     });
@@ -107,7 +108,7 @@ async function acEnsureLoaded() {
     for (let i = 0; i < result.bigramKeys.length; i++)
       ac.bigram.set(result.bigramKeys[i], result.bigramVals[i]);
     ac.ready = true;
-    log(`태그 자동완성 준비됨 (${ac.tags.length}개)`, "ok");
+    log($t("autocomplete.ready", { n: ac.tags.length }), "ok");
     // 3) IndexedDB에 직렬화 저장 (다음 방문 즉시)
     acIdbSet("data", {
       tags: result.tags,
@@ -115,7 +116,7 @@ async function acEnsureLoaded() {
       bigramVals: result.bigramVals,
     });
   } catch (e) {
-    log(`태그 자동완성 로드 실패: ${e.message}`, "err");
+    log($t("autocomplete.loadFailed", { error: e.message }), "err");
   } finally {
     ac.loading = false;
   }
@@ -271,7 +272,7 @@ function makeAutocomplete(taId, popId) {
           return (
             `<div class="ac-item${i === active ? " active" : ""}" data-i="${i}">` +
             `<div class="ac-row1"><span class="ac-tag">${acHighlight(r.name, r.byId ? "" : q.trim())}</span></div>` +
-            `<div class="ac-row2"><span class="ac-badge ac-badge-cat">와일드카드</span>` +
+            `<div class="ac-row2"><span class="ac-badge ac-badge-cat">${$t("autocomplete.wildcardBadge")}</span>` +
             `<span class="ac-alias">${acEscape(r.byId ? r.owner : r.description)}</span></div>` +
             `</div>`
           );
@@ -348,7 +349,7 @@ function makeAutocomplete(taId, popId) {
     const found = searchList(list.items, ref.query).map((w) => ({ ...w, ref: true }));
     if (meta) found.unshift({ ...meta, ref: true, byId: true });
     if (!found.length) {
-      const msg = id ? "그 ID의 와일드카드를 찾지 못했습니다" : (LIST_MESSAGES[list.state] ?? "맞는 와일드카드가 없습니다");
+      const msg = id ? $t("autocomplete.wildcardIdNotFound") : (LIST_MESSAGES[list.state] ?? $t("autocomplete.noMatchingWildcard"));
       pop.innerHTML = `<div class="ac-status">${acEscape(msg)}</div>`;
       return;
     }

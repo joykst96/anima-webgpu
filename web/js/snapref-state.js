@@ -11,6 +11,7 @@
 // 타깃용 그래프는 늘어난 입력을 전부 0(참조 길이 0)으로 주면 원래 그래프와 같은 값을 낸다.
 // WebNN(<dit>_wnnd…_srT.onnx / _srR.onnx)은 형상이 고정이라 참조 길이 0을 못 받는다 → 타깃용 그래프는 참조를 쓰는 장에서만 올리고
 // (참조 토큰 수까지 고정), pos_off·mode_vec·lora_scale3은 그래프에 상수로 굳혀 있다. K/V 레이아웃도 다르다(snapref.js의 WebNN 절).
+import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";
 import { HAS_F16, ort } from "./ort.js";
 
@@ -61,7 +62,7 @@ const snap = {
 async function adapterInfo() {
   if (!snap.info) {
     const res = await fetch(PATHS.snapref.adapter + ".json");
-    if (!res.ok) throw new Error(`어댑터 정보(${PATHS.snapref.adapter}.json)를 받지 못함: ${res.status}`);
+    if (!res.ok) throw new Error($t("snaprefState.adapterInfoFailed", { adapter: PATHS.snapref.adapter, status: res.status }));
     snap.info = await res.json();
   }
   return snap.info;
@@ -86,7 +87,7 @@ async function snaprefBins(sm) {
     if (!info.layout) return { path, url: dir + path };
     const kind = binKind(path),
       entries = path === sm.bin ? sm.entries : Object.values(sm.branch ?? {}).find((b) => b.bin === path)?.entries;
-    if (!sameLayout(entries, info.layout[kind])) throw new Error(`참조 이미지 — 이 그래프의 전용 LoRA 배치(${path})가 지금 어댑터(${name})와 다름`);
+    if (!sameLayout(entries, info.layout[kind])) throw new Error($t("snaprefState.loraLayoutMismatch", { path, name }));
     return { path, url: `${dir}${name}.${kind}.bin` };
   });
 }

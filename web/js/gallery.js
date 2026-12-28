@@ -1,4 +1,5 @@
 // 결과 갤러리·라이트박스·ZIP 저장·폴더 자동저장
+import { $t } from "./i18n.js";
 import { $, askDialog, log } from "./dom.js";
 import { genQueue, jobState } from "./queue-state.js";
 import { acEscape } from "./autocomplete.js";
@@ -48,7 +49,7 @@ async function scanCounterBase(dir, prefix) {
       }
     }
   } catch (e) {
-    console.warn("폴더 스캔 실패:", e);
+    console.warn($t("gallery.folderScanFailed"), e);
   }
   return max + 1;
 }
@@ -59,7 +60,7 @@ function updateSaveModeUI() {
   const txt = ind.querySelector(".sm-txt");
   if (folderMode.active) {
     ind.classList.add("folder");
-    txt.innerHTML = `폴더 자동저장 · <span class="sm-name">${acEscape(folderMode.dir.name)}</span>`;
+    txt.innerHTML = $t("gallery.autoSaveIndicator", { acEscape: acEscape(folderMode.dir.name) });
     wrap.classList.add("on");
     $("btnPickDir").disabled = true;
     $("savePrefix").value = folderMode.prefix;
@@ -67,8 +68,8 @@ function updateSaveModeUI() {
   } else {
     ind.classList.remove("folder");
     txt.textContent = HAS_FS_ACCESS
-      ? "세션 저장 (수동)"
-      : "세션 저장 (이 브라우저는 폴더 저장 미지원)";
+      ? $t("gallery.sessionManual")
+      : $t("gallery.sessionNoFolder");
     wrap.classList.remove("on");
   }
   ind.title = txt.textContent; // 좁으면 말줄임되므로 전체 글을 툴팁으로
@@ -96,13 +97,13 @@ function refreshPickDirBtn() {
 async function pickFolder() {
   if (!HAS_FS_ACCESS) {
     log(
-      "이 브라우저는 폴더 저장을 지원하지 않습니다 (Chrome/Edge 계열 필요)",
+      $t("gallery.folderUnsupported"),
       "err",
     );
     return;
   }
   if (!canPickFolder()) {
-    log("폴더는 첫 생성 전에만 지정할 수 있습니다", "err");
+    log($t("gallery.folderOnlyBeforeFirst"), "err");
     return;
   }
   let dir;
@@ -119,12 +120,12 @@ async function pickFolder() {
       if (p !== "granted" && dir.requestPermission)
         p = await dir.requestPermission({ mode: "readwrite" });
       if (p !== "granted") {
-        log("폴더 쓰기 권한이 거부되었습니다", "err");
+        log($t("gallery.writeDenied"), "err");
         return;
       }
     }
   } catch (e) {
-    log("폴더 권한 확인 실패: " + e.message, "err");
+    log($t("gallery.permissionCheckFailed", { error: e.message }), "err");
     return;
   }
   folderMode.dir = dir;
@@ -136,9 +137,9 @@ async function pickFolder() {
   // 폴더 모드에선 '현재 이미지 저장'이 무의미 → 자동저장 안내로 대체
   const bs = $("btnSave");
   bs.disabled = true;
-  bs.textContent = "자동으로 저장됩니다";
+  bs.textContent = $t("gallery.savedAutomatically");
   log(
-    `폴더 자동저장 ON — '${dir.name}' · ${fileNameFor(folderMode.prefix, folderMode.counter)}부터`,
+    $t("gallery.autoSaveOn", { name: dir.name, fileNameFor: fileNameFor(folderMode.prefix, folderMode.counter) }),
     "ok",
   );
 }
@@ -147,7 +148,7 @@ async function pickFolder() {
 function canvasToBlob(canvas) {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("toBlob 실패"))),
+      (b) => (b ? resolve(b) : reject(new Error($t("gallery.toBlobFailed")))),
       "image/png",
     );
   });
@@ -183,7 +184,7 @@ function renderThumb(item) {
   del.type = "button";
   del.className = "del";
   del.textContent = "×";
-  del.title = item.fileName ? "저장된 파일까지 삭제" : "이 결과 삭제";
+  del.title = item.fileName ? $t("gallery.deleteWithFile") : $t("gallery.deleteResult");
   del.setAttribute("aria-label", `${del.title}: ${item.fileName || item.meta}`);
   del.onclick = async () => {
     if (item.fileName && !(await confirmFileDelete(item))) return;
@@ -328,7 +329,7 @@ function removeFromGallery(item) {
   if (item.fileName && folderMode.dir) {
     folderMode.dir
       .removeEntry(item.fileName)
-      .catch((e) => log(`파일 삭제 실패: ${item.fileName} (${e.message})`, "err"));
+      .catch((e) => log($t("gallery.deleteFileFailed", { fileName: item.fileName, error: e.message }), "err"));
   }
   if (item.objectUrl) {
     try {
@@ -383,13 +384,13 @@ function updateGalleryBar() {
   if (gallery.length) {
     cv.tabIndex = 0;
     cv.setAttribute("role", "button");
-    cv.setAttribute("aria-label", "그림 크게 보기");
+    cv.setAttribute("aria-label", $t("gallery.viewFull"));
   } else for (const a of ["tabindex", "role", "aria-label"]) cv.removeAttribute(a);
   const btn = $("btnSaveAll");
   if (!btn) return;
   btn.disabled = gallery.length < 1;
   btn.textContent =
-    gallery.length > 0 ? `전체 저장 (${gallery.length})` : "전체 저장";
+    gallery.length > 0 ? $t("gallery.saveAllCount", { n: gallery.length }) : $t("gallery.saveAll");
 }
 
 // 전체 결과를 ZIP으로 묶어 다운로드. JSZip은 다운로드 시점에만 CDN에서 동적 로드.
@@ -403,8 +404,8 @@ function loadJSZip() {
     s.onload = () =>
       window.JSZip
         ? resolve(window.JSZip)
-        : reject(new Error("JSZip 전역 없음"));
-    s.onerror = () => reject(new Error("JSZip 스크립트 로드 실패"));
+        : reject(new Error($t("gallery.jszipMissing")));
+    s.onerror = () => reject(new Error($t("gallery.jszipLoadFailed")));
     document.head.appendChild(s);
   });
   return _jszipLoading;
@@ -430,7 +431,7 @@ async function downloadAllZip(btn) {
   if (gallery.length < 1) return;
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "ZIP 준비 중...";
+  btn.textContent = $t("gallery.zipPreparing");
   try {
     const blob = await buildGalleryZip(gallery);
     const a = document.createElement("a");
@@ -440,7 +441,7 @@ async function downloadAllZip(btn) {
     URL.revokeObjectURL(a.href);
     btn.textContent = orig;
   } catch (e) {
-    log("ZIP 저장 실패: " + e.message, "err");
+    log($t("gallery.zipFailed", { error: e.message }), "err");
     btn.textContent = orig;
   } finally {
     btn.disabled = false;
@@ -461,7 +462,7 @@ export function initFolderMode() {
     if (my !== _prefixScanSeq) return; // 더 최신 스캔이 있으면 폐기
     $("savePrefixEg").textContent = `_${pad5(folderMode.counter)}.png`;
     log(
-      `접두사 '${clean}' — ${fileNameFor(clean, folderMode.counter)}부터 저장`,
+      $t("gallery.prefixChanged", { clean, fileNameFor: fileNameFor(clean, folderMode.counter) }),
       "dim",
     );
   });

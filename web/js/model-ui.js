@@ -1,4 +1,5 @@
 // 모델 선택에 따른 설정·NegPip/CFG UI 상태
+import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { MODELS } from "./config.js";
 import { ditSessions, sess } from "./loader.js";
@@ -30,14 +31,14 @@ function updateModelUI() {
     neg.disabled = false; // 터보여도 CFG>1이면 부정칸 활성
     neg.placeholder = "";
     chk.parentElement.title =
-      "CFG>1에서는 일반 부정 프롬프트가 동작하므로 NegPip 불필요";
+      $t("modelUi.negpipNotNeeded");
   } else {
     chk.disabled = false;
     nw.disabled = !chk.checked;
     neg.disabled = !chk.checked; // CFG=1: NegPip 없으면 부정 프롬프트 무시되므로 비활성
     neg.placeholder = chk.checked
       ? ""
-      : "CFG=1에서는 NegPip 체크 시에만 부정 프롬프트가 적용됩니다";
+      : $t("modelUi.negativeNeedsNegpip");
     chk.parentElement.title = "";
   }
 }
@@ -57,11 +58,11 @@ function onModelChange() {
   if (ditSessions[key]) {
     sess.dit = ditSessions[key];
     $("btnGen").disabled = false;
-    $("loadStat").textContent = `${MODELS[key].label} 준비됨`;
+    $("loadStat").textContent = $t("modelUi.ready", { label: MODELS[key].label });
   } else {
     $("btnGen").disabled = true;
     $("loadStat").textContent =
-      `${MODELS[key].label} 가중치 필요 — 모델 로드 버튼 클릭`;
+      $t("modelUi.needsWeights", { label: MODELS[key].label });
   }
   // 반영 안 된 LoRA 변경이 있으면 문구를 기본 '변경됨'으로 되돌린다
   // (미로드 모델에서 반영을 시도했을 때의 안내가 모델을 바꾼 뒤에도 남지 않도록)

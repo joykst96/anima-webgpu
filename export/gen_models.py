@@ -19,7 +19,8 @@ config.js 모드 (대상이 .js) — 배포별 차이는 이 파일 하나로 �
                                   convert_url이 없으면 "" → 페이지 기본값 convert/,
                                   tag_helper_url이 없으면 "" → 태그 도우미 배지 숨김,
                                   wakaaka_url이 없으면 "" → 프롬프트의 ${와일드카드} 참조를 쓰지 않음({a|b}만),
-                                  sources_title이 없으면 "파인튜닝 모델 출처")
+                                  sources_title이 없으면 "파인튜닝 모델 출처"(영어 화면은 "Fine-tuned model sources").
+                                  label · label_suffix · sources_title은 문자열 또는 { ko: …, en: … })
 
 레거시 html 모드 (대상이 .html, 모듈 분리 이전의 단일 index.html) 교체 대상:
   MODELS:START..END            — MODELS 맵 항목 (custom은 마커 밖이라 보존)
@@ -43,6 +44,7 @@ try:
 except ImportError:
     sys.exit("ERROR: PyYAML이 필요합니다.  pip install pyyaml")
 
+DEFAULT_SOURCES_TITLE = {"ko": "파인튜닝 모델 출처", "en": "Fine-tuned model sources"}
 VARIANT_INFIX = {"base": "dit_dyn32", "turbo": "dit_turbo32"}
 
 
@@ -56,6 +58,26 @@ def dit_paths(key, variant):
 def js_str(s):
     """JS 문자열 리터럴로 안전 인코딩 (큰따옴표 이스케이프)."""
     return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def localized(v):
+    """글 → {언어: 글}. yml에는 문자열(모든 언어에 같은 글) 또는 { ko: …, en: … }로 적는다."""
+    return dict(v) if isinstance(v, dict) else {"ko": str(v)}
+
+
+def js_text(v):
+    """언어별 글을 JS 값으로: 언어가 하나거나 글이 모두 같으면 문자열, 아니면 { ko: "…", en: "…" } (페이지는 js/i18n.js localText로 읽는다)."""
+    texts = localized(v)
+    if len(set(texts.values())) == 1:
+        return js_str(next(iter(texts.values())))
+    return "{ " + ", ".join(f"{lang}: {js_str(s)}" for lang, s in texts.items()) + " }"
+
+
+def join_text(a, b):
+    """언어별로 'a b'를 잇는다. 한쪽에 없는 언어는 그쪽의 한국어(없으면 첫 글)로 채운다."""
+    a, b = localized(a), localized(b)
+    pick = lambda t, lang: t.get(lang, t.get("ko", next(iter(t.values()))))
+    return {lang: f"{pick(a, lang)} {pick(b, lang)}".strip() for lang in dict.fromkeys([*a, *b])}
 
 
 def build_model_entries(cfg):
@@ -88,10 +110,10 @@ def build_model_entries(cfg):
             if "label" in ov:
                 label_core = ov["label"]
             elif variant == "turbo":
-                label_core = base_label + "+Turbo"
+                label_core = {lang: s + "+Turbo" for lang, s in localized(base_label).items()}
             else:
                 label_core = base_label
-            label = (label_core + " " + suffix).strip()
+            label = join_text(label_core, suffix)
 
             dit, dit_lora = dit_paths(key, variant)
             # 경로 직접 지정(override) 허용
@@ -125,7 +147,7 @@ def render_models_js(entries, base=HTML_INDENT):
     lines = []
     for mk, f in entries:
         lines.append(f"{base}  {mk}: {{")
-        lines.append(f"{base}    label: {js_str(f['label'])},")
+        lines.append(f"{base}    label: {js_text(f['label'])},")
         lines.append(f"{base}    dit: {js_str(f['dit'])},")
         lines.append(f"{base}    ditLora: {js_str(f['ditLora'])},")
         lines.append(f"{base}    steps: {f['steps']},")
@@ -143,7 +165,7 @@ def render_options_html(options, selected):
     lines = []
     for mk, label in options:
         sel = " selected" if mk == selected else ""
-        lines.append(f'                <option value="{mk}"{sel}>{html.escape(label)}</option>')
+        lines.append(f'                <option value="{mk}"{sel}>{html.escape(localized(label).get('ko', ''))}</option>')
     return "\n".join(lines)
 
 
@@ -190,9 +212,9 @@ def render_site_js(cfg, selected):
     lines += ["};", "const MODEL_SOURCES = ["]
     for m in cfg["models"]:
         if m.get("source"):
-            lines.append(f"  {{ label: {js_str(m.get('label', m['key']))}, url: {js_str(m['source'])} }},")
+            lines.append(f"  {{ label: {js_text(m.get('label', m['key']))}, url: {js_str(m['source'])} }},")
     lines.append("];")
-    lines.append(f"const MODEL_SOURCES_TITLE = {js_str(cfg.get('sources_title') or '파인튜닝 모델 출처')};")
+    lines.append(f"const MODEL_SOURCES_TITLE = {js_text(cfg.get('sources_title') or DEFAULT_SOURCES_TITLE)};")
     lines.append(f"const CONVERT_URL = {js_str(cfg.get('convert_url') or '')};")
     lines.append(f"const TAG_HELPER_URL = {js_str(cfg.get('tag_helper_url') or '')};")
     lines.append(f"const WAKAAKA_URL = {js_str((cfg.get('wakaaka_url') or '').rstrip('/'))};")
@@ -218,7 +240,7 @@ def render_footer_html(cfg):
             label = m.get("label", m["key"])
             links.append(
                 f'        <a href="{html.escape(src)}" target="_blank" '
-                f'rel="noopener">{html.escape(label)}</a>'
+                f'rel="noopener">{html.escape(localized(label).get('ko', ''))}</a>'
             )
     # source가 하나도 없으면 빈 문자열을 반환해 마커 사이를 비운다
     # (None을 반환하면 마커를 안 건드려 이전 링크가 남는 버그가 됨).

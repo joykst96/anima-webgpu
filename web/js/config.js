@@ -13,7 +13,7 @@ const PATHS = {
 const MODELS = {
   // MODELS:START (gen_models.py 자동생성 — 직접 수정 금지)
   anima_base: {
-    label: "Anima (베이스 · 30스텝 · CFG 5)",
+    label: { ko: "Anima (베이스 · 30스텝 · CFG 5)", en: "Anima (Base · 30 steps · CFG 5)" },
     dit: "out/dit/anima_dit_dyn32_q8a4fns.onnx",
     ditLora: "out/dit/anima_dit_dyn32_q8a4fnLs.onnx",
     steps: 30,
@@ -22,7 +22,7 @@ const MODELS = {
     scheduler: "simple",
   },
   anima_turbo: {
-    label: "Anima+Turbo v0.2 (8스텝 · CFG 1)",
+    label: { ko: "Anima+Turbo v0.2 (8스텝 · CFG 1)", en: "Anima+Turbo v0.2 (8 steps · CFG 1)" },
     dit: "out/dit/anima_dit_turbo32_q8a4fns.onnx",
     ditLora: "out/dit/anima_dit_turbo32_q8a4fnLs.onnx",
     steps: 8,
@@ -51,7 +51,7 @@ const PROMPT_DEFAULTS = {
 };
 const MODEL_SOURCES = [
 ];
-const MODEL_SOURCES_TITLE = "파인튜닝 모델 출처";
+const MODEL_SOURCES_TITLE = { ko: "파인튜닝 모델 출처", en: "Fine-tuned model sources" };
 const CONVERT_URL = "";
 const TAG_HELPER_URL = "";
 const WAKAAKA_URL = "";

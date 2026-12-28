@@ -9,6 +9,7 @@
 //   - Turbo LoRA 병합: ComfyUI ModelPatcher가 이 GPU에서 쓰는 lora_compute_dtype=fp16 경로
 //     (w16 = fp16(w), d = fp32 순차합 B·A, w' = fp16(w16 + fp16(d)) → fp32 저장)
 
+import { $t } from "./i18n.js";
 import { classifyLoraKey, f16bits, f16toF32, readSafetensorsHeader, tensorF32 } from "./safetensors.js";
 // fp16 변환 · safetensors 읽기 · LoRA 키 대응은 생성 페이지와 같은 모듈(safetensors.js)을 쓴다 — 여기에 따로 두지 않는다.
 export { f16bits, f16toF32, readSafetensorsHeader };
@@ -22,10 +23,10 @@ export function sourceReader(src) {
     const r = await fetch(src.url, { headers: { range: `bytes=${off}-${off + len - 1}` } });
     if (r.status !== 206) {
       r.body?.cancel();
-      throw new Error(`${src.name}: 서버가 Range 요청을 지원하지 않음 (HTTP ${r.status})`);
+      throw new Error($t("convertCore.rangeUnsupported", { name: src.name, status: r.status }));
     }
     const b = new Uint8Array(await r.arrayBuffer());
-    if (b.length !== len) throw new Error(`${src.name}: ${off}에서 ${len}B 요청, ${b.length}B 받음`);
+    if (b.length !== len) throw new Error($t("convertCore.rangeShortRead", { name: src.name, off, len, n: b.length }));
     return b;
   };
 }
@@ -34,7 +35,7 @@ export async function urlSource(url) {
   const r = await fetch(url, { headers: { range: "bytes=0-0" } });
   r.body?.cancel();
   const size = +(r.headers.get("content-range") || "").split("/")[1];
-  if (r.status !== 206 || !size) throw new Error(`${url}: Range 요청 미지원 (HTTP ${r.status})`);
+  if (r.status !== 206 || !size) throw new Error($t("convertCore.urlRangeUnsupported", { url, status: r.status }));
   return { url, size, name: decodeURIComponent(new URL(url).pathname.split("/").pop()) };
 }
 
@@ -48,7 +49,7 @@ export async function readTensorF32(read, t) {
 // (ComfyUI 저장본 'model.diffusion_model.', 접두어 없음 등) → 't_embedding_norm.weight'로 앞부분을 찾는다.
 export function ckptPrefix(tensors) {
   const hits = [...tensors.keys()].filter((k) => k.endsWith("t_embedding_norm.weight") && !k.includes("llm_adapter"));
-  if (hits.length !== 1) throw new Error("Anima DiT 체크포인트가 아님 (t_embedding_norm.weight 없음)");
+  if (hits.length !== 1) throw new Error($t("convertCore.notAnimaDit"));
   return hits[0].slice(0, -"t_embedding_norm.weight".length);
 }
 
@@ -56,11 +57,11 @@ export function checkCkpt(map, tensors, prefix) {
   const bad = [];
   for (const [k, shape] of Object.entries(map.keys)) {
     const t = tensors.get(prefix + k.slice(4));
-    if (!t) bad.push(`${k} 없음`);
-    else if (t.shape.join(",") !== shape.join(",")) bad.push(`${k} 모양 ${t.shape} ≠ ${shape}`);
+    if (!t) bad.push($t("convertCore.tensorMissing", { k }));
+    else if (t.shape.join(",") !== shape.join(",")) bad.push($t("convertCore.tensorShape", { k, shape: t.shape, shape2: shape }));
     else if (!["BF16", "F16", "F32"].includes(t.dtype)) bad.push(`${k} dtype ${t.dtype}`);
   }
-  if (bad.length) throw new Error(`Anima 2B(28블록) 구조와 다름: ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ` 외 ${bad.length - 5}개` : ""}`);
+  if (bad.length) throw new Error($t("convertCore.structureMismatch", { v: bad.slice(0, 5).join(", "), x: bad.length > 5 ? $t("convertCore.structureMore", { v: bad.length - 5 }) : "" }));
 }
 
 // LoRA 키 → 매핑표 키 ('blocks_0_self_attn_q_proj' → 'net.blocks.0.self_attn.q_proj.weight'). 키 분류는 safetensors.js classifyLoraKey.
@@ -81,7 +82,7 @@ export function loraModules(map, loraTensors) {
     m[role] = t;
     mods.set(key, m);
   }
-  for (const [k, m] of mods) if (!m.up || !m.down) throw new Error(`LoRA ${k}: up/down 짝이 없음`);
+  for (const [k, m] of mods) if (!m.up || !m.down) throw new Error($t("convertCore.loraUnpaired", { k }));
   return { mods, skipped };
 }
 
@@ -230,7 +231,7 @@ export function tensorBytes(w, shape, kind) {
     case "f32r16T":
       return new Uint8Array(roundF16(transpose(w, shape[0], shape[1])).buffer);
   }
-  throw new Error(`알 수 없는 kind ${kind}`);
+  throw new Error($t("convertCore.unknownKind", { kind }));
 }
 
 function b64(s) {
@@ -256,12 +257,12 @@ export async function planConvert(map, read, loraRead, graphs = map.graphs) {
   let mods = null;
   if (loraRead) {
     mods = loraModules(map, await readSafetensorsHeader(loraRead)).mods;
-    if (!mods.size) throw new Error("LoRA에 DiT 모듈이 없음");
+    if (!mods.size) throw new Error($t("convertCore.loraNoDit"));
     for (const [key, m] of mods) {
       const [N, K] = map.keys[key] || [];
       const r = m.down.shape[0];
       if (map.keys[key].length !== 2 || m.up.shape.join() !== `${N},${r}` || m.down.shape.join() !== `${r},${K}`)
-        throw new Error(`LoRA ${key} 모양 불일치`);
+        throw new Error($t("convertCore.loraShape", { key }));
     }
   }
   const inlineKeys = new Set();
@@ -330,7 +331,7 @@ export async function computeJob(job, { read, loraRead, variants, strength = 1.0
 //   반환: { patches: {graphKey: [{offset,length,bytes}]}, loraModules } — 인라인 패치는 템플릿을 받는 쪽이 적용
 export async function convertDit({ map, read, lora, outs, onProgress = () => {}, compute, concurrency = 1, graphs = map.graphs }) {
   const variants = Object.keys(outs);
-  if (variants.includes("turbo") && !lora) throw new Error("Turbo 변환에는 LoRA가 필요");
+  if (variants.includes("turbo") && !lora) throw new Error($t("convertCore.turboNeedsLora"));
   const plan = await planConvert(map, read, variants.includes("turbo") ? lora.read : null, graphs);
   compute ??= (job) => computeJob(job, { read, loraRead: lora?.read, variants, strength: lora?.strength, block: map.block });
 
@@ -376,7 +377,7 @@ export async function convertDit({ map, read, lora, outs, onProgress = () => {},
 export function patchGraph(template, patches) {
   const out = template.slice();
   for (const p of patches) {
-    if (p.bytes.length !== p.length) throw new Error("패치 길이 불일치");
+    if (p.bytes.length !== p.length) throw new Error($t("convertCore.patchLength"));
     out.set(p.bytes, p.offset);
   }
   return out;
@@ -447,11 +448,11 @@ export async function convertMap({ map, variants, read, lora, io, snapref = fals
     for (const g of plans[v].graphs) {
       const b = await io.template(g.file);
       if (!b) {
-        if (!g.optional) throw new Error(`템플릿 그래프가 없음: ${g.file}`);
+        if (!g.optional) throw new Error($t("convertCore.templateGraphMissing", { file: g.file }));
         skipped.push(g.file);
         continue;
       }
-      if ((await io.sha1(b)) !== g.sha1) throw new Error(`템플릿 그래프가 매핑표와 다름: ${g.file}`);
+      if ((await io.sha1(b)) !== g.sha1) throw new Error($t("convertCore.templateGraphDiffers", { file: g.file }));
       templates[g.key] = b;
       graphs[g.key] = all[g.key];
     }
@@ -461,7 +462,7 @@ export async function convertMap({ map, variants, read, lora, io, snapref = fals
       if (skipped.some((f) => c.file.startsWith(f + "."))) continue;
       const b = await io.template(c.file);
       if (!b) {
-        if (!c.optional) throw new Error(`템플릿 파일이 없음: ${c.file}`);
+        if (!c.optional) throw new Error($t("convertCore.templateFileMissing", { file: c.file }));
         skipped.push(c.file);
         continue;
       }

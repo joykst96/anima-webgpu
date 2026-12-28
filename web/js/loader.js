@@ -1,4 +1,5 @@
 // 모델 다운로드·OPFS 캐시·세션 생성·단일 상주 로드
+import { $t, workerUrl } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { MODELS, PATHS } from "./config.js";
 import { loadTokenizer } from "./tokenizer.js";
@@ -82,7 +83,7 @@ function fetchPacked(url, expected, onProgress, src = url, stall = 0) {
       clearTimeout(timer);
       if (stall) timer = setTimeout(() => end(reject, new Error(STALL_MSG)), stall);
     };
-    const wk = new Worker(new URL("../workers/unpack-worker.js", import.meta.url), { type: "module" });
+    const wk = new Worker(workerUrl("unpack-worker.js"), { type: "module" });
     const end = (fn, v) => {
       clearTimeout(timer);
       wk.terminate();
@@ -97,7 +98,7 @@ function fetchPacked(url, expected, onProgress, src = url, stall = 0) {
       cacheStats.downloaded += data.bytes; // 실제로 받은 양(압축된 크기)
       if (data.total) onProgress(Math.min(1, got / data.total));
     };
-    wk.onerror = (e) => end(reject, new Error(e.message || "압축 해제 워커 오류"));
+    wk.onerror = (e) => end(reject, new Error(e.message || $t("loader.unpackWorkerError")));
     alive();
     wk.postMessage({ url: new URL(src + PACK_SUFFIX, document.baseURI).href, expected });
   });
@@ -105,7 +106,7 @@ function fetchPacked(url, expected, onProgress, src = url, stall = 0) {
 
 // 큰 가중치를 두는 다른 곳(PATHS.mirror — Hugging Face 저장소의 resolve 주소). 적어 두면 가중치는 거기서만 받고 이 사이트에는 묻지 않는다.
 // 그래프 · manifest는 사이트 것이고 캐시 이름도 사이트 경로로 만들므로, 전에 이 사이트에서 받아 둔 캐시도 그대로 쓴다.
-const STALL_MSG = "응답이 멈춤";
+const STALL_MSG = $t("loader.responseStalled");
 const MIRROR_STALL_MS = 15000;
 const MIRROR_TRIES = 3;
 const mirrorStems = [PATHS.te, PATHS.adapter, PATHS.vae, ...Object.values(MODELS).map((m) => m.dit)].filter(Boolean).map((p) => p.replace(/\.onnx$/, ""));
@@ -157,7 +158,7 @@ async function fetchMirror(url, packed, expected, onProgress) {
   try {
     // no-store: 서명이 붙은 일회용 주소로 넘겨져 HTTP 캐시에 남아도 다시 쓰이지 않는다(디스크만 두 배로 든다)
     const buf = await fetchWithProgress(src, onProgress, { signal: ac.signal, cache: "no-store" }, alive);
-    if (expected > 0 && buf.length !== expected) throw new Error(`원본과 크기가 다름 (${buf.length} ≠ ${expected})`);
+    if (expected > 0 && buf.length !== expected) throw new Error($t("loader.mirrorSizeMismatch", { n: buf.length, expected }));
     return buf;
   } finally {
     clearTimeout(timer);
@@ -173,8 +174,8 @@ async function downloadMirror(url, expected, onProgress) {
     } catch (e) {
       const why = e.message.replace(/^\S+ → /, ""); // 앞에 붙은 긴 주소는 뺀다
       if (n === MIRROR_TRIES || (!packed && why === "HTTP 404"))
-        throw new Error(`${host}에서 ${baseName(url)} 파일을 받지 못했습니다 (${why}). 이 주소가 열리는지 확인하고 다시 불러오세요. 받아 둔 파일은 그대로 남아 있습니다`);
-      log(`  ${host}에서 다시 받습니다 (${n + 1}/${MIRROR_TRIES}): ${baseName(url)} — ${why}`, "dim");
+        throw new Error($t("loader.mirrorDownloadFailed", { host, baseName: baseName(url), why }));
+      log($t("loader.mirrorRetry", { host, v: n + 1, mirrorTries: MIRROR_TRIES, baseName: baseName(url), why }), "dim");
       onProgress(0);
       await new Promise((r) => setTimeout(r, 1000 * n));
     }
@@ -188,7 +189,7 @@ async function download(url, expected, onProgress) {
     try {
       return await fetchPacked(url, expected, onProgress);
     } catch (e) {
-      log(`  압축본을 쓰지 못해 원본을 받습니다: ${baseName(url)} — ${e.message}`, "dim");
+      log($t("loader.packedFallback", { baseName: baseName(url), error: e.message }), "dim");
     }
   }
   return fetchWithProgress(url, onProgress);
@@ -217,7 +218,7 @@ const cacheName = (url) => url.replace(/[^a-zA-Z0-9._-]/g, "_");
 const cacheTally = () => ({ n: 0, bytes: 0 });
 const fmtSize = (b) => (b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)}GB` : `${(b / 2 ** 20).toFixed(0)}MB`);
 function logTally(name, t) {
-  if (t.n) log(`${name} — 캐시에서 읽음 (${t.n}개, ${fmtSize(t.bytes)})`, "dim");
+  if (t.n) log($t("loader.cacheTally", { name, n: t.n, fmtSize: fmtSize(t.bytes) }), "dim");
   t.n = t.bytes = 0;
 }
 async function cachedFetch(url, onProgress, hits = false) {
@@ -237,7 +238,7 @@ async function cachedFetch(url, onProgress, hits = false) {
       if (typeof hits === "object") {
         hits.n++;
         hits.bytes += file.size;
-      } else if (!hits) log(`  (캐시 히트: ${(file.size / 2 ** 20).toFixed(0)}MB)`, "ok");
+      } else if (!hits) log($t("loader.cacheHit", { mb: (file.size / 2 ** 20).toFixed(0) }), "ok");
       return buf;
     }
   } catch {
@@ -245,7 +246,7 @@ async function cachedFetch(url, onProgress, hits = false) {
   }
 
   cacheStats.miss++;
-  if (typeof hits === "object") log(`  내려받는 중: ${baseName(url)}...`, "dim");
+  if (typeof hits === "object") log($t("loader.downloading", { baseName: baseName(url) }), "dim");
   const buf = await download(url, expected, onProgress); // 캐시에는 늘 푼 바이트가 원본 이름으로 들어간다
   // createWritable()은 임시 파일에 쓰고 close() 때 한 번에 바꿔치기한다(OPFS 명세) → 중간에 끊겨도
   // 반쯤 쓴 캐시 파일은 남지 않는다. 실패하면 abort로 임시 파일을 버린다.
@@ -261,7 +262,7 @@ async function cachedFetch(url, onProgress, hits = false) {
     } catch {
       /* 이미 닫힘 */
     }
-    log(`  (캐시 저장 실패 — 무시하고 진행: ${e.message})`, "dim");
+    log($t("loader.cacheSaveFailed", { error: e.message }), "dim");
   }
   return buf;
 }
@@ -277,8 +278,7 @@ async function ensurePersistentCache() {
     if (!ok) ok = await navigator.storage.persist();
     const est = await navigator.storage.estimate();
     log(
-      `캐시 저장소: ${ok ? "영구 보관" : "임시 보관 (브라우저가 공간이 부족하면 지울 수 있음)"} · ` +
-        `사용 ${(est.usage / 2 ** 30).toFixed(1)}GB / 한도 ${(est.quota / 2 ** 30).toFixed(1)}GB`,
+      $t("loader.cacheStorage", { x: ok ? $t("loader.storagePersistent") : $t("loader.storageTemporary"), gb: (est.usage / 2 ** 30).toFixed(1), gb2: (est.quota / 2 ** 30).toFixed(1) }),
       "dim",
     );
   } catch {
@@ -310,13 +310,13 @@ async function pruneOldCache() {
       /* 다른 탭이 쓰는 중 등 — 다음 기회에 */
     }
   }
-  if (n) log(`옛 캐시 정리: ${n}개 파일 (${(bytes / 2 ** 20).toFixed(0)}MB)`, "dim");
+  if (n) log($t("loader.oldCacheRemoved", { n, mb: (bytes / 2 ** 20).toFixed(0) }), "dim");
 }
 
 async function clearCache() {
   const dir = await getOpfs();
   if (!dir) {
-    log("OPFS 미지원 환경", "dim");
+    log($t("loader.opfsUnsupported"), "dim");
     return;
   }
   let n = 0;
@@ -324,7 +324,7 @@ async function clearCache() {
     await dir.removeEntry(key);
     n++;
   }
-  log(`캐시 ${n}개 파일 삭제됨`, "ok");
+  log($t("loader.cacheCleared", { n }), "ok");
 }
 
 // 이 모델의 DiT 가중치가 전부 브라우저 캐시에 있는가 (= 내려받지 않고 올릴 수 있는가).
@@ -379,7 +379,7 @@ async function releaseDit(key) {
   try {
     await ditSessions[key].release();
   } catch (e) {
-    console.warn("release 실패:", e);
+    console.warn($t("loader.releaseFailed"), e);
   }
   delete ditSessions[key];
   for (const k of Object.keys(sess)) {
@@ -387,7 +387,7 @@ async function releaseDit(key) {
     try {
       await sess[k].release();
     } catch (e) {
-      console.warn("release 실패:", e);
+      console.warn($t("loader.releaseFailed"), e);
     }
     sess[k] = null;
   }
@@ -415,7 +415,7 @@ function setCustomFiles(fileList) {
 // 변환 페이지(web/convert/) 결과처럼 '<stem>_q8a4fns.onnx' 묶음이면 그 stem (예: animav10_dit_turbo32)
 function customStem() {
   const stems = [...new Set([...customFiles.keys()].map((n) => /^(.*)_q8a4fns(?:_k)?\.onnx$/.exec(n)?.[1]).filter(Boolean))];
-  if (stems.length > 1) throw new Error(`모델 하나의 파일만 선택하세요 (${stems.join(", ")})`);
+  if (stems.length > 1) throw new Error($t("loader.oneModelOnly", { v: stems.join(", ") }));
   return stems[0] ?? null;
 }
 
@@ -436,7 +436,7 @@ function customSource(slot, sr = null) {
   if (!stem) {
     if (sr) return null;
     const onnx = [...customFiles.keys()].find((n) => n.endsWith(".onnx"));
-    if (!onnx) throw new Error(".onnx 파일이 선택되지 않았습니다");
+    if (!onnx) throw new Error($t("loader.noOnnxFile"));
     return { graph: onnx, base: onnx, precision: "standard" };
   }
   // 그래프 이름의 별칭(ditGraphNames): 새 형태(…_k)를 먼저, 없으면 원래 이름
@@ -466,7 +466,7 @@ const WEBNN_CREATE_TIMEOUT_MS = 180000;
 
 const loraBar = (f) => {
   $("loadBar").style.width = f * 100 + "%";
-  $("loadStat").textContent = `LoRA 병합 ${(f * 100) | 0}%`;
+  $("loadStat").textContent = $t("loader.loraMergeProgress", { v: (f * 100) | 0 });
 };
 // LoRA 슬롯 그래프의 외부 데이터(lora.bin): 장착된 LoRA를 manifest 레이아웃으로 변환한다(Worker). 없으면 0으로 채움(다운로드 0).
 // 표준(WebGPU)·WebNN 슬롯 그래프가 같은 레이아웃을 쓴다.
@@ -476,12 +476,11 @@ async function buildLoraExternal(lman, onFrac = loraBar) {
   let bytes;
   const active = lora.items.filter((i) => i.src);
   if (active.length) {
-    log(`LoRA 병합 (Worker, ${active.length}개)...`, "dim");
+    log($t("loader.loraMergeWorker", { n: active.length }), "dim");
     const c = await buildLoraBinAsync(lman, active, onFrac);
     bytes = c.bytes;
     lora.lastReport =
-      `${active.length}개 LoRA — ${c.report.applied}/${c.report.total} 슬롯 적용` +
-      (c.report.notes ? ` (${c.report.notes})` : "");
+      $t("loader.loraReportApplied", { n: active.length, applied: c.report.applied, total: c.report.total, x: c.report.notes ? ` (${c.report.notes})` : "" });
     log(lora.lastReport, c.report.applied ? "ok" : "err");
   } else {
     bytes = new Uint8Array(total); // 제로 = LoRA 없음 (다운로드 0)
@@ -493,7 +492,7 @@ async function buildLoraExternal(lman, onFrac = loraBar) {
 // WebNN 로더가 파일을 얻는 곳. 서버 모델은 주소(URL)로 받아 OPFS에 캐시하고, 사용자 설정 모델은 고른 폴더의 파일을 이름으로 바로 읽는다
 // (변환 페이지가 'WebNN용 파일도 만들기'로 같은 폴더에 써 둔 것 — 파일 이름 규칙은 서버 모델과 같다).
 const serverIO = {
-  where: "서버에",
+  where: $t("loader.onServer"),
   has: remoteHas,
   json: async (u) => {
     const r = await fetch(u).catch(() => null);
@@ -502,7 +501,7 @@ const serverIO = {
   bytes: (u, onProgress = () => {}, hits = false) => cachedFetch(u, onProgress, hits),
 };
 const customIO = {
-  where: "선택한 폴더에",
+  where: $t("loader.inChosenFolder"),
   has: async (n) => customFiles.has(baseName(n)),
   json: async (n) => (customFiles.has(baseName(n)) ? JSON.parse(new TextDecoder().decode(await readFileBytes(customFiles.get(baseName(n))))) : null),
   bytes: async (n, onProgress = () => {}) => {
@@ -524,7 +523,7 @@ async function loadSpectrumHead(headUrl, ctx, io = serverIO, dims = null) {
     return await Promise.race([
       ortW.InferenceSession.create(graph, { executionProviders: [ep], externalData: [{ path: baseName(headUrl) + ".data", data }], ...(dims ? { freeDimensionOverrides: dims } : {}) }),
       new Promise((_, rej) => {
-        timer = setTimeout(() => rej(new Error("세션 생성 시간 초과")), WEBNN_VAE_CREATE_TIMEOUT_MS);
+        timer = setTimeout(() => rej(new Error($t("loader.sessionTimeout"))), WEBNN_VAE_CREATE_TIMEOUT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
   };
@@ -545,14 +544,14 @@ async function loadSpectrumHead(headUrl, ctx, io = serverIO, dims = null) {
         sess.ditHeadK = hk;
       } catch (e) {
         console.error(e);
-        log(`Spectrum 가중합 머리를 올리지 못함 — ${e.message}. 특징을 CPU에서 합산`, "dim");
+        log($t("loader.spectrumSumHeadFailed", { error: e.message }), "dim");
       }
     }
-    logTally("Spectrum 머리", hits);
+    logTally($t("loader.spectrumHead"), hits);
     return { gpu: !!sess.ditHeadK };
   } catch (e) {
     console.error(e);
-    log(`Spectrum 머리 그래프를 올리지 못함 — ${e.message}. Spectrum 없이 진행`, "err");
+    log($t("loader.spectrumHeadFailed", { error: e.message }), "err");
     sess.ditHead = sess.ditHeadK = null;
     return false;
   }
@@ -570,10 +569,10 @@ function webnnLoadLat() {
 
 async function loadWebnnDit(name, url, onProgress, io = serverIO) {
   const fallback = (why) => {
-    log(`WebNN 사용 불가 — ${why}. ${PRECISION_LABEL.standard}으로 로드`, "err");
+    log($t("loader.webnnUnavailable", { why, standard: PRECISION_LABEL.standard }), "err");
     return null;
   };
-  if (!HAS_WEBNN) return fallback("이 브라우저에 WebNN(navigator.ml)이 없음 (고급 옵션의 'WebNN 켜는 방법 보기' 참고)");
+  if (!HAS_WEBNN) return fallback($t("loader.webnnMissingInBrowser"));
   const isSlot = url.includes("_q8a4fnLs"); // LoRA 장착 → 슬롯 그래프
   // 그래프 고르기: 동적(int8을 골랐으면 _wnndr 먼저, 그다음 _wnnd) → 정적(_wnn1024). 각각 NegPip판이 있으면 그것을 —
   // 이름 뒤 k(새 형태의 별칭, ditGraphNames 설명) → n(새로 빌드한 것이면 새 형태, 예전 것이면 옛 형태) → NegPip 입력이 없는 그래프.
@@ -588,7 +587,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     weights = "int8",
     isDyn = true;
   if (!gUrl) {
-    if (wantInt8) log(`${name}: 이 모델의 WebNN int8 (ConvRot) 그래프가 ${io.where} 없음 — fp16 가중치로`, "dim");
+    if (wantInt8) log($t("loader.webnnNoInt8Graph", { name, where: io.where }), "dim");
     weights = "fp16";
     gUrl = await pick("_wnnd");
   }
@@ -596,11 +595,11 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     isDyn = false; // 동적 그래프가 없는 이전 빌드 — 정적 1024²
     gUrl = await pick("_wnn1024");
   }
-  if (!gUrl) return fallback(isSlot ? `이 모델의 WebNN LoRA 슬롯 그래프가 ${io.where} 없음` : `이 모델의 WebNN 그래프가 ${io.where} 없음`);
+  if (!gUrl) return fallback(isSlot ? $t("loader.webnnNoLoraGraph", { where: io.where }) : $t("loader.webnnNoGraph", { where: io.where }));
   const mani = await io.json(gUrl + ".manifest.json");
-  if (!mani) return fallback("WebNN 그래프의 샤드 목록(manifest)이 없음");
+  if (!mani) return fallback($t("loader.webnnNoManifest"));
   const lman = isSlot ? await io.json(gUrl + ".lora_manifest.json") : null;
-  if (isSlot && !lman) return fallback("WebNN LoRA 슬롯 그래프의 슬롯 목록(lora_manifest)이 없음");
+  if (isSlot && !lman) return fallback($t("loader.webnnNoLoraManifest"));
   // Spectrum(spectrum.js): 본체 = 같은 그래프 + 특징 출력(<그래프>_sp.onnx, 샤드·manifest 공유), 머리 = 특징·timesteps → v_pred
   // (<비슬롯 그래프>_head.onnx + .data, LoRA와 무관 — 동적은 fp16·int8이 fp16 머리 <dit>_wnnd_head.onnx 하나를 같이 쓴다).
   // 둘 다 있으면 본체를 _sp로 올린다 — 특징 출력을 안 읽으면 결과·시간은 같다.
@@ -608,7 +607,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     headUrl = url.replace("_q8a4fnLs", "_q8a4fns").replace(/\.onnx$/, isDyn ? "_wnnd_head.onnx" : "_wnn1024_head.onnx");
   const useSp = (await io.has(spUrl)) && (await io.has(headUrl)) && (await io.has(headUrl + ".data"));
   try {
-    log(`${name} WebNN 그래프 읽는 중...`, "dim");
+    log($t("loader.webnnReadingGraph", { name }), "dim");
     const hits = cacheTally();
     const graph = await io.bytes(useSp ? spUrl : gUrl, (f) => onProgress(f * 0.05), hits);
     const dir = gUrl.slice(0, gUrl.lastIndexOf("/") + 1);
@@ -629,15 +628,15 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     };
     await Promise.all(Array.from({ length: Math.min(SHARD_PARALLEL, n) }, worker));
     logTally(name, hits);
-    const loraExt = lman ? await buildLoraExternal(lman, (f) => onProgress(0.9, `LoRA 병합 중 ${(f * 100) | 0}%`)) : null;
+    const loraExt = lman ? await buildLoraExternal(lman, (f) => onProgress(0.9, $t("loader.loraMergingProgress", { v: (f * 100) | 0 }))) : null;
     if (loraExt) ext.push(loraExt);
     // 구도 제어는 형상이 고정되는 동적 그래프에만 끼운다(정적 그래프는 이전 빌드). 특징 출력을 붙인 그래프에도 같은 가중치를 쓴다
-    const lllite = isDyn ? await withLllite(name, graph, (f) => onProgress(0.9, `구도 제어 읽는 중 ${(f * 100) | 0}%`)) : { ext: [], mods: [] };
+    const lllite = isDyn ? await withLllite(name, graph, (f) => onProgress(0.9, $t("loader.readingLllite", { v: (f * 100) | 0 }))) : { ext: [], mods: [] };
     ext.push(...lllite.ext);
     const ortW = await loadOrtWebnn();
     const lat0 = webnnLoadLat(); // 읽는 동안 화면에서 바꾼 크기까지 반영되게 만들기 직전에 읽는다
-    log(`${name} 컴파일 (WebNN)...`, "dim");
-    onProgress(0.9, "컴파일 중");
+    log($t("loader.webnnCompiling", { name }), "dim");
+    onProgress(0.9, $t("loader.compiling"));
     await nextPaint(); // 바로 뒤에 메인 스레드가 몇 초 막힌다 — 문구가 먼저 그려지게
     // Spectrum용 본체는 MLContext를 직접 만들어 넘기고 특징(fp16)을 GPU 텐서로 내게 한다 — 같은 컨텍스트의 가중합 머리에 그대로 넣기 위해.
     // (안 읽는 출력은 비용이 없다. 컨텍스트를 못 만들면 특징을 CPU로 읽는 경로만 쓴다.)
@@ -658,11 +657,11 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
       create(tapped).catch((e) => {
         if (tapped === graph) throw e;
         console.warn(e);
-        log(`${name} — 픽셀 헤드용 특징 출력을 붙인 그래프로 세션을 만들지 못함(${e.message}). 원래 그래프로 다시 만듭니다 — VAE로 디코드`, "err");
+        log($t("loader.webnnPixelTapRejected", { name, error: e.message }), "err");
         return create(graph);
       }),
       new Promise((_, rej) => {
-        timer = setTimeout(() => rej(new Error("세션 생성 시간 초과 (브라우저가 그래프를 거부했을 수 있음)")), WEBNN_CREATE_TIMEOUT_MS);
+        timer = setTimeout(() => rej(new Error($t("loader.sessionTimeoutRejected"))), WEBNN_CREATE_TIMEOUT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
     const shape = s.inputMetadata?.find((m) => m.name === "latent")?.shape;
@@ -677,7 +676,7 @@ async function loadWebnnDit(name, url, onProgress, io = serverIO) {
     s.weights = weights; // "fp16" | "int8"(ConvRot) — 실제로 올린 가중치 (메타데이터·고급 옵션 표시)
     s.spectrum = useSp ? await loadSpectrumHead(headUrl, ctx, io, isDyn ? { feat_h: lat0.h / 2, feat_w: lat0.w / 2 } : null) : false; // 머리를 못 올리면 Spectrum만 못 쓴다
     onProgress(1);
-    log(`${name} OK (WebNN · ${weights === "int8" ? "int8 ConvRot" : "fp16"} · ${isDyn ? "해상도 자유, 지금 " : ""}${s.staticLat.w * 8}×${s.staticLat.h * 8}${isDyn ? "" : " 전용"}${s.spectrum ? " · Spectrum 가능" : ""})`, "ok");
+    log(`${name} OK (WebNN · ${weights === "int8" ? "int8 ConvRot" : "fp16"} · ${isDyn ? $t("loader.anyResolutionNow") : ""}${s.staticLat.w * 8}×${s.staticLat.h * 8}${isDyn ? "" : $t("loader.onlySuffix")}${s.spectrum ? $t("loader.spectrumAvailable") : ""})`, "ok");
     return s;
   } catch (e) {
     console.error(e);
@@ -703,7 +702,7 @@ async function recreateSession(r, onProgress = () => {}) {
     ext.push({ path: e.path, data: await e.get(), get: e.get });
     onProgress((ext.length / r.ext.length) * 0.5);
   }
-  await onProgress(0.5, "셰이더 준비 중");
+  await onProgress(0.5, $t("loader.preparingShaders"));
   const s = await ort.InferenceSession.create(r.graph, ext.length ? { ...r.opts, externalData: ext.map(({ path, data }) => ({ path, data })) } : r.opts);
   s.recipe = r;
   return s;
@@ -733,13 +732,13 @@ async function ensureSpectrumHead() {
   const { io, url } = d.spHead;
   if (!sess.ditHead) {
     try {
-      if (!((await io.has(url)) && (await io.has(url + ".data")))) throw new Error(`머리 그래프가 ${io.where} 없음`);
+      if (!((await io.has(url)) && (await io.has(url + ".data")))) throw new Error($t("loader.headGraphMissing", { where: io.where }));
       const t0 = performance.now();
-      log("Spectrum 머리 그래프 올리는 중...", "dim");
+      log($t("loader.spectrumHeadLoading"), "dim");
       const get = () => io.bytes(url + ".data");
       sess.ditHead = await createSession(await io.bytes(url), { executionProviders: ["webgpu"] }, [{ path: baseName(url) + ".data", data: await get(), get }]);
       sess.ditHeadK = null;
-      log(`Spectrum 머리 OK (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "ok");
+      log($t("loader.spectrumHeadOk", { sec: ((performance.now() - t0) / 1000).toFixed(1) }), "ok");
     } catch (e) {
       console.warn(e);
       d.spHead = null; // 다시 시도하지 않는다 (모델을 다시 로드하면 다시 본다)
@@ -762,7 +761,7 @@ function withPixelTap(name, graph, featHW = null) {
   } catch (e) {
     console.warn(e);
   }
-  if (!out) log(`${name} — 픽셀 헤드용 특징 출력을 붙이지 못함(그래프 구조가 다름). VAE로 디코드합니다`, "err");
+  if (!out) log($t("loader.pixelTapFailed", { name }), "err");
   return out ?? graph;
 }
 
@@ -777,11 +776,11 @@ async function withLllite(name, graph, onProgress = () => {}) {
     const mods = [];
     for (const m of want) {
       const r = await fetch(`${PATHS.lllite}${m.model}.json`);
-      if (!r.ok) throw new Error(`${m.model}.json이 서버에 없음`);
+      if (!r.ok) throw new Error($t("loader.llliteJsonMissing", { model: m.model }));
       mods.push({ ...(await r.json()), ...m });
     }
     const r = addLllite(graph, mods);
-    if (!r) throw new Error("이 모델의 그래프에는 끼울 수 없음(구조가 다름)");
+    if (!r) throw new Error($t("loader.llliteNoFit"));
     const ext = [];
     for (const [i, m] of mods.entries()) {
       const get = async (onP = () => {}) => {
@@ -793,7 +792,7 @@ async function withLllite(name, graph, onProgress = () => {}) {
     return { graph: r.graph, ext, mods };
   } catch (e) {
     console.error(e);
-    log(`${name} — 구도 제어를 붙이지 못함: ${e.message}. 제어 없이 로드합니다`, "err");
+    log($t("loader.llliteFailed", { name, error: e.message }), "err");
     return none;
   }
 }
@@ -818,9 +817,9 @@ async function loadSession(name, url, onProgress) {
     }
     const files = customFiles;
     const src = customSource(url.slot, url.sr);
-    if (!src) throw new Error("선택한 폴더에 참조 이미지용 그래프가 없음");
+    if (!src) throw new Error($t("loader.noSnaprefGraphInFolder"));
     const onnxFile = src.graph;
-    log(`${name} (사용자 파일: ${onnxFile})...`, "dim");
+    log($t("loader.loadingUserFile", { name, onnxFile }), "dim");
     // 레퍼런스 패스용에는 픽셀 헤드 출력을 붙이지 않는다(v_pred를 쓰지 않는다) — 서버 모델과 같다
     let graph = refPass ? await readFileBytes(files.get(onnxFile)) : withPixelTap(name, withSpectrumTap(await readFileBytes(files.get(onnxFile))));
     const maniName = src.base + ".manifest.json";
@@ -835,7 +834,7 @@ async function loadSession(name, url, onProgress) {
           files.get(sName) || files.get(baseName(sName));
         if (!fh)
           throw new Error(
-            `샤드 누락: ${sName} (선택 목록에 포함되었는지 확인)`,
+            $t("loader.shardMissing", { sName }),
           );
         ext.push({
           path: baseName(sName),
@@ -864,32 +863,32 @@ async function loadSession(name, url, onProgress) {
       const active = lora.items.filter((i) => i.src);
       let bytes;
       if (active.length) {
-        log(`LoRA 병합 (Worker, ${active.length}개)...`, "dim");
-        const c = await buildLoraBinAsync(lman, active, (f) => onProgress(0.9, `LoRA 병합 중 ${(f * 100) | 0}%`));
+        log($t("loader.loraMergeWorker", { n: active.length }), "dim");
+        const c = await buildLoraBinAsync(lman, active, (f) => onProgress(0.9, $t("loader.loraMergingProgress", { v: (f * 100) | 0 })));
         bytes = c.bytes;
-        lora.lastReport = `${active.length}개 LoRA — ${c.report.applied}/${c.report.total} 슬롯`;
+        lora.lastReport = $t("loader.loraReport", { n: active.length, applied: c.report.applied, total: c.report.total });
         ext.push({ path: lman.bin, data: bytes });
       } else ext.push({ path: lman.bin, data: new Uint8Array(total), get: async () => new Uint8Array(total) });
     }
     // SnapRef 전용 LoRA 가중치: 그래프 옆의 .snapref_manifest.json이 파일 이름을 알려 주고, 파일은 서버의 어댑터 폴더에서 받는다(모델과 무관한 자산)
     if (url.sr) {
       const smName = src.base + ".snapref_manifest.json";
-      if (!files.has(smName)) throw new Error(`참조 이미지용 곁파일 누락: ${smName}`);
+      if (!files.has(smName)) throw new Error($t("loader.snaprefSideFileMissing", { smName }));
       const sm = JSON.parse(new TextDecoder().decode(await readFileBytes(files.get(smName))));
       for (const bin of await snaprefBins(sm)) {
-        ext.push({ path: bin.path, data: await cachedFetch(bin.url, (f) => onProgress(0.9 + f * 0.05, "참조 어댑터 읽는 중"), hits), get: () => cachedFetch(bin.url, () => {}, true) });
+        ext.push({ path: bin.path, data: await cachedFetch(bin.url, (f) => onProgress(0.9 + f * 0.05, $t("loader.readingSnaprefAdapter")), hits), get: () => cachedFetch(bin.url, () => {}, true) });
       }
-      logTally(`${name} 참조 어댑터`, hits);
+      logTally($t("loader.snaprefAdapterName", { name }), hits);
     }
     let lllite = [];
     if (!refPass) {
-      const l = await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, "구도 제어 읽는 중"));
+      const l = await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, $t("loader.readingLlliteShort")));
       graph = l.graph;
       lllite = l.mods;
       ext.push(...l.ext);
     }
-    log(`${name} 컴파일...`, "dim");
-    onProgress(0.95, "셰이더 준비 중");
+    log($t("loader.compilingName", { name }), "dim");
+    onProgress(0.95, $t("loader.preparingShaders"));
     await nextPaint(); // 바로 뒤에 메인 스레드가 몇 초 막힌다 — 문구가 먼저 그려지게
     const s = await createSession(graph, opts, ext);
     s.lllite = lllite;
@@ -899,7 +898,7 @@ async function loadSession(name, url, onProgress) {
     // Spectrum 머리는 WebNN fp16 파일을 함께 변환한 폴더에 있다(<stem>_q8a4fns_wnnd_head.onnx) — 없으면 Spectrum만 못 쓴다
     if (!refPass && customStem()) s.spHead = { io: customIO, url: `${customStem()}_q8a4fns_wnnd_head.onnx` };
     if (!refPass && settings.precision !== src.precision)
-      log(`선택한 파일에 '${PRECISION_LABEL[settings.precision]}' 그래프가 없음 — ${PRECISION_LABEL[src.precision]}으로 로드`, "dim");
+      log($t("loader.precisionGraphMissingInFiles", { v: PRECISION_LABEL[settings.precision], v2: PRECISION_LABEL[src.precision] }), "dim");
     onProgress(1);
     log(`${name} OK`, "ok");
     return s;
@@ -913,7 +912,7 @@ async function loadSession(name, url, onProgress) {
     if (s) return s;
   }
 
-  log(`${name} 그래프 읽는 중...`, "dim");
+  log($t("loader.readingGraph", { name }), "dim");
   // 같은 가중치(샤드 · 곁파일 공유)를 쓰는 그래프 가운데 고른다(ditGraphNames): '빠르게'면 블록 내부 fp16 그래프, 아니면 '표준'.
   // 서버가 .onnx를 1년 immutable로 캐시시키므로 바뀐 그래프는 반드시 새 이름이다. 없으면 다음 후보로.
   // SnapRef 레퍼런스 패스용 그래프(…_srR · …_srRs · …_srRd)는 '빠르게'가 없다 — '빠르게'로 올린 모델도 레퍼런스 패스는 블록 내부 fp32로 한 번 돈다.
@@ -934,7 +933,7 @@ async function loadSession(name, url, onProgress) {
       precision = "fast";
     } else {
       if (settings.precision === "fast" && !/_srR[a-z]?\.onnx$/.test(url))
-        log(`'${PRECISION_LABEL.fast}' 그래프가 서버에 없음 — ${PRECISION_LABEL.standard}으로 로드`, "err");
+        log($t("loader.fastGraphMissing", { fast: PRECISION_LABEL.fast, standard: PRECISION_LABEL.standard }), "err");
       graphUrl = (await first(ditGraphNames(url, false))) ?? url;
     }
   }
@@ -989,26 +988,26 @@ async function loadSession(name, url, onProgress) {
     : null;
   if (lres && lres.ok) {
     lman = await lres.json();
-    ext.push(await buildLoraExternal(lman, (f) => onProgress(0.9, `LoRA 병합 중 ${(f * 100) | 0}%`)));
+    ext.push(await buildLoraExternal(lman, (f) => onProgress(0.9, $t("loader.loraMergingProgress", { v: (f * 100) | 0 }))));
   }
   // SnapRef 전용 LoRA 가중치: 그래프 옆의 .snapref_manifest.json이 파일 이름(bin)을 알려 주고, 파일은 어댑터 폴더(PATHS.snapref.adapter)에 있다.
   if (srKind) {
     const sm = await (await fetch(url + ".snapref_manifest.json")).json();
     for (const bin of await snaprefBins(sm)) {
-      const data = await cachedFetch(bin.url, (f) => onProgress(0.9 + f * 0.05, "참조 어댑터 읽는 중"), hits);
+      const data = await cachedFetch(bin.url, (f) => onProgress(0.9 + f * 0.05, $t("loader.readingSnaprefAdapter")), hits);
       ext.push({ path: bin.path, data, get: () => cachedFetch(bin.url, () => {}, true) });
     }
   }
   let lllite = [];
   if (name.startsWith("dit:") && srKind !== "ref") {
-    const l = await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, "구도 제어 읽는 중"));
+    const l = await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, $t("loader.readingLlliteShort")));
     graph = l.graph;
     lllite = l.mods;
     ext.push(...l.ext);
   }
   logTally(name, hits);
-  log(`${name} 컴파일 (셰이더 빌드)...`, "dim");
-  onProgress(0.95, "셰이더 준비 중");
+  log($t("loader.compilingShaders", { name }), "dim");
+  onProgress(0.95, $t("loader.preparingShaders"));
   await nextPaint(); // 바로 뒤에 메인 스레드가 몇 초 막힌다 — 문구가 먼저 그려지게
   const s = await createSession(graph, opts, ext);
   s.lllite = lllite;
@@ -1030,7 +1029,7 @@ const WARMUP_LAT = 32; // latent 32×32 = 256px
 async function warmup(label) {
   const t0 = performance.now();
   const stat = $("loadStat");
-  stat.textContent = `${label} 준비됨 (셰이더 준비 중...)`;
+  const preparing = (stat.textContent = $t("loader.readyPreparingShaders", { label }));
   const tensors = [],
     outs = [];
   const t = (type, data, dims) => {
@@ -1101,14 +1100,14 @@ async function warmup(label) {
         outs.push(await sess.vaeTail.run({ [midName]: ho[Object.keys(ho)[0]], latent: lat }));
       } else outs.push(await sess.vae.run({ latent: lat }));
     }
-    log(`셰이더 워밍업 끝 (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "dim");
+    log($t("loader.warmupDone", { sec: ((performance.now() - t0) / 1000).toFixed(1) }), "dim");
   } catch (e) {
     // 워밍업 실패는 생성에 영향 없음 (첫 생성이 느릴 뿐)
-    log(`셰이더 워밍업 건너뜀: ${e.message}`, "dim");
+    log($t("loader.warmupSkipped", { error: e.message }), "dim");
   }
   outs.forEach(disposeRun);
   tensors.forEach(disposeTensor);
-  if (stat.textContent.endsWith("(셰이더 준비 중...)")) stat.textContent = `${label} 준비됨`;
+  if (stat.textContent === preparing) stat.textContent = $t("loader.modelReady", { label });
 }
 
 // ── WebNN VAE (WebNN DiT와 함께 쓴다, 실험) ──
@@ -1122,7 +1121,7 @@ async function loadWebnnVae(url, lat) {
   try {
     const r = await fetch(gUrl, { method: "HEAD" }).catch(() => null);
     if (!(r && r.ok)) {
-      log("vae WebNN 그래프가 서버에 없음 — VAE는 기존 경로(WebGPU)", "dim");
+      log($t("loader.vaeWebnnNoGraph"), "dim");
       return null;
     }
     const hits = cacheTally();
@@ -1137,15 +1136,15 @@ async function loadWebnnVae(url, lat) {
         freeDimensionOverrides: { lat_h: lat.h, lat_w: lat.w },
       }),
       new Promise((_, rej) => {
-        timer = setTimeout(() => rej(new Error("세션 생성 시간 초과")), WEBNN_VAE_CREATE_TIMEOUT_MS);
+        timer = setTimeout(() => rej(new Error($t("loader.sessionTimeout"))), WEBNN_VAE_CREATE_TIMEOUT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
     s.lat = { ...lat };
-    log(`vae OK (WebNN · fp16 · ${lat.w * 8}×${lat.h * 8} 전용)`, "ok");
+    log($t("loader.vaeWebnnOk", { v: lat.w * 8, v2: lat.h * 8 }), "ok");
     return s;
   } catch (e) {
     console.error(e);
-    log(`vae WebNN 사용 불가 — ${e.message}. VAE는 기존 경로(WebGPU)`, "err");
+    log($t("loader.vaeWebnnUnavailable", { error: e.message }), "err");
     return null;
   }
 }
@@ -1157,7 +1156,7 @@ async function loadVaeSplit(url, onProgress) {
   const urls = [`${stem}_head.onnx`, `${stem}_tail.onnx`];
   const probes = await Promise.all(urls.map((u) => fetch(u, { method: "HEAD" }).catch(() => null)));
   if (!probes.every((r) => r && r.ok)) return null;
-  log("vae 분할 그래프(head/tail) 사용 — 고해상도는 띠 단위 디코드", "dim");
+  log($t("loader.vaeSplit"), "dim");
   const hits = cacheTally();
   const data = await cachedFetch(url + ".data", (f) => onProgress(f * 0.9), hits);
   const opts = { executionProviders: ["webgpu"] };
@@ -1212,31 +1211,31 @@ function ditUrlFor(key) {
 async function loadSnaprefRefSession(key, onProgress = () => {}, sfx = "") {
   if (key === "custom") {
     const url = { custom: true, slot: lora.items.some((i) => i.src), sr: "R" + sfx };
-    return customSource(url.slot, url.sr) ? loadSession(`dit:${key}:참조`, url, onProgress) : null;
+    return customSource(url.slot, url.sr) ? loadSession($t("loader.refSessionName", { key }), url, onProgress) : null;
   }
   const url = ditUrlFor(key).replace(/\.onnx$/, `_srR${sfx}.onnx`);
   if (!(await headOk(url))) return null;
-  return loadSession(`dit:${key}:참조`, url, onProgress);
+  return loadSession($t("loader.refSessionName", { key }), url, onProgress);
 }
 
 // 픽셀 헤드(export/export_pixel_head.py 산출물, 가중치 포함 단일 파일 약 89MB)를 올린다. 없거나 실패하면 null → VAE로 디코드.
 async function loadPixelHead() {
   const url = PATHS.pixelHead;
   if (!url) {
-    log("픽셀 헤드 — 이 배포에는 헤드 파일이 없음(config의 PATHS.pixelHead). VAE로 디코드합니다", "err");
+    log($t("loader.pixelHeadNotDeployed"), "err");
     return null;
   }
   try {
-    log("픽셀 헤드 로드...", "dim");
+    log($t("loader.pixelHeadLoading"), "dim");
     const graph = await cachedFetch(url, (f) => {
-      $("loadStat").textContent = `픽셀 헤드 ${(f * 100) | 0}%`;
+      $("loadStat").textContent = $t("loader.pixelHeadProgress", { v: (f * 100) | 0 });
     });
     const s = await createSession(graph, { executionProviders: ["webgpu"] });
-    log("픽셀 헤드 OK", "ok");
+    log($t("loader.pixelHeadOk"), "ok");
     return s;
   } catch (e) {
     console.error(e);
-    log(`픽셀 헤드를 올리지 못함 — ${e.message}. VAE로 디코드합니다`, "err");
+    log($t("loader.pixelHeadFailed", { error: e.message }), "err");
     return null;
   }
 }
@@ -1254,10 +1253,10 @@ async function loadAll() {
   const t0 = performance.now();
   try {
     if (!tok.qwen) {
-      log("토크나이저 로드 중...", "dim");
+      log($t("loader.tokenizerLoading"), "dim");
       tok.qwen = await loadTokenizer("qwen3");
       tok.t5 = await loadTokenizer("t5");
-      log("토크나이저 OK", "ok");
+      log($t("loader.tokenizerOk"), "ok");
     }
 
     const key = $("modelSel").value;
@@ -1267,7 +1266,7 @@ async function loadAll() {
         (n) => n.endsWith(".onnx") && !n.endsWith(".data"),
       )
     ) {
-      log("사용자 설정: 모델 폴더를 고르고 목록에서 모델을 선택하세요", "err");
+      log($t("loader.customPickModel"), "err");
       loadState.loading = false;
       $("btnLoad").disabled = false;
       return;
@@ -1276,7 +1275,7 @@ async function loadAll() {
     // WebNN이 DirectML이 아닌 실행기로 돌면 올리지 않는다(webnn-provider.js). 표준으로 대신 올리지도 않는다 —
     // WebNN을 고른 까닭은 속도이고, 브라우저를 옵션과 함께 다시 켜면 되기 때문이다. 상주 모델을 내리기 전에 검사한다.
     if (settings.precision === "webnn" && HAS_WEBNN && (await webnnIsDirectml()) === false) {
-      log("로드하지 않음 — 브라우저가 WebNN을 DirectML이 아닌 실행기로 돌리고 있어 느리고 그림도 달라질 수 있습니다. DirectML로 여는 방법은 안내 창에 있습니다", "err");
+      log($t("loader.notDirectml"), "err");
       emit("anima:webnn-not-directml");
       loadState.loading = false;
       $("btnLoad").disabled = false;
@@ -1287,7 +1286,7 @@ async function loadAll() {
     // (가중치는 OPFS에 남아 있어 재전환 시 다운로드 없이 컴파일만 다시 함)
     for (const k of Object.keys(ditSessions)) {
       if (k !== key) {
-        log(`${MODELS[k].label} VRAM 해제...`, "dim");
+        log($t("loader.freeingVram", { label: MODELS[k].label }), "dim");
         await releaseDit(k);
       }
     }
@@ -1301,23 +1300,23 @@ async function loadAll() {
       const duoOnly = snaprefChanged && !!d.requestedSnapref && snaprefWanted(); // 참조는 그대로 켜져 있고 '두 캐릭터'만 바뀜
       log(
         precisionChanged
-          ? `정밀도 변경 (${PRECISION_LABEL[settings.precision]}${settings.precision === "webnn" ? " " + settings.webnnWeights : ""}) — DiT 다시 로드`
+          ? $t("loader.precisionChanged", { v: PRECISION_LABEL[settings.precision], x: settings.precision === "webnn" ? " " + settings.webnnWeights : "" })
           : snaprefChanged
             ? duoOnly
-              ? `참조 이미지 두 캐릭터 ${snaprefTargetKind() === "Td" ? "켬" : "끔"} — 모델 다시 로드`
-              : `참조 이미지 ${snaprefWanted() ? "켬" : "끔"} — 모델 다시 로드`
+              ? $t("loader.snaprefDuoChanged", { x: snaprefTargetKind() === "Td" ? $t("loader.on") : $t("loader.off") })
+              : $t("loader.snaprefChanged", { x: snaprefWanted() ? $t("loader.on") : $t("loader.off") })
             : llliteChanged
-              ? "구도 제어 변경 — 모델 다시 로드"
-              : `픽셀 헤드 ${settings.pixelHead ? "켬" : "끔"} — DiT 다시 로드`,
+              ? $t("loader.llliteChanged")
+              : $t("loader.pixelHeadChanged", { x: settings.pixelHead ? $t("loader.on") : $t("loader.off") }),
         "dim",
       );
-      if (snaprefChanged && !precisionChanged) emit("anima:load-reason", { text: snaprefWanted() ? "참조 이미지 적용 중" : "참조 이미지 해제 중" });
-      if (llliteChanged) emit("anima:load-reason", { text: "구도 제어 적용 중" });
+      if (snaprefChanged && !precisionChanged) emit("anima:load-reason", { text: snaprefWanted() ? $t("loader.applyingSnapref") : $t("loader.removingSnapref") });
+      if (llliteChanged) emit("anima:load-reason", { text: $t("loader.applyingLllite") });
       await releaseDit(key);
     }
     // 사용자설정 파일 선택이 바뀌었으면 다시 올린다
     if (key === "custom" && ditSessions.custom && ditSessions.custom.customVersion !== customVersion) {
-      log("사용자 설정 파일 변경 — DiT 다시 로드", "dim");
+      log($t("loader.customFilesChanged"), "dim");
       await releaseDit(key);
     }
 
@@ -1346,7 +1345,7 @@ async function loadAll() {
           srGot = kinds.find((k) => customSource(hasLora, k)) ?? "";
           if (srGot) ditUrl = { ...ditUrl, sr: srGot };
           else if (settings.precision !== "webnn")
-            log("참조 이미지 — 고른 폴더에 참조 이미지용 그래프가 없음(변환 페이지에서 '참조 이미지용 그래프도 만들기'를 켜고 변환한 폴더가 필요). 참조 없이 로드합니다", "err");
+            log($t("loader.snaprefNoGraphInFolder"), "err");
         } else {
           for (const k of kinds) {
             const srUrl = ditUrl.replace(/\.onnx$/, `_sr${k}.onnx`);
@@ -1356,7 +1355,7 @@ async function loadAll() {
               break;
             }
           }
-          if (!srGot) log("참조 이미지 — 이 모델에는 SnapRef용 그래프가 없음. 참조 없이 로드합니다", "err");
+          if (!srGot) log($t("loader.snaprefNoGraphForModel"), "err");
         }
       }
       items.push([`dit:${key}`, ditUrl, srGot]);
@@ -1401,7 +1400,7 @@ async function loadAll() {
     // releaseDit가 다른 세션과 함께 내리므로 DiT를 새로 올릴 때마다 다시 만든다(파일은 캐시).
     if (settings.pixelHead && !sess.pixelHead) {
       if (sess.dit.outputNames.includes(PIXEL_FEAT)) sess.pixelHead = await loadPixelHead();
-      else if (sess.dit.staticLat && !sess.dit.wnnDyn) log("픽셀 헤드 — 이 모델의 WebNN 그래프(정적)에는 쓰지 않음. VAE로 디코드합니다", "dim");
+      else if (sess.dit.staticLat && !sess.dit.wnnDyn) log($t("loader.pixelHeadStaticSkip"), "dim");
     }
     // LoRA 상태는 DiT를 새로 올렸을 때만 갱신한다. 이미 상주한 모델이면 LoRA 목록이 반영되지 않았으므로
     // 변경 표시(dirty)를 지우면 안 된다. LoRA를 전부 지운 경우도 여기서 '해제·컴파일...' 문구를 정리한다.
@@ -1410,31 +1409,30 @@ async function loadAll() {
       const ab = $("btnLoraApply");
       if (ab) {
         ab.disabled = true;
-        ab.textContent = "LoRA 반영";
+        ab.textContent = $t("loader.loraApply");
       }
       $("loraStat").textContent = !lora.items.some((i) => i.src)
         ? ""
         : sess.dit.loraManifest
           ? lora.lastReport
-          : "이 모델엔 LoRA 슬롯이 없음 (슬롯 빌드 필요)";
+          : $t("loader.noLoraSlots");
     }
     if (cacheStats.hit + cacheStats.miss)
       log(
-        `캐시 ${cacheStats.hit}/${cacheStats.hit + cacheStats.miss}개 사용` +
-          (cacheStats.miss ? ` · 다운로드 ${(cacheStats.downloaded / 2 ** 20).toFixed(0)}MB` : ""),
+        $t("loader.cacheUsedCount", { hit: cacheStats.hit, v: cacheStats.hit + cacheStats.miss, v2: cacheStats.miss ? $t("loader.downloadedSize", { mb: (cacheStats.downloaded / 2 ** 20).toFixed(0) }) : "" }),
         cacheStats.miss ? "dim" : "ok",
       );
     log(
-      `로드 완료 (${((performance.now() - t0) / 1000).toFixed(1)}s)`,
+      $t("loader.loadDone", { sec: ((performance.now() - t0) / 1000).toFixed(1) }),
       "ok",
     );
     $("btnGen").disabled = false;
-    $("loadStat").textContent = `${MODELS[key].label} 준비됨`;
+    $("loadStat").textContent = $t("loader.modelReady", { label: MODELS[key].label });
     emit("anima:load-done", { key }); // 올라간 그래프 구성이 바뀌었을 수 있다 (snapref-ui.js가 '반영 필요' 표시를 맞춘다)
     loadState.warmup = warmup(MODELS[key].label);
     pruneOldCache(); // 백그라운드 — 로드가 끝난 뒤라 쓰는 중인 캐시 파일이 없다
   } catch (e) {
-    log("로드 실패: " + e.message, "err");
+    log($t("loader.loadFailed", { error: e.message }), "err");
     console.error(e);
   }
   loadState.loading = false;
@@ -1455,14 +1453,14 @@ function lowVramReady() {
   const warn = (msg) => {
     if (lowVramReady.warned === msg) return false;
     lowVramReady.warned = msg;
-    log(`저VRAM 모드 — ${msg}`, "dim");
+    log($t("loader.lowVramWarn", { msg }), "dim");
     return false;
   };
   // OPFS 캐시가 없으면(사생활 모드 등) 다시 올릴 때마다 가중치를 네트워크로 다시 받게 된다
-  if (opfsDir === false) return warn("이 브라우저는 모델 캐시(OPFS)를 쓸 수 없어 적용하지 않음 (장마다 다시 내려받게 됨)");
+  if (opfsDir === false) return warn($t("loader.lowVramNoOpfs"));
   const all = [sess.dit, ...Object.values(sess).filter((s) => s && typeof s.release === "function")];
   if (all.every(recipeComplete)) return true;
-  return warn("지금 올라간 모델에는 적용할 수 없음(LoRA 가중치를 보관하지 않음). 모델을 다시 로드하면 적용됩니다");
+  return warn($t("loader.lowVramIncomplete"));
 }
 // 세션을 전부 내린다(GPU 캐시까지 비워진다). 다시 올리기는 lowVramRestore. label = 다시 올릴 때 로그에 붙일 말.
 async function parkSessions(key, label) {
@@ -1485,7 +1483,7 @@ async function parkSessions(key, label) {
 }
 // VAE 디코드 직전: 세션을 전부 내리고 VAE만 다시 만든다.
 async function lowVramBeforeVae(key) {
-  const parked = await parkSessions(key, "저VRAM 모드");
+  const parked = await parkSessions(key, $t("loader.lowVramLabel"));
   for (const [k, r] of parked.items) if (k.startsWith("vae")) sess[k] = await recreateSession(r);
 }
 // SnapRef(참조 이미지)의 인코딩·레퍼런스 패스 직전: 세션을 전부 내려 GPU를 비운다(snapref.js — 끝나면 lowVramRestore로 다시 올린다).
@@ -1495,7 +1493,7 @@ async function parkForSnapref(key) {
   if (lowVramParked || !sess.dit || sess.dit !== ditSessions[key] || sess.dit.staticLat || opfsDir === false) return false;
   const all = [sess.dit, ...Object.values(sess).filter((s) => s && typeof s.release === "function")];
   if (!all.every(recipeComplete)) return false;
-  await parkSessions(key, "참조 이미지");
+  await parkSessions(key, $t("loader.snaprefLabel"));
   return true;
 }
 // WebNN으로 올린 모델에서 참조 이미지를 인코딩할 때(snapref.js): 인코더는 WebGPU에서 돌고, 그 실행 버퍼 캐시는 WebGPU 세션이 전부 내려가야 사라진다
@@ -1519,7 +1517,7 @@ async function restoreWebgpuShared(items) {
     for (const [k, r] of items) if (!sess[k]) sess[k] = await recreateSession(r);
   } catch (e) {
     sharedLoaded = false; // 다음 모델 로드가 공용 세션을 다시 올린다
-    throw new Error(`공용 모델(텍스트 인코더 등)을 다시 올리지 못함: ${e.message}. 모델 로드를 다시 눌러 주세요`);
+    throw new Error($t("loader.sharedReloadFailed", { error: e.message }));
   }
 }
 // 장이 끝난 뒤(실패해도): 내린 세션을 다시 만든다. 실패하면 모델을 내린 상태로 두고 다시 로드를 안내한다.
@@ -1537,10 +1535,10 @@ async function lowVramRestore(onProgress = () => {}) {
     const d = Object.assign(await recreateSession(p.dit.recipe, (f, note) => onProgress(0.4 + f * 0.6, note)), p.dit.meta);
     ditSessions[p.key] = d;
     sess.dit = d;
-    log(`${p.label} — 모델 다시 올림 (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "dim");
+    log($t("loader.modelRestored", { label: p.label, sec: ((performance.now() - t0) / 1000).toFixed(1) }), "dim");
   } catch (e) {
     console.error(e);
-    log(`${p.label} — 모델을 다시 올리지 못함: ${e.message}. 모델 로드를 다시 눌러 주세요`, "err");
+    log($t("loader.modelRestoreFailed", { label: p.label, error: e.message }), "err");
     for (const k of Object.keys(sess)) {
       try {
         if (sess[k] && typeof sess[k].release === "function") await sess[k].release();
@@ -1573,7 +1571,7 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "", 
   if (!d) return false;
   const sr = refTokens ? await webnnSnaprefFiles(d, (mask ? "Tb" : "T") + (duo ? "d" : ""), tag) : null;
   const t0 = performance.now();
-  log(`WebNN 세션 다시 만들기 — ${w * 8}×${h * 8}${sr ? ` · 참조 토큰 ${refTokens}${tag ? ` (블록 ${tag.replace("-", "~")})` : ""}${duo ? " · 두 캐릭터" : ""}${mask ? " (무조건 호출에서 가림)" : ""}` : ""}`, "dim");
+  log($t("loader.webnnRebuilding", { v: w * 8, v2: h * 8, x: sr ? $t("loader.refTokens", { refTokens, x: tag ? $t("loader.refBlocks", { v: tag.replace("-", "~") }) : "", x2: duo ? $t("loader.twoCharacters") : "", x3: mask ? $t("loader.maskedUncond") : "" }) : "" }), "dim");
   const sameSize = old.staticLat.h === h && old.staticLat.w === w; // 크기가 그대로면(참조만 바뀜) VAE는 그대로 둔다
   if (sess.vaeWebnn && !sameSize) {
     await sess.vaeWebnn.release().catch(() => {});
@@ -1584,9 +1582,9 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "", 
   const tr = performance.now();
   const hits = cacheTally();
   let ext = await readWnnShards(d, hits, onProgress);
-  if (d.lman) ext.push(await wnnLoraExternal(d, (f) => onProgress(0.4, `LoRA 병합 중 ${(f * 100) | 0}%`)));
+  if (d.lman) ext.push(await wnnLoraExternal(d, (f) => onProgress(0.4, $t("loader.loraMergingProgress", { v: (f * 100) | 0 }))));
   // 구도 제어: 지금 켜진 칸에 맞춘다(그래프와 가중치는 아래 create에서 끼운다)
-  const lllite = await withLllite("생성용 세션", d.graph);
+  const lllite = await withLllite($t("loader.genSession"), d.graph);
   ext.push(...lllite.ext.map(({ path, data }) => ({ path, data })));
   const tRead = performance.now() - tr;
   const ortW = await loadOrtWebnn();
@@ -1605,7 +1603,7 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "", 
     return tapped
       ? create(tapped, refN).catch((e) => {
           console.warn(e);
-          log(`픽셀 헤드용 특징 출력을 붙인 그래프로 세션을 만들지 못함(${e.message}) — 이 크기에서는 VAE로 디코드`, "err");
+          log($t("loader.resizePixelTapRejected", { error: e.message }), "err");
           return create(g, refN);
         })
       : create(g, refN);
@@ -1616,18 +1614,18 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "", 
     try {
       sr.ext = [];
       for (const bin of sr.bins) sr.ext.push({ path: bin.path, data: await cachedFetch(bin.url, () => {}, hits) }); // tgt 가중치(+ duo_tgt 가지)
-      logTally("생성용 세션", hits);
-      await onProgress(0.4, "컴파일 중");
-      s = await withTimeout(createTapped(sr.graph, refTokens), WEBNN_CREATE_TIMEOUT_MS, "세션 생성 시간 초과 (브라우저가 그래프를 거부했을 수 있음)");
+      logTally($t("loader.genSession"), hits);
+      await onProgress(0.4, $t("loader.compiling"));
+      s = await withTimeout(createTapped(sr.graph, refTokens), WEBNN_CREATE_TIMEOUT_MS, $t("loader.sessionTimeoutRejected"));
       refN = refTokens;
     } catch (e) {
       console.error(e);
-      log(`참조 이미지 — WebNN 타깃용 세션을 만들지 못함: ${e.message}. 원래 그래프로 만듭니다`, "err");
+      log($t("loader.snaprefTargetFailed", { error: e.message }), "err");
     }
     sr.ext = null;
   }
-  logTally("생성용 세션", hits);
-  if (!s) await onProgress(0.4, "컴파일 중");
+  logTally($t("loader.genSession"), hits);
+  if (!s) await onProgress(0.4, $t("loader.compiling"));
   s ??= await createTapped(d.graph, 0);
   ext = null; // 세션이 만들어지면 읽은 가중치를 놓는다
   // 가림 변형이면 참조 key 입력이 128 + P행이다 (snapref.js가 K를 그 모양으로 올린다)
@@ -1643,7 +1641,7 @@ async function resizeWebnnDit(key, h, w, refTokens = 0, mask = false, tag = "", 
   if (sess.dit === old) sess.dit = s;
   const t2 = performance.now();
   if (!sess.vaeWebnn) sess.vaeWebnn = await loadWebnnVae(PATHS.vae, { h, w });
-  log(`WebNN 세션 다시 만듦 — DiT ${((t1 - t0) / 1000).toFixed(1)}s(그중 OPFS 읽기 ${(tRead / 1000).toFixed(1)}s)${useSp ? ` + 머리 ${((t2 - t1) / 1000).toFixed(1)}s` : ""}${sameSize ? "" : ` + VAE ${((performance.now() - t2) / 1000).toFixed(1)}s`}`, "ok");
+  log($t("loader.webnnRebuilt", { sec: ((t1 - t0) / 1000).toFixed(1), sec2: (tRead / 1000).toFixed(1), v: useSp ? $t("loader.headTime", { sec: ((t2 - t1) / 1000).toFixed(1) }) : "", v2: sameSize ? "" : ` + VAE ${((performance.now() - t2) / 1000).toFixed(1)}s` }), "ok");
   return !refTokens || refN === refTokens;
 }
 // 샤드를 다시 읽는다(OPFS 캐시 또는 고른 파일). 진행은 0~0.4로 알린다 — 나머지는 세션 만들기
@@ -1731,15 +1729,15 @@ async function createWebnnRefSession(key, h, w, sfx = "", onProgress = () => {})
   await releaseWebnnGen(key);
   const hits = cacheTally();
   const ext = await readWnnShards(d, hits, onProgress);
-  if (d.lman) ext.push(await wnnLoraExternal(d, (f) => onProgress(0.4, `LoRA 병합 중 ${(f * 100) | 0}%`)));
-  for (const bin of sr.bins) ext.push({ path: bin.path, data: await cachedFetch(bin.url, (f) => onProgress(0.4 + f * 0.1, "참조 어댑터 읽는 중"), hits) });
-  logTally("레퍼런스 모델", hits);
+  if (d.lman) ext.push(await wnnLoraExternal(d, (f) => onProgress(0.4, $t("loader.loraMergingProgress", { v: (f * 100) | 0 }))));
+  for (const bin of sr.bins) ext.push({ path: bin.path, data: await cachedFetch(bin.url, (f) => onProgress(0.4 + f * 0.1, $t("loader.readingSnaprefAdapter")), hits) });
+  logTally($t("loader.referenceModel"), hits);
   const ortW = await loadOrtWebnn();
-  await onProgress(0.5, "컴파일 중");
+  await onProgress(0.5, $t("loader.compiling"));
   return withTimeout(
     ortW.InferenceSession.create(sr.graph, { executionProviders: [d.ep], externalData: ext, freeDimensionOverrides: { lat_h: h, lat_w: w } }),
     WEBNN_CREATE_TIMEOUT_MS,
-    "세션 생성 시간 초과 (브라우저가 그래프를 거부했을 수 있음)",
+    $t("loader.sessionTimeoutRejected"),
   );
 }
 

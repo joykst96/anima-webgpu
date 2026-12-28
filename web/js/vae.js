@@ -4,6 +4,7 @@
 // (1024² +7~8GB, 1280² +10.8GB → VRAM 상한에서 페이징, VAE 5.1s). run을 띠 단위로 쪼개면 run마다 버퍼가
 // 반납되므로 정점이 띠 크기에 묶인다. tail은 국소 연산만 있어(수용영역 반경 14.7 latent 실측) halo 16으로
 // 잘라 붙이면 단일 호출과 비트 동일하다(1280²·1536² 실측). 분할 그래프는 export/split_vae.py 산출물.
+import { $t } from "./i18n.js";
 import { LAT_C } from "./constants.js";
 import { log } from "./dom.js";
 import { sess } from "./loader.js";
@@ -83,7 +84,7 @@ async function decodeLatent(xf, H, W) {
       };
     } catch (e) {
       console.error(e);
-      log(`VAE(WebNN) 실행 실패 — ${e.message}. 기존 경로(WebGPU)로 디코드`, "err");
+      log($t("vae.webnnRunFailed", { error: e.message }), "err");
       sess.vaeWebnn = null;
       wn.release().catch(() => {});
     }

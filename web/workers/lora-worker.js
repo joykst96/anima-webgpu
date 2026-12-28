@@ -3,6 +3,7 @@ let svdDecompose = null;
 const svdReady = import('https://cdn.jsdelivr.net/npm/svd-js@1.1.1/build-es/svd.js').then(m => { svdDecompose = m.default; });
 
 // safetensors 읽기 · fp16 → fp32 · LoRA 키 분류는 변환기와 같은 모듈(js/safetensors.js)을 쓴다 — 여기에 따로 두지 않는다.
+import { $t } from "../js/i18n.js";
 import { classifyLoraKey, parseSafetensors, tensorF32 } from '../js/safetensors.js';
 
 // srcFile = parseSafetensors의 결과({ tensors, buffer }), t = 그 tensors의 항목
@@ -91,13 +92,13 @@ function convertLoraSingle(item, manifest) {
     applied++;
   }
   const notes = [];
-  if (missing) notes.push(`빈 슬롯 ${missing}`);
+  if (missing) notes.push($t("loraWorker.emptySlots", { missing }));
   const extra = [...mods.keys()].filter(x => !seen.has(x)).length;
-  if (extra) notes.push(`슬롯 밖 모듈 ${extra}`);
-  if (skipTe) notes.push(`TE 키 ${skipTe} 무시`);
-  if (skipUnknown) notes.push(`미지원 키 ${skipUnknown}`);
-  if (trunc) notes.push(`랭크 절단 ${trunc}`);
-  if (mismatch) notes.push(`차원 불일치 ${mismatch}`);
+  if (extra) notes.push($t("loraWorker.outsideModules", { extra }));
+  if (skipTe) notes.push($t("loraWorker.teKeysIgnored", { skipTe }));
+  if (skipUnknown) notes.push($t("loraWorker.unsupportedKeys", { skipUnknown }));
+  if (trunc) notes.push($t("loraWorker.rankTruncated", { trunc }));
+  if (mismatch) notes.push($t("loraWorker.dimMismatch", { mismatch }));
   return { bytes: new Uint8Array(out.buffer),
            report: { applied, total: manifest.entries.length, notes: notes.join(' · ') } };
 }
@@ -145,17 +146,17 @@ function convertLoraMulti(items, manifest) {
     appliedSlots++;
   }
   const notes = [];
-  if (missingAll) notes.push(`빈 슬롯 ${missingAll}`);
+  if (missingAll) notes.push($t("loraWorker.emptySlotsAll", { missingAll }));
   let teTot = 0, unkTot = 0, extraTot = 0;
   for (const pl of perLora) {
     teTot += pl.skipTe; unkTot += pl.skipUnknown;
     extraTot += [...pl.mods.keys()].filter(m => !pl.seen.has(m)).length;
   }
-  if (extraTot) notes.push(`슬롯 밖 모듈 ${extraTot}`);
-  if (teTot) notes.push(`TE 키 ${teTot} 무시`);
-  if (unkTot) notes.push(`미지원 키 ${unkTot}`);
-  if (trunc) notes.push(`랭크 절단 ${trunc}`);
-  if (mismatch) notes.push(`차원 불일치 ${mismatch}`);
+  if (extraTot) notes.push($t("loraWorker.outsideModulesAll", { extraTot }));
+  if (teTot) notes.push($t("loraWorker.teKeysIgnoredAll", { teTot }));
+  if (unkTot) notes.push($t("loraWorker.unsupportedKeysAll", { unkTot }));
+  if (trunc) notes.push($t("loraWorker.rankTruncated", { trunc }));
+  if (mismatch) notes.push($t("loraWorker.dimMismatch", { mismatch }));
   return { bytes: new Uint8Array(out.buffer),
            report: { applied: appliedSlots, total: manifest.entries.length, notes: notes.join(' · ') } };
 }

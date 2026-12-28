@@ -764,6 +764,23 @@ button.icon-btn:focus-visible {
   color: var(--icon-button-fg-hover);
   border-color: var(--icon-button-border-hover);
 }
+/* 언어 버튼: 바뀔 언어의 이름(js/i18n-page.js). 상단 줄에서는 옆 아이콘 버튼과 높이가 같다(.nx-bar > button) */
+.lang-toggle {
+  white-space: nowrap;
+}
+button.icon-btn.lang-toggle {
+  font-size: var(--font-size-sm);
+}
+/* 상단 줄이 없는 페이지(변환 · WebNN 안내): 제목 줄 오른쪽 */
+.lang-toggle-page {
+  float: right;
+  height: var(--control-height);
+  padding: 0 var(--icon-button-padding-x);
+}
+/* 한국어가 아니면 문구를 바꿔 끼울 때까지 가린다 — HTML의 한국어가 잠깐 보이지 않게 (js/locale.js · js/i18n-page.js) */
+:root[data-i18n-wait] body {
+  visibility: hidden;
+}
 /* 테마 전환 버튼: 해(다크일 때) · 달(라이트일 때) 중 하나만. 페이지는 data-theme을 늘 갖고 있다(index.html · js/theme.js) */
 :root[data-theme="dark"] .theme-icon-moon,
 :root[data-theme="light"] .theme-icon-sun {
@@ -1117,7 +1134,7 @@ a.link:hover {
   cursor: pointer;
 }
 .lora-row::before {
-  content: "강도";
+  content: attr(data-label); /* lora-ui.js */
   order: 1;
   font-size: var(--font-size-xs);
   color: var(--color-fg-muted);
@@ -1695,11 +1712,12 @@ label.nx-inline {
 #nxSys .nx-empty-note {
   margin-top: var(--gap-md);
 }
+/* 문구는 index.html의 data-empty · data-blocked */
 #loadStat:empty::before {
-  content: "모델을 로드하면 생성할 수 있습니다";
+  content: attr(data-empty);
 }
 .nx:has(#gpuInfo .text-danger) #loadStat:empty::before {
-  content: "이 브라우저에서는 실행할 수 없습니다";
+  content: attr(data-blocked);
   color: var(--color-danger);
 }
 /* 점과 링이 같은 칸을 쓴다 — 바뀌어도 옆 글자가 밀리지 않는다 */

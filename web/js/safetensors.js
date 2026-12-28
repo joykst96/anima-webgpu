@@ -1,6 +1,8 @@
 // safetensors 읽기 · fp16 ↔ fp32 · LoRA 키 대응 — 생성 페이지(ort.js · workers/lora-worker.js)와 변환기(convert-core.js → 변환 페이지 · Node 도구)가 같이 쓴다.
 // DOM · ORT에 기대지 않는다(Worker와 Node에서 그대로 import). 같은 일을 하는 함수를 두 벌 두지 않는다 — 고칠 곳은 여기 하나다.
 
+import { $t } from "./i18n.js";
+
 const f32b = new Float32Array(1);
 const u32b = new Uint32Array(f32b.buffer);
 
@@ -87,14 +89,14 @@ function tensorIndex(hdr, base) {
 export async function readSafetensorsHeader(read) {
   const head = await read(0, 8);
   const n = Number(new DataView(head.buffer, head.byteOffset, 8).getBigUint64(0, true));
-  if (n <= 0 || n > HEADER_MAX) throw new Error("safetensors 헤더가 아님");
+  if (n <= 0 || n > HEADER_MAX) throw new Error($t("safetensors.badHeader"));
   return tensorIndex(JSON.parse(new TextDecoder().decode(await read(8, n))), 8 + n);
 }
 
 // 통째로 읽은 파일(ArrayBuffer) → { tensors, buffer }
 export function parseSafetensors(arrayBuffer) {
   const n = Number(new DataView(arrayBuffer).getBigUint64(0, true));
-  if (n <= 0 || n > HEADER_MAX || 8 + n > arrayBuffer.byteLength) throw new Error("safetensors 헤더가 아님");
+  if (n <= 0 || n > HEADER_MAX || 8 + n > arrayBuffer.byteLength) throw new Error($t("safetensors.badHeader"));
   return { tensors: tensorIndex(JSON.parse(new TextDecoder().decode(new Uint8Array(arrayBuffer, 8, n))), 8 + n), buffer: arrayBuffer };
 }
 
@@ -111,7 +113,7 @@ export function tensorF32(bytes, dtype) {
     return out;
   }
   if (dtype === "F16") return f16ArrayToF32(u16);
-  throw new Error(`지원하지 않는 dtype ${dtype}`);
+  throw new Error($t("safetensors.unsupportedDtype", { dtype }));
 }
 
 // ───────── LoRA 키 ─────────

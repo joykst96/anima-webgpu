@@ -1,4 +1,5 @@
 // 와일드카드 화면: 고급 옵션의 '와일드카드'(유저 아이디)과 그림 아래의 '펼친 프롬프트'
+import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { LIST_MESSAGES, WAKAAKA_API, getUser, setUser, userList } from "./wildcard.js";
 
@@ -18,12 +19,12 @@ async function refreshUser() {
   const stat = $("wcUserStat");
   stat.classList.remove("wc-bad");
   if (!user) return void (stat.textContent = "");
-  stat.textContent = "확인 중…";
+  stat.textContent = $t("wildcardUi.checking");
   const { items, state } = await userList(user);
   if (my !== seq) return;
   const ok = state === "ok" || state === "stale";
   stat.classList.toggle("wc-bad", !ok);
-  stat.textContent = ok ? `와일드카드 ${items.length}개` : LIST_MESSAGES[state];
+  stat.textContent = ok ? $t("wildcardUi.count", { n: items.length }) : LIST_MESSAGES[state];
 }
 
 function initWildcardUI() {
@@ -46,11 +47,11 @@ function initWildcardUI() {
     const btn = $("btnWcCopy");
     try {
       await navigator.clipboard.writeText($("wcResultPos").textContent);
-      btn.textContent = "복사됨";
+      btn.textContent = $t("wildcardUi.copied");
     } catch {
-      btn.textContent = "복사하지 못함";
+      btn.textContent = $t("wildcardUi.copyFailed");
     }
-    setTimeout(() => (btn.textContent = "긍정 복사"), 1500);
+    setTimeout(() => (btn.textContent = $t("wildcardUi.copyPrompt")), 1500);
   };
 }
 

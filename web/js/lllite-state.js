@@ -8,12 +8,13 @@
 //   ref   그림 따라가기 — any-test-like-v2에 그림을 흑백 · 선화 · 외곽선 · 그대로 넣는다
 //   depth 깊이 — 깊이 그림을 any-test-like-v2(기본) 또는 depth 전용 모델에 넣는다. 전용 모델은 ComfyUI 시험(2026-12-27)에서 강도 1로 구도가 거의 안 잡혔다
 //   pose  포즈 — 3D 몸 그림(pose3d.js)을 3dpose_outline에 넣는다
+import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";
 import { ort } from "./ort.js";
 import { condName, strengthName } from "./onnx-lllite.js";
 
 const LLLITE_SLOTS = ["ref", "depth", "pose"];
-const SLOT_LABEL = { ref: "그림", depth: "깊이", pose: "포즈" };
+const SLOT_LABEL = { ref: $t("llliteState.slotPicture"), depth: $t("llliteState.slotDepth"), pose: $t("llliteState.slotPose") };
 // source: 조건 그림의 재료(control-map.js · pose3d-source.js가 만든다) { seq, name, map(kind, W, H) → Promise<Uint8Array RGB> }. 비었으면 null
 // on: 사용 여부 · kind: 전처리 · model: LLLite 이름 · start·end: 적용 구간(전체 스텝에 대한 비율 0~1 — 스텝 수를 바꿔도 같은 비율. stepRange가 스텝 번호로 바꾼다)
 // 기본은 앞 40%(Turbo 8스텝 중 3 · 베이스 30스텝 중 12): 구도는 앞쪽 스텝에서 다 잡히고, 끝까지 적용하면 원본의 세부까지 끌려오고 색과 윤곽이 뿌예진다(2026-12-28 스텝별 비교)
@@ -57,7 +58,7 @@ const llliteLabel = (job, steps) =>
   job
     .map((s) => {
       const { from, to } = stepRange(s, steps);
-      return `${SLOT_LABEL[s.id]} ${s.strength}${from ? ` ${from + 1}~${to}스텝` : to < steps ? ` 앞 ${to}스텝` : ""}`;
+      return `${SLOT_LABEL[s.id]} ${s.strength}${from ? $t("llliteState.stepRange", { v: from + 1, to }) : to < steps ? $t("llliteState.firstSteps", { to }) : ""}`;
     })
     .join(" · ");
 

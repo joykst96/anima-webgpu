@@ -1,4 +1,5 @@
 // 생성 큐 + 작업 실행(인코딩 → 샘플링 → VAE → 갤러리)
+import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { genQueue, jobState } from "./queue-state.js";
 import { CTX_LEN, LAT_C } from "./constants.js";
@@ -34,12 +35,12 @@ function enqueueGenerate(expandFor = null) {
   const pxW = +$("width").value,
     pxH = +$("height").value;
   if (pxW % 16 || pxH % 16) {
-    log("해상도는 16의 배수여야 함", "err");
+    log($t("queue.resNotMultiple16"), "err");
     return false;
   }
   if (Math.max(pxW, pxH) > 2048 || Math.min(pxW, pxH) < 384) {
     log(
-      "해상도는 384~2048px 범위여야 함 (큰 해상도는 VRAM에 따라 실패)",
+      $t("queue.resOutOfRange"),
       "err",
     );
     return false;
@@ -70,7 +71,7 @@ function enqueueGenerate(expandFor = null) {
       speedTransSig.length !== speedStages.length - 1
     ) {
       log(
-        "SPEED 스케줄 오류: stages는 오름차순+1.0끝, transition σ 길이는 stages-1이어야 함",
+        $t("queue.speedScheduleError"),
         "err",
       );
       return false;
@@ -137,9 +138,9 @@ async function pumpQueue() {
     try {
       await runJob(jobState.cur);
     } catch (e) {
-      log("생성 실패: " + e.message, "err");
+      log($t("queue.generationFailed", { error: e.message }), "err");
       if (/external Instance|[Dd]evice.*lost|mapAsync/.test(e.message))
-        log("GPU 컨텍스트가 손실됨 — 페이지를 새로고침해 주세요", "err");
+        log($t("queue.gpuContextLost"), "err");
       console.error(e);
     }
     await lowVramRestore(); // 저VRAM 모드로 VAE 직전에 내린 세션을 다시 올린다(실패한 장도). 큐가 잠긴 채로 끝내야 다음 장이 안전하다
@@ -156,7 +157,7 @@ async function pumpQueue() {
 function cancelCurrent() {
   if (jobState.cur) {
     curCancel = true;
-    log("현재 생성 중단 요청...", "dim");
+    log($t("queue.cancelRequested"), "dim");
   }
 }
 
@@ -176,17 +177,17 @@ function renderQueue() {
     el.job = job;
     const meta = document.createElement("span");
     meta.className = "qmeta";
-    meta.textContent = `${running ? "▶ " : ""}${job.pxW}×${job.pxH} · ${job.steps}스텝 · CFG ${job.cfg} · seed ${job.seed}`;
+    meta.textContent = $t("queue.jobSummary", { x: running ? "▶ " : "", pxW: job.pxW, pxH: job.pxH, steps: job.steps, cfg: job.cfg, seed: job.seed });
     el.appendChild(meta);
     if (!running) {
       // 대기 항목: 클릭하면 제거, hover · 초점이 오면 '✕ 제거'가 보인다 (버튼 클릭은 줄의 onclick으로 올라간다)
       el.classList.add("removable");
-      el.title = "클릭하면 큐에서 제거";
+      el.title = $t("queue.clickToRemove");
       const hint = document.createElement("button");
       hint.type = "button";
       hint.className = "qhint";
-      hint.textContent = "✕ 제거";
-      hint.setAttribute("aria-label", `큐에서 제거: ${meta.textContent}`);
+      hint.textContent = $t("queue.removeHint");
+      hint.setAttribute("aria-label", $t("queue.removeFromQueue", { textContent: meta.textContent }));
       el.appendChild(hint);
       el.onclick = () => {
         const i = genQueue.indexOf(job);
@@ -227,7 +228,7 @@ async function runJob(job) {
   setLlliteJob(job);
   // job은 큐에 넣을 때의 모델로만 돈다. 그 사이 상주 DiT가 바뀌었으면(정상 흐름에선 잠금으로 불가) 건너뛴다.
   if (!sess.dit || sess.dit !== ditSessions[job.modelKey]) {
-    log(`건너뜀 — 큐에 넣을 때의 모델(${job.modelKey})이 로드돼 있지 않음`, "err");
+    log($t("queue.skipModelNotLoaded", { modelKey: job.modelKey }), "err");
     return;
   }
   // 정적 그래프(WebNN)는 한 해상도만 받는다. SPEED는 도중에 해상도가 바뀌어 쓸 수 없다.
@@ -238,9 +239,8 @@ async function runJob(job) {
   if (sl && (job.speed || job.pxH / 8 !== sl.h || job.pxW / 8 !== sl.w)) {
     log(
       sess.dit.wnnDyn
-        ? "건너뜀 — WebNN으로 로드한 모델에서는 SPEED를 쓸 수 없음. SPEED를 끄거나 고급 옵션에서 연산 정밀도를 바꾸세요"
-        : `건너뜀 — WebNN으로 로드한 모델은 ${sl.w * 8}×${sl.h * 8} 전용${job.speed ? "이고 SPEED를 쓸 수 없음" : ""}. ` +
-            "해상도를 맞추거나 고급 옵션에서 연산 정밀도를 바꾸세요",
+        ? $t("queue.skipWebnnSpeed")
+        : $t("queue.skipWebnnSize", { v: sl.w * 8, v2: sl.h * 8, x: job.speed ? $t("queue.andNoSpeed") : "" }),
       "err",
     );
     return;
@@ -265,8 +265,8 @@ async function runJob(job) {
     const rand = mulberry32(seed);
     const useCfg = cfg > 1.0;
 
-    log(`생성 시작 — seed ${seed} · ${pxW}x${pxH}`, "dim");
-    if (job.expanded) log(`와일드카드 — ${job.expanded.prompt}`, "dim");
+    log($t("queue.generationStart", { seed, pxW, pxH }), "dim");
+    if (job.expanded) log($t("queue.wildcardExpanded", { prompt: job.expanded.prompt }), "dim");
     showExpanded(job.expanded);
     // NegPip을 쓸 수 있는 그래프 = value용 context 입력이 따로 있다(export/add_negpip.py)
     const negpipOK = !!(sess.dit.inputNames && sess.dit.inputNames.includes("context_v"));
@@ -289,20 +289,20 @@ async function runJob(job) {
     let negJoin = null;
     if (job.negpip && job.negative.trim()) {
       if (!negpipOK) {
-        log("이 모델엔 NegPip 입력이 없음 — 체크박스 무시", "dim");
+        log($t("queue.negpipNoInput"), "dim");
       } else if (useCfg) {
         log(
-          "CFG>1에서는 기존 부정 프롬프트 경로 사용 — NegPip 체크 무시",
+          $t("queue.negpipCfgIgnored"),
           "dim",
         );
       } else {
         let w = job.negpipW;
         if (!(w < 0)) {
-          log("NegPip 가중치는 음수여야 함 — -1.0 사용", "dim");
+          log($t("queue.negpipMustBeNegative"), "dim");
           w = -1;
         }
         negJoin = { text: job.negative, strength: -w };
-        log(`NegPip 적용 — 부정 프롬프트 가중치 ${w}`, "dim");
+        log($t("queue.negpipApplied", { w }), "dim");
       }
     }
     const ctxPos = await encodePrompt(job.prompt, negpipOK, negJoin);
@@ -326,8 +326,8 @@ async function runJob(job) {
     const tapped = sess.dit.outputNames.includes(PIXEL_FEAT);
     let pix = null;
     if (job.pixelHead) {
-      if (!(tapped && sess.pixelHead)) log("픽셀 헤드 — 지금 로드된 모델에서는 쓸 수 없음(모델을 다시 로드하면 적용). VAE로 디코드", "dim");
-      else if (H % 2 || W % 2) log("픽셀 헤드 — latent 크기가 홀수인 해상도는 지원하지 않음. VAE로 디코드", "dim");
+      if (!(tapped && sess.pixelHead)) log($t("queue.pixelNotLoaded"), "dim");
+      else if (H % 2 || W % 2) log($t("queue.pixelOddLatent"), "dim");
       else pix = { fc: null, fu: null, dims: null, x: null };
     }
     // 특징을 받아 둔다(CPU로 읽은 텐서 — run 결과에서 떼어 내 disposeRun이 건드리지 않게)
@@ -352,8 +352,8 @@ async function runJob(job) {
         log(m, "dim");
       };
       const spSampler = job.sampler === "euler" || job.sampler === "er_sde" || (job.sampler === "euler_ancestral" && job.scheduler === "simple");
-      if (job.speed || !spSampler) note("Spectrum — euler·er_sde 샘플러와 simple 스케줄러의 euler_ancestral에서만 동작(SPEED와는 같이 쓰지 않음). 끄고 진행");
-      else if (!(await ensureSpectrumHead())) note(`Spectrum — 지금 로드된 모델에서는 쓸 수 없음${sess.dit.spWhy ? `(${sess.dit.spWhy})` : ""}. 끄고 진행`);
+      if (job.speed || !spSampler) note($t("queue.spectrumSamplerUnsupported"));
+      else if (!(await ensureSpectrumHead())) note($t("queue.spectrumNotLoaded", { x: sess.dit.spWhy ? `(${sess.dit.spWhy})` : "" }));
       else sp = createSpectrum(steps);
     }
     let spStep = 0,
@@ -378,7 +378,7 @@ async function runJob(job) {
     // (특징 출력이 붙은 세션에서 출력 목록을 주지 않으면 특징까지 전부 읽어 온다 — 표준 커널은 Spectrum용 · 픽셀 헤드용 출력이 늘 붙어 있다)
     const ditFetch = sp ? [vName, hk ? "spectrum_feat16" : "spectrum_feat"] : sess.dit.outputNames.length > 1 ? [vName] : undefined;
     // EasyCache(선택): 변화가 작은 스텝의 DiT 호출을 건너뛰고 직전 (출력 − 입력) 차이를 재사용 (easycache.js)
-    if (job.easyCache && sp) log("Spectrum을 쓰는 동안 EasyCache는 쓰지 않음", "dim");
+    if (job.easyCache && sp) log($t("queue.spectrumNoEasyCache"), "dim");
     const ec = job.easyCache && !sp ? createEasyCache(LAT_C, sigmas[sigmas.length - 2]) : null;
     const denoise = async (xf32, sigma, curH = H, curW = W, last = false) => {
       const step = stepNo++;
@@ -528,33 +528,32 @@ async function runJob(job) {
         disposeTensor(ctxNeg.ctx);
         disposeTensor(ctxNeg.ctxV);
       }
-      log(`생성 중단됨 — seed ${seed}`, "dim");
-      $("genStat").textContent = "중단됨";
+      log($t("queue.generationCancelled", { seed }), "dim");
+      $("genStat").textContent = $t("queue.cancelled");
       $("genBar").style.width = "0%";
       return;
     }
 
     if (ec)
       log(
-        `EasyCache — 스텝 ${ec.calls}회 중 ${ec.skipped.length}회 DiT 건너뜀` +
-          (ec.skipped.length ? ` (${ec.skipped.join(", ")}번째)` : ""),
+        $t("queue.easyCacheSummary", { calls: ec.calls, n: ec.skipped.length, x: ec.skipped.length ? $t("queue.easyCacheSkippedList", { v: ec.skipped.join(", ") }) : "" }),
         "dim",
       );
     if (sp)
       log(
-        `Spectrum — ${steps}스텝 중 ${sp.stats.predicted.length}스텝 예측 (${sp.stats.predicted.join(", ")}번째)${hk ? "" : " · 특징 합산은 CPU"}`,
+        $t("queue.spectrumSummary", { steps, n: sp.stats.predicted.length, v: sp.stats.predicted.join(", "), x: hk ? "" : $t("queue.featureSumCpu") }),
         "dim",
       );
     let dec = null;
     if (pix) {
-      if (!pix.fc || (useCfg && !pix.fu)) log("픽셀 헤드 — 마지막 스텝의 특징을 받지 못함. VAE로 디코드", "dim");
+      if (!pix.fc || (useCfg && !pix.fu)) log($t("queue.pixelNoFeatures"), "dim");
       else {
-        log("픽셀 헤드 디코드...", "dim");
+        log($t("queue.pixelDecoding"), "dim");
         try {
           dec = await decodePixelHead(pix, cfg, H, W);
         } catch (e) {
           console.error(e);
-          log(`픽셀 헤드 실행 실패 — ${e.message}. VAE로 디코드`, "err");
+          log($t("queue.pixelFailed", { error: e.message }), "err");
         }
       }
       pix.fc = pix.fu = pix.x = null; // 특징(1024²에서 갈래당 34MB)을 붙잡고 있지 않게
@@ -563,9 +562,9 @@ async function runJob(job) {
     if (!dec) {
       // 저VRAM 모드는 VAE가 남기는 GPU 버퍼 때문에 있는 것이라, 픽셀 헤드로 디코드한 장에서는 세션을 내리지 않는다
       if (lowVramReady()) {
-        log("저VRAM 모드 — 세션을 내리고 VAE 디코드...", "dim");
+        log($t("queue.lowVramDecoding"), "dim");
         await lowVramBeforeVae(job.modelKey);
-      } else log("VAE 디코드...", "dim");
+      } else log($t("queue.vaeDecoding"), "dim");
       dec = await decodeLatent(xf, H, W);
     }
     const img = dec.img; // fp32 (1,3,H,W) [-1,1]
@@ -602,18 +601,11 @@ async function runJob(job) {
       disposeTensor(ctxNeg.ctxV);
     }
     log(
-      `완료 — ${((performance.now() - t0) / 1000).toFixed(1)}s · seed ${seed}`,
+      $t("queue.done", { sec: ((performance.now() - t0) / 1000).toFixed(1), seed }),
       "ok",
     );
     const metaTxt =
-      `seed ${seed} · ${pxW}x${pxH} · ${steps}스텝 · CFG ${cfg}` +
-      (precision !== "standard" ? ` · ${PRECISION_LABEL[precision]}` : "") +
-      (weights === "int8" ? " int8" : "") +
-      (ec ? " · EasyCache" : "") +
-      (sp ? " · Spectrum" : "") +
-      (pixelDecoded ? " · 픽셀 헤드" : "") +
-      (sr.used ? ` · 참조(${snaprefLabel(job.snapref)})` : "") +
-      (lll.used.length ? ` · 구도 제어(${llliteLabel(lll.used, steps)})` : "");
+      $t("queue.resultMeta", { seed, pxW, pxH, steps, cfg, x: precision !== "standard" ? ` · ${PRECISION_LABEL[precision]}` : "", x2: weights === "int8" ? " int8" : "", x3: ec ? " · EasyCache" : "", x4: sp ? " · Spectrum" : "", x5: pixelDecoded ? $t("queue.metaPixelHead") : "", x6: sr.used ? $t("queue.metaReference", { snaprefLabel: snaprefLabel(job.snapref) }) : "", x7: lll.used.length ? $t("queue.metaControl", { llliteLabel: llliteLabel(lll.used, steps) }) : "" });
     $("genStat").textContent = metaTxt;
     if (folderMode.active) {
       // 폴더 자동저장: 디스크에 쓰고 objectURL 썸네일. dataURL 미보관.
@@ -621,10 +613,10 @@ async function runJob(job) {
         const blob = await canvasToBlob(cv);
         const name = await saveBlobToFolder(blob);
         pushToGalleryFromBlob(blob, pxW, pxH, `${metaTxt} · ${name}`, name, job.expanded);
-        log(`저장됨 — ${name}`, "ok");
+        log($t("queue.saved", { name }), "ok");
       } catch (e) {
         // 쓰기 실패(권한 회수/용량 등): 세션 메모리로 폴백해 결과 유실 방지
-        log(`폴더 저장 실패 — 세션 보관으로 폴백: ${e.message}`, "err");
+        log($t("queue.folderSaveFailed", { error: e.message }), "err");
         pushToGallery(cv, metaTxt, job.expanded);
       }
       // 폴더 모드에선 수동 저장 버튼은 계속 비활성(자동저장 안내 유지)
@@ -657,7 +649,7 @@ const runBatch = async () => {
       preparing = false;
       for (const m of notes) log(m, "dim");
     }
-    if ($("btnGen").disabled) return log("받는 사이에 모델이 바뀌어 생성하지 않음 — 다시 눌러 주세요", "err");
+    if ($("btnGen").disabled) return log($t("queue.modelChangedWhileFetching"), "err");
   }
   // 검증 실패(해상도/SPEED)면 첫 호출에서 false → 즉시 중단(로그 N번 반복 방지)
   for (let i = 0; i < n; i++) {

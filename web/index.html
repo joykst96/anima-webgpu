@@ -1,12 +1,15 @@
 <!doctype html>
-<html lang="ko" data-theme="dark">
+<html lang="ko" data-theme="dark" data-i18n-page="page">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="css/icon.svg" />
-    <title>Anima WebGPU — 브라우저 로컬 이미지 생성</title>
+    <title data-i18n="head.title">Anima WebGPU — 브라우저 로컬 이미지 생성</title>
     <!-- 고른 테마를 첫 화면 전에 적용한다(기본은 위의 다크). design-tokens/theme.js의 사본 -->
     <script src="js/theme.js" data-key="anima:theme"></script>
+    <!-- 화면 언어를 정하고(locale.js), 한국어가 아니면 data-i18n* 표시가 있는 글을 바꿔 끼운다(i18n-page.js) -->
+    <script src="js/locale.js"></script>
+    <script type="module" src="js/i18n-page.js"></script>
     <link rel="stylesheet" href="css/tokens.css" />
     <link rel="stylesheet" href="css/app.css" />
   </head>
@@ -15,33 +18,40 @@
     <div class="nx-app">
     <!-- ───────── 상단 줄: 모델 고르기 · 로드 · 상태 ───────── -->
     <header class="nx-bar">
-      <h1 class="nx-brand">Anima <span>브라우저 로컬 생성</span></h1>
+      <h1 class="nx-brand">Anima <span data-i18n="head.tagline">브라우저 로컬 생성</span></h1>
 
       <div class="nx-model">
         <!-- page-ui.js가 채운다: 모델 계열 + 베이스/Turbo 전환. 실패하면 아래 원래 드롭다운이 그대로 보인다 -->
         <div class="nx-picker" id="nxPicker" hidden>
-          <select id="nxFamily" aria-label="모델"></select>
-          <div class="nx-seg" id="nxVariant" role="group" aria-label="모델 종류"></div>
+          <select data-i18n-aria-label="model.ariaLabel" id="nxFamily" aria-label="모델"></select>
+          <div data-i18n-aria-label="model.kindAriaLabel" class="nx-seg" id="nxVariant" role="group" aria-label="모델 종류"></div>
         </div>
-        <select id="modelSel" aria-label="모델">
+        <select data-i18n-aria-label="model.ariaLabel" id="modelSel" aria-label="모델">
           <!-- 모델 옵션은 js/site.js가 config.js(MODELS)로 채운다 — custom 앞에 삽입 -->
-          <option value="custom">사용자 설정 (직접 모델 지정)</option>
+          <option data-i18n="model.customOption" value="custom">사용자 설정 (직접 모델 지정)</option>
         </select>
-        <button id="btnLoad" title="처음 한 번만 내려받고, 다음부터는 브라우저 캐시에서 읽습니다">모델 로드</button>
+        <button data-i18n-title="model.loadTitle" data-i18n="model.load" id="btnLoad" title="처음 한 번만 내려받고, 다음부터는 브라우저 캐시에서 읽습니다">모델 로드</button>
       </div>
 
       <!-- 누르면 GPU 정보(#nxSys)가 뜬다. nxLoadText는 page-ui.js가 로드 중에 채우고, 비어 있으면 loadStat이 보인다 -->
-      <button class="nx-state" id="nxState" type="button" popovertarget="nxSys" title="이 기기의 GPU 정보 보기">
+      <button data-i18n-title="model.gpuInfoTitle" class="nx-state" id="nxState" type="button" popovertarget="nxSys" title="이 기기의 GPU 정보 보기">
         <!-- 평소에는 상태 점, 모델을 올리거나 참조 이미지를 준비하는 동안은 진행률 링 (page-ui.js setRing) -->
         <span class="nx-dot" aria-hidden="true">
           <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" /><circle cx="8" cy="8" r="7" pathLength="100" /></svg>
         </span>
         <span id="nxLoadText" aria-live="polite"></span>
-        <span id="loadStat" aria-live="polite"></span>
+        <span
+          data-i18n-data-empty="model.notLoaded"
+          data-i18n-data-blocked="model.cannotRun"
+          id="loadStat"
+          aria-live="polite"
+          data-empty="모델을 로드하면 생성할 수 있습니다"
+          data-blocked="이 브라우저에서는 실행할 수 없습니다"
+        ></span>
       </button>
 
       <!-- 아이콘은 누르면 될 것: 지금 다크면 해, 라이트면 달 (app.css .theme-toggle). 문구는 theme.js가 맞춘다 -->
-      <button class="icon-btn theme-toggle" type="button" data-theme-toggle title="라이트 모드로 바꾸기" aria-label="라이트 모드로 바꾸기">
+      <button data-i18n-title="head.lightMode" data-i18n-aria-label="head.lightMode" class="icon-btn theme-toggle" type="button" data-theme-toggle title="라이트 모드로 바꾸기" aria-label="라이트 모드로 바꾸기">
         <svg class="theme-icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="4" />
           <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
@@ -50,7 +60,11 @@
           <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
         </svg>
       </button>
+      <!-- 언어 바꾸기: 문구는 i18n-page.js가 바뀔 언어로 채운다 -->
+      <button class="icon-btn lang-toggle" type="button" data-lang-toggle>EN</button>
       <button
+        data-i18n-title="adv.title"
+        data-i18n-aria-label="adv.title"
         id="btnAdvanced"
         class="icon-btn"
         type="button"
@@ -72,15 +86,15 @@
     <!-- '사용자 설정'을 골랐을 때만 상단 줄 아래에 펼쳐진다 (model-ui.js가 display를 바꾼다) -->
     <div id="customPanel" class="nx-custom" style="display: none">
       <div class="hstack hstack-wrap">
-        <button id="btnCustomDir" class="secondary" type="button">모델 폴더 선택</button>
+        <button data-i18n="custom.chooseDir" id="btnCustomDir" class="secondary" type="button">모델 폴더 선택</button>
         <button id="btnCustomReopen" class="secondary" type="button" style="display: none"></button>
-        <select id="customModelSel" style="display: none" aria-label="폴더에서 찾은 모델"></select>
+        <select data-i18n-aria-label="custom.foundModels" id="customModelSel" style="display: none" aria-label="폴더에서 찾은 모델"></select>
         <!-- 폴더 열기 API로 폴더를 열었을 때만 보인다 (custom-ui.js) -->
-        <button id="btnCustomConvert" class="secondary" type="button" style="display: none" aria-haspopup="dialog" title="연 폴더 안에 .safetensors를 변환해 넣습니다">체크포인트 변환해 넣기</button>
+        <button data-i18n-title="custom.convertTitle" data-i18n="custom.convert" id="btnCustomConvert" class="secondary" type="button" style="display: none" aria-haspopup="dialog" title="연 폴더 안에 .safetensors를 변환해 넣습니다">체크포인트 변환해 넣기</button>
         <span id="customDirName" class="text-sm text-muted"></span>
       </div>
       <input id="customDirInput" type="file" webkitdirectory hidden />
-      <div class="text-xs text-muted">
+      <div data-i18n-html="custom.helpNote" class="text-xs text-muted">
         <a id="convertLink" class="link" href="convert/" target="_blank" rel="noopener">체크포인트 변환 페이지</a
         >에서 저장한 폴더(또는 그 상위 폴더)를 고르면 안의 모델을 찾아 목록으로 보여 줍니다.
         폴더를 고른 뒤 '체크포인트 변환해 넣기'를 누르면 <code>.safetensors</code>를 그 폴더에 바로 변환해 넣을 수 있습니다(빈 폴더를 골라도 됩니다).
@@ -91,12 +105,14 @@
 
     <main class="nx-work">
       <!-- ───────── 왼쪽: 쓰고 고르는 곳 ───────── -->
-      <section class="nx-side" aria-label="생성 설정">
+      <section data-i18n-aria-label="prompt.panelAriaLabel" class="nx-side" aria-label="생성 설정">
         <div class="nx-scroll">
           <div class="nx-compose">
             <div class="label-row">
-              <label for="prompt">긍정 프롬프트</label>
+              <label data-i18n="prompt.positive" for="prompt">긍정 프롬프트</label>
               <a
+                data-i18n-title="prompt.tagHelperTitle"
+                data-i18n="prompt.tagHelper"
                 id="tagHelper"
                 class="taghelper-badge"
                 hidden
@@ -112,11 +128,13 @@
             </div>
 
             <div class="label-row">
-              <label for="negative">부정 프롬프트</label>
+              <label data-i18n="prompt.negative" for="negative">부정 프롬프트</label>
               <span class="check-label">
                 <input id="negpipChk" type="checkbox" />
                 <label for="negpipChk" class="nx-inline">NegPip</label>
                 <input
+                  data-i18n-title="prompt.negpipWeightTitle"
+                  data-i18n-aria-label="prompt.negpipWeight"
                   id="negpipW"
                   class="input-sm"
                   type="number"
@@ -137,26 +155,29 @@
 
           <div class="nx-params">
             <div class="label-row">
-              <label>크기</label>
+              <label data-i18n="size.label">크기</label>
               <span
+                data-i18n-title="size.speedTitle"
                 class="check-label text-warning"
                 title="저해상도에서 시작해 denoise 도중 해상도를 키워 속도를 높입니다 (SPD/SPEED). 1024·1280 프리셋에서만 동작."
               >
                 <input id="speedChk" type="checkbox" />
-                <label for="speedChk" class="nx-inline">SPEED (실험)</label>
+                <label data-i18n="size.speed" for="speedChk" class="nx-inline">SPEED (실험)</label>
               </span>
             </div>
             <div id="speedDevPanel" class="warn-panel" style="display: none">
-              <div class="warn-panel-title">SPEED 고급 설정</div>
+              <div data-i18n="size.speedSettings" class="warn-panel-title">SPEED 고급 설정</div>
               <div class="row">
                 <div>
-                  <label for="speedStages" title="해상도 단계 (시작배율…1.0). 기본 0.5,1.0 = 절반 해상도로 시작"
+                  <label data-i18n-title="size.speedStagesTitle" for="speedStages" title="해상도 단계 (시작배율…1.0). 기본 0.5,1.0 = 절반 해상도로 시작"
                     >stages</label
                   >
                   <input id="speedStages" type="text" value="0.5, 1.0" />
                 </div>
                 <div>
                   <label
+                    data-i18n-title="size.speedSigmaTitle"
+                    data-i18n="size.speedSigma"
                     for="speedTransSigmas"
                     title="이 σ에서 고해상도로 전환. 낮을수록 빠르지만 디테일(손 등) 손실 위험. 0.7 권장, 시드마다 다름"
                     >전환 σ</label
@@ -164,27 +185,28 @@
                   <input id="speedTransSigmas" type="text" value="0.7" />
                 </div>
               </div>
-              <div class="warn-panel-note">
+              <div data-i18n="size.speedNote" class="warn-panel-note">
                 σ 낮을수록 빠름 (0.5~0.8). 디테일 깨지면 σ를 올리거나 SPEED 끄기. 결과는 시드마다 다름.
               </div>
             </div>
             <div class="nx-size">
-              <div id="resBucketChips" class="chips" role="group" aria-label="해상도"></div>
-              <div id="resRatioChips" class="chips" role="group" aria-label="비율"></div>
+              <div data-i18n-aria-label="size.resolution" id="resBucketChips" class="chips" role="group" aria-label="해상도"></div>
+              <div data-i18n-aria-label="size.ratio" id="resRatioChips" class="chips" role="group" aria-label="비율"></div>
             </div>
 
             <div class="row nx-fields">
               <div>
-                <label for="width">가로 (px)</label
-                ><input id="width" type="number" value="1024" step="16" min="384" max="2048" title="16의 배수" />
+                <label data-i18n="size.width" for="width">가로 (px)</label
+                ><input data-i18n-title="size.multipleOf16" id="width" type="number" value="1024" step="16" min="384" max="2048" title="16의 배수" />
               </div>
               <div>
-                <label for="height">세로 (px)</label
-                ><input id="height" type="number" value="1024" step="16" min="384" max="2048" title="16의 배수" />
+                <label data-i18n="size.height" for="height">세로 (px)</label
+                ><input data-i18n-title="size.multipleOf16" id="height" type="number" value="1024" step="16" min="384" max="2048" title="16의 배수" />
               </div>
               <div>
-                <label for="batch">장수</label
+                <label data-i18n="size.batch" for="batch">장수</label
                 ><input
+                  data-i18n-title="size.batchTitle"
                   id="batch"
                   type="number"
                   value="1"
@@ -197,12 +219,14 @@
             </div>
 
             <div class="nx-seed">
-              <label for="seed">시드</label>
+              <label data-i18n="seed.label" for="seed">시드</label>
               <div class="nx-seed-row">
-                <input id="seed" type="number" value="-1" title="-1이면 장마다 랜덤" />
+                <input data-i18n-title="seed.inputTitle" id="seed" type="number" value="-1" title="-1이면 장마다 랜덤" />
                 <!-- page-ui.js: 랜덤(-1) / 지금 보이는 그림의 시드 넣기 -->
-                <button id="nxSeedRandom" class="secondary" type="button" aria-pressed="true">랜덤</button>
+                <button data-i18n="seed.random" id="nxSeedRandom" class="secondary" type="button" aria-pressed="true">랜덤</button>
                 <button
+                  data-i18n-title="seed.reuseTitle"
+                  data-i18n="seed.reuse"
                   id="nxSeedReuse"
                   class="secondary"
                   type="button"
@@ -215,11 +239,11 @@
             </div>
 
             <details class="nx-fold" id="nxSampling">
-              <summary><span>샘플링</span><span class="nx-sum" id="nxSamplingSum"></span></summary>
+              <summary><span data-i18n="sampling.title">샘플링</span><span class="nx-sum" id="nxSamplingSum"></span></summary>
               <div class="nx-fold-body">
                 <div class="row">
                   <div>
-                    <label for="steps">스텝</label><input id="steps" type="number" value="30" min="1" max="60" />
+                    <label data-i18n="sampling.steps" for="steps">스텝</label><input id="steps" type="number" value="30" min="1" max="60" />
                   </div>
                   <div>
                     <label for="cfg">CFG</label><input id="cfg" type="number" value="4.0" step="0.5" min="1" />
@@ -227,16 +251,16 @@
                 </div>
                 <div class="row">
                   <div>
-                    <label for="sampler">샘플러</label>
+                    <label data-i18n="sampling.sampler" for="sampler">샘플러</label>
                     <select id="sampler">
                       <option value="er_sde">er_sde</option>
                       <option value="euler">euler</option>
                       <option value="euler_ancestral">euler_ancestral (Euler a)</option>
-                      <option value="cfgpp_ud10_ab">cfgpp_ud10_ab (베이스, CFG 2)</option>
+                      <option data-i18n="sampling.cfgppOption" value="cfgpp_ud10_ab">cfgpp_ud10_ab (베이스, CFG 2)</option>
                     </select>
                   </div>
                   <div>
-                    <label for="scheduler">스케줄러</label>
+                    <label data-i18n="sampling.scheduler" for="scheduler">스케줄러</label>
                     <select id="scheduler">
                       <option value="simple">simple</option>
                       <option value="normal">normal</option>
@@ -248,13 +272,13 @@
             </details>
 
             <details class="nx-fold" id="nxLora">
-              <summary><span>LoRA</span><span class="nx-sum" id="nxLoraSum">없음</span></summary>
+              <summary><span>LoRA</span><span data-i18n="common.none" class="nx-sum" id="nxLoraSum">없음</span></summary>
               <div class="nx-fold-body">
-                <div class="text-xs text-muted lora-note">.safetensors · 여러 개 가능</div>
+                <div data-i18n="lora.fileNote" class="text-xs text-muted lora-note">.safetensors · 여러 개 가능</div>
                 <div id="loraList"></div>
                 <div class="hstack lora-actions">
-                  <button id="btnLoraAdd" class="btn-mini secondary">+ LoRA 추가</button>
-                  <button id="btnLoraApply" class="btn-mini" disabled>LoRA 반영</button>
+                  <button data-i18n="lora.add" id="btnLoraAdd" class="btn-mini secondary">+ LoRA 추가</button>
+                  <button data-i18n="lora.apply" id="btnLoraApply" class="btn-mini" disabled>LoRA 반영</button>
                   <div id="loraStat" class="text-xs text-muted"></div>
                 </div>
               </div>
@@ -262,100 +286,100 @@
 
             <!-- 구도 제어(LLLite): 이 배포에 파일이 있을 때만 보인다 (lllite-ui.js) -->
             <details class="nx-fold" id="nxLllite" hidden>
-              <summary><span>구도 제어</span><span class="nx-sum" id="nxLlliteSum">없음</span></summary>
+              <summary><span data-i18n="control.title">구도 제어</span><span data-i18n="common.none" class="nx-sum" id="nxLlliteSum">없음</span></summary>
               <div class="nx-fold-body">
-                <div class="text-xs text-muted lora-note">그림의 구도 · 깊이 · 포즈를 따라 그립니다 (LLLite) · 파일을 칸에 끌어다 놓거나 칸을 누르고 Ctrl+V · 처음 켤 때 모델을 한 번 다시 올립니다</div>
-                <div class="lll-slot" id="lllSlot_ref" data-slot="ref" tabindex="0" role="group" aria-label="그림 구도 — 붙여넣기 가능">
+                <div data-i18n="control.intro" class="text-xs text-muted lora-note">그림의 구도 · 깊이 · 포즈를 따라 그립니다 (LLLite) · 파일을 칸에 끌어다 놓거나 칸을 누르고 Ctrl+V · 처음 켤 때 모델을 한 번 다시 올립니다</div>
+                <div data-i18n-aria-label="control.pictureSlot" class="lll-slot" id="lllSlot_ref" data-slot="ref" tabindex="0" role="group" aria-label="그림 구도 — 붙여넣기 가능">
                   <div class="lll-head">
                     <span class="check-label">
                       <input id="lllOn_ref" type="checkbox" disabled />
-                      <label for="lllOn_ref" class="nx-inline">그림 구도</label>
+                      <label data-i18n="control.picture" for="lllOn_ref" class="nx-inline">그림 구도</label>
                     </span>
                     <span id="lllName_ref" class="lll-name"></span>
-                    <button id="lllClear_ref" class="btn-mini secondary" type="button" hidden>지우기</button>
+                    <button data-i18n="common.clear" id="lllClear_ref" class="btn-mini secondary" type="button" hidden>지우기</button>
                   </div>
-                  <div class="text-xs text-muted">그림의 윤곽과 배치를 따라 그립니다</div>
-                  <input id="lllFile_ref" type="file" accept="image/png,image/jpeg,image/webp" aria-label="구도를 따라 할 그림" />
+                  <div data-i18n="control.pictureNote" class="text-xs text-muted">그림의 윤곽과 배치를 따라 그립니다</div>
+                  <input data-i18n-aria-label="control.pictureFile" id="lllFile_ref" type="file" accept="image/png,image/jpeg,image/webp" aria-label="구도를 따라 할 그림" />
                   <div id="lllBody_ref" class="lll-body" hidden>
-                    <canvas id="lllCanvas_ref" class="lll-map" role="img" aria-label="그림 구도 조건 그림" width="1" height="1"></canvas>
+                    <canvas data-i18n-aria-label="control.pictureMap" id="lllCanvas_ref" class="lll-map" role="img" aria-label="그림 구도 조건 그림" width="1" height="1"></canvas>
                     <div class="lll-opts">
-                      <label for="lllKind_ref">바꿀 형태</label>
+                      <label data-i18n="control.convertTo" for="lllKind_ref">바꿀 형태</label>
                       <select id="lllKind_ref">
-                        <option value="gray">흑백 (명암까지)</option>
-                        <option value="line">선화 (윤곽만)</option>
-                        <option value="canny">외곽선 (Canny)</option>
-                        <option value="as">그대로 (이미 선화 · 스케치)</option>
+                        <option data-i18n="control.kindGray" value="gray">흑백 (명암까지)</option>
+                        <option data-i18n="control.kindLine" value="line">선화 (윤곽만)</option>
+                        <option data-i18n="control.kindCanny" value="canny">외곽선 (Canny)</option>
+                        <option data-i18n="control.kindAsIsLine" value="as">그대로 (이미 선화 · 스케치)</option>
                       </select>
-                      <label for="lllStrength_ref">세기 <output id="lllStrengthOut_ref" for="lllStrength_ref">1.00</output></label>
+                      <label data-i18n="control.strength" for="lllStrength_ref">세기 <output id="lllStrengthOut_ref" for="lllStrength_ref">1.00</output></label>
                       <input id="lllStrength_ref" type="range" min="0" max="2" step="0.05" value="1" />
-                      <label for="lllEnd_ref">적용 <output id="lllEndOut_ref" for="lllEnd_ref">앞 3 / 8스텝</output></label>
-                      <input id="lllEnd_ref" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
+                      <label data-i18n="control.applyTo" for="lllEnd_ref">적용 <output data-i18n="control.stepsDefault" id="lllEndOut_ref" for="lllEnd_ref">앞 3 / 8스텝</output></label>
+                      <input data-i18n-title="control.stepsTitle" id="lllEnd_ref" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
                     </div>
                     <div id="lllNote_ref" class="lll-note text-xs text-muted"></div>
                   </div>
                 </div>
-                <div class="lll-slot" id="lllSlot_depth" data-slot="depth" tabindex="0" role="group" aria-label="깊이 — 붙여넣기 가능">
+                <div data-i18n-aria-label="control.depthSlot" class="lll-slot" id="lllSlot_depth" data-slot="depth" tabindex="0" role="group" aria-label="깊이 — 붙여넣기 가능">
                   <div class="lll-head">
                     <span class="check-label">
                       <input id="lllOn_depth" type="checkbox" disabled />
-                      <label for="lllOn_depth" class="nx-inline">깊이</label>
+                      <label data-i18n="control.depth" for="lllOn_depth" class="nx-inline">깊이</label>
                     </span>
                     <span id="lllName_depth" class="lll-name"></span>
-                    <button id="lllClear_depth" class="btn-mini secondary" type="button" hidden>지우기</button>
+                    <button data-i18n="common.clear" id="lllClear_depth" class="btn-mini secondary" type="button" hidden>지우기</button>
                   </div>
-                  <div class="text-xs text-muted">앞뒤 거리와 덩어리만 따라 그려 옷 · 머리를 바꾸기 쉽습니다</div>
-                  <input id="lllFile_depth" type="file" accept="image/png,image/jpeg,image/webp" aria-label="깊이를 따라 할 그림" />
+                  <div data-i18n="control.depthNote" class="text-xs text-muted">앞뒤 거리와 덩어리만 따라 그려 옷 · 머리를 바꾸기 쉽습니다</div>
+                  <input data-i18n-aria-label="control.depthFile" id="lllFile_depth" type="file" accept="image/png,image/jpeg,image/webp" aria-label="깊이를 따라 할 그림" />
                   <div id="lllBody_depth" class="lll-body" hidden>
-                    <canvas id="lllCanvas_depth" class="lll-map" role="img" aria-label="깊이 조건 그림" width="1" height="1"></canvas>
+                    <canvas data-i18n-aria-label="control.depthMap" id="lllCanvas_depth" class="lll-map" role="img" aria-label="깊이 조건 그림" width="1" height="1"></canvas>
                     <div class="lll-opts">
-                      <label for="lllKind_depth">바꿀 형태</label>
+                      <label data-i18n="control.convertTo" for="lllKind_depth">바꿀 형태</label>
                       <select id="lllKind_depth">
-                        <option value="depth">깊이 추정 (Depth Anything V2)</option>
-                        <option value="as">그대로 (이미 깊이 그림)</option>
+                        <option data-i18n="control.kindDepth" value="depth">깊이 추정 (Depth Anything V2)</option>
+                        <option data-i18n="control.kindAsIsDepth" value="as">그대로 (이미 깊이 그림)</option>
                       </select>
-                      <label for="lllStrength_depth">세기 <output id="lllStrengthOut_depth" for="lllStrength_depth">1.00</output></label>
+                      <label data-i18n="control.strength" for="lllStrength_depth">세기 <output id="lllStrengthOut_depth" for="lllStrength_depth">1.00</output></label>
                       <input id="lllStrength_depth" type="range" min="0" max="2" step="0.05" value="1" />
-                      <label for="lllEnd_depth">적용 <output id="lllEndOut_depth" for="lllEnd_depth">앞 3 / 8스텝</output></label>
-                      <input id="lllEnd_depth" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
+                      <label data-i18n="control.applyTo" for="lllEnd_depth">적용 <output data-i18n="control.stepsDefault" id="lllEndOut_depth" for="lllEnd_depth">앞 3 / 8스텝</output></label>
+                      <input data-i18n-title="control.stepsTitle" id="lllEnd_depth" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
                       <details class="adv-more">
-                        <summary>제어 모델</summary>
-                        <select id="lllModel_depth" aria-label="깊이 제어 모델">
-                          <option value="any">any-test-like-v2 (권장)</option>
-                          <option value="depth">depth 전용 (약함 — 자세 태그 필요)</option>
+                        <summary data-i18n="control.modelSummary">제어 모델</summary>
+                        <select data-i18n-aria-label="control.depthModel" id="lllModel_depth" aria-label="깊이 제어 모델">
+                          <option data-i18n="control.modelAny" value="any">any-test-like-v2 (권장)</option>
+                          <option data-i18n="control.modelDepthOnly" value="depth">depth 전용 (약함 — 자세 태그 필요)</option>
                         </select>
                       </details>
                     </div>
                     <div id="lllNote_depth" class="lll-note text-xs text-muted"></div>
                   </div>
                 </div>
-                <div class="lll-slot" id="lllSlot_pose" data-slot="pose" tabindex="0" role="group" aria-label="포즈 — 붙여넣기 가능">
+                <div data-i18n-aria-label="control.poseSlot" class="lll-slot" id="lllSlot_pose" data-slot="pose" tabindex="0" role="group" aria-label="포즈 — 붙여넣기 가능">
                   <div class="lll-head">
                     <span class="check-label">
                       <input id="lllOn_pose" type="checkbox" disabled />
-                      <label for="lllOn_pose" class="nx-inline">포즈</label>
+                      <label data-i18n="control.pose" for="lllOn_pose" class="nx-inline">포즈</label>
                     </span>
                     <span id="lllName_pose" class="lll-name"></span>
-                    <button id="lllClear_pose" class="btn-mini secondary" type="button" hidden>지우기</button>
+                    <button data-i18n="common.clear" id="lllClear_pose" class="btn-mini secondary" type="button" hidden>지우기</button>
                   </div>
-                  <div class="text-xs text-muted">3D 몸으로 자세와 시점을 정합니다</div>
+                  <div data-i18n="control.poseNote" class="text-xs text-muted">3D 몸으로 자세와 시점을 정합니다</div>
                   <div class="lll-pose">
-                    <button id="btnPoseEdit" class="btn-mini" type="button" aria-haspopup="dialog">포즈 편집</button>
-                    <label for="lllFile_pose">OpenPose 그림</label>
-                  <input id="lllFile_pose" type="file" accept="image/png,image/jpeg,image/webp" aria-label="OpenPose 그림" />
+                    <button data-i18n="control.editPose" id="btnPoseEdit" class="btn-mini" type="button" aria-haspopup="dialog">포즈 편집</button>
+                    <label data-i18n="control.openposeFile" for="lllFile_pose">OpenPose 그림</label>
+                  <input data-i18n-aria-label="control.openposeFile" id="lllFile_pose" type="file" accept="image/png,image/jpeg,image/webp" aria-label="OpenPose 그림" />
                   </div>
                   <div id="lllBody_pose" class="lll-body" hidden>
-                    <canvas id="lllCanvas_pose" class="lll-map" role="img" aria-label="포즈 조건 그림" width="1" height="1"></canvas>
+                    <canvas data-i18n-aria-label="control.poseMap" id="lllCanvas_pose" class="lll-map" role="img" aria-label="포즈 조건 그림" width="1" height="1"></canvas>
                     <div class="lll-opts">
-                      <label for="lllStrength_pose">세기 <output id="lllStrengthOut_pose" for="lllStrength_pose">1.00</output></label>
+                      <label data-i18n="control.strength" for="lllStrength_pose">세기 <output id="lllStrengthOut_pose" for="lllStrength_pose">1.00</output></label>
                       <input id="lllStrength_pose" type="range" min="0" max="2" step="0.05" value="1" />
-                      <label for="lllEnd_pose">적용 <output id="lllEndOut_pose" for="lllEnd_pose">앞 3 / 8스텝</output></label>
-                      <input id="lllEnd_pose" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
+                      <label data-i18n="control.applyTo" for="lllEnd_pose">적용 <output data-i18n="control.stepsDefault" id="lllEndOut_pose" for="lllEnd_pose">앞 3 / 8스텝</output></label>
+                      <input data-i18n-title="control.stepsTitle" id="lllEnd_pose" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
                     </div>
                     <div id="lllNote_pose" class="lll-note text-xs text-muted"></div>
                   </div>
                 </div>
                 <div class="hstack lora-actions">
-                  <button id="btnLllApply" class="btn-mini" type="button" disabled>모델에 반영</button>
+                  <button data-i18n="common.applyToModel" id="btnLllApply" class="btn-mini" type="button" disabled>모델에 반영</button>
                   <div id="lllStat" class="text-xs text-muted"></div>
                 </div>
               </div>
@@ -363,69 +387,69 @@
 
             <!-- 참조 이미지(SnapRef): 이 배포에 파일이 있을 때만 보인다 (snapref-ui.js) -->
             <details class="nx-fold" id="nxSnapref" hidden>
-              <summary><span>참조 이미지</span><span class="nx-sum" id="nxSnaprefSum">없음</span></summary>
+              <summary><span data-i18n="ref.title">참조 이미지</span><span data-i18n="common.none" class="nx-sum" id="nxSnaprefSum">없음</span></summary>
               <div class="nx-fold-body">
-                <div class="text-xs text-muted lora-note">그림의 캐릭터나 그림체를 따라 그립니다 (SnapRef) · 세 장까지 · SPEED와 같이 쓸 수 없음 · 장수만큼 생성이 느려집니다</div>
-                <div class="text-xs text-muted lora-note">파일을 아래 칸에 끌어다 놓거나, 칸을 누르고 Ctrl+V로 붙여넣을 수 있습니다</div>
+                <div data-i18n="ref.intro" class="text-xs text-muted lora-note">그림의 캐릭터나 그림체를 따라 그립니다 (SnapRef) · 세 장까지 · SPEED와 같이 쓸 수 없음 · 장수만큼 생성이 느려집니다</div>
+                <div data-i18n="ref.dropHint" class="text-xs text-muted lora-note">파일을 아래 칸에 끌어다 놓거나, 칸을 누르고 Ctrl+V로 붙여넣을 수 있습니다</div>
                 <!-- 칸 셋 — 따라 할 것의 선택지는 어댑터에 있는 모드로 snapref-ui.js가 채운다 -->
-                <div class="snapref-row" data-slot="0" tabindex="0" role="group" aria-label="참조 이미지 1 — 붙여넣기 가능">
-                  <img id="snaprefThumb0" class="snapref-thumb" alt="참조 이미지 1 미리보기" hidden />
-                  <input id="snaprefFile0" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 1 파일" />
-                  <label for="snaprefMode0">따라 할 것</label>
-                  <select id="snaprefMode0" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
-                    <option value="cs">캐릭터 + 그림체</option>
-                    <option value="char">캐릭터</option>
+                <div data-i18n-aria-label="ref.slot1" class="snapref-row" data-slot="0" tabindex="0" role="group" aria-label="참조 이미지 1 — 붙여넣기 가능">
+                  <img data-i18n-alt="ref.preview1" id="snaprefThumb0" class="snapref-thumb" alt="참조 이미지 1 미리보기" hidden />
+                  <input data-i18n-aria-label="ref.file1" id="snaprefFile0" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 1 파일" />
+                  <label data-i18n="ref.follow" for="snaprefMode0">따라 할 것</label>
+                  <select data-i18n-title="ref.modeTitle" id="snaprefMode0" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
+                    <option data-i18n="ref.modeCharStyle" value="cs">캐릭터 + 그림체</option>
+                    <option data-i18n="ref.modeChar" value="char">캐릭터</option>
                   </select>
-                  <button id="btnSnaprefClear0" class="btn-mini secondary" type="button" hidden>지우기</button>
+                  <button data-i18n="common.clear" id="btnSnaprefClear0" class="btn-mini secondary" type="button" hidden>지우기</button>
                 </div>
-                <div class="snapref-row" data-slot="1" tabindex="0" role="group" aria-label="참조 이미지 2 — 붙여넣기 가능">
-                  <img id="snaprefThumb1" class="snapref-thumb" alt="참조 이미지 2 미리보기" hidden />
-                  <input id="snaprefFile1" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 2 파일" />
-                  <label for="snaprefMode1">따라 할 것</label>
-                  <select id="snaprefMode1" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
-                    <option value="cs">캐릭터 + 그림체</option>
-                    <option value="char">캐릭터</option>
+                <div data-i18n-aria-label="ref.slot2" class="snapref-row" data-slot="1" tabindex="0" role="group" aria-label="참조 이미지 2 — 붙여넣기 가능">
+                  <img data-i18n-alt="ref.preview2" id="snaprefThumb1" class="snapref-thumb" alt="참조 이미지 2 미리보기" hidden />
+                  <input data-i18n-aria-label="ref.file2" id="snaprefFile1" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 2 파일" />
+                  <label data-i18n="ref.follow" for="snaprefMode1">따라 할 것</label>
+                  <select data-i18n-title="ref.modeTitle" id="snaprefMode1" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
+                    <option data-i18n="ref.modeCharStyle" value="cs">캐릭터 + 그림체</option>
+                    <option data-i18n="ref.modeChar" value="char">캐릭터</option>
                   </select>
-                  <button id="btnSnaprefClear1" class="btn-mini secondary" type="button" hidden>지우기</button>
+                  <button data-i18n="common.clear" id="btnSnaprefClear1" class="btn-mini secondary" type="button" hidden>지우기</button>
                 </div>
-                <div class="snapref-row" data-slot="2" tabindex="0" role="group" aria-label="참조 이미지 3 — 붙여넣기 가능">
-                  <img id="snaprefThumb2" class="snapref-thumb" alt="참조 이미지 3 미리보기" hidden />
-                  <input id="snaprefFile2" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 3 파일" />
-                  <label for="snaprefMode2">따라 할 것</label>
-                  <select id="snaprefMode2" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
-                    <option value="cs">캐릭터 + 그림체</option>
-                    <option value="char">캐릭터</option>
+                <div data-i18n-aria-label="ref.slot3" class="snapref-row" data-slot="2" tabindex="0" role="group" aria-label="참조 이미지 3 — 붙여넣기 가능">
+                  <img data-i18n-alt="ref.preview3" id="snaprefThumb2" class="snapref-thumb" alt="참조 이미지 3 미리보기" hidden />
+                  <input data-i18n-aria-label="ref.file3" id="snaprefFile2" type="file" accept="image/png,image/jpeg,image/webp" aria-label="참조 이미지 3 파일" />
+                  <label data-i18n="ref.follow" for="snaprefMode2">따라 할 것</label>
+                  <select data-i18n-title="ref.modeTitle" id="snaprefMode2" title="캐릭터만 고르면 참조를 일부 블록에서만 읽어 가장 빠릅니다. 그림체까지 따라 하는 모드는 전부 읽습니다">
+                    <option data-i18n="ref.modeCharStyle" value="cs">캐릭터 + 그림체</option>
+                    <option data-i18n="ref.modeChar" value="char">캐릭터</option>
                   </select>
-                  <button id="btnSnaprefClear2" class="btn-mini secondary" type="button" hidden>지우기</button>
+                  <button data-i18n="common.clear" id="btnSnaprefClear2" class="btn-mini secondary" type="button" hidden>지우기</button>
                 </div>
                 <!-- 두 캐릭터: 어댑터에 duo 모드가 있을 때만 보인다 (snapref-ui.js) -->
                 <div class="hstack snapref-opts" id="snaprefDuoRow" hidden>
-                  <span class="check-label" title="두 칸에 서로 다른 캐릭터를 하나씩 넣으면 두 사람을 섞지 않고 함께 그립니다. 한 장만 넣으면 다른 한 사람은 프롬프트로 적습니다. 캐릭터 칸은 두 장까지 — 셋째 장은 '그림체'로 넣으세요">
+                  <span data-i18n-title="ref.duoTitle" class="check-label" title="두 칸에 서로 다른 캐릭터를 하나씩 넣으면 두 사람을 섞지 않고 함께 그립니다. 한 장만 넣으면 다른 한 사람은 프롬프트로 적습니다. 캐릭터 칸은 두 장까지 — 셋째 장은 '그림체'로 넣으세요">
                     <input id="snaprefDuo" type="checkbox" />
-                    <label for="snaprefDuo" class="nx-inline">두 캐릭터</label>
+                    <label data-i18n="ref.duo" for="snaprefDuo" class="nx-inline">두 캐릭터</label>
                   </span>
                 </div>
                 <!-- 참조를 읽는 비용 줄이기: 비용은 참조 토큰 수에 비례한다 (snapref.js) -->
                 <div class="hstack snapref-opts">
-                  <label for="snaprefMp" class="nx-inline">참조 크기</label>
-                  <select id="snaprefMp" title="참조를 이 넓이 이하로 줄여 씁니다. 작게 하면 그만큼 빨라지고 GPU 메모리를 덜 씁니다 (세부는 덜 따라옵니다)">
-                    <option value="1">1MP (기본)</option>
-                    <option value="0.5">0.5MP (빠름)</option>
+                  <label data-i18n="ref.size" for="snaprefMp" class="nx-inline">참조 크기</label>
+                  <select data-i18n-title="ref.sizeTitle" id="snaprefMp" title="참조를 이 넓이 이하로 줄여 씁니다. 작게 하면 그만큼 빨라지고 GPU 메모리를 덜 씁니다 (세부는 덜 따라옵니다)">
+                    <option data-i18n="ref.size1mp" value="1">1MP (기본)</option>
+                    <option data-i18n="ref.sizeHalfMp" value="0.5">0.5MP (빠름)</option>
                   </select>
-                  <span class="check-label" title="참조의 배경이 단색이면 그 부분은 읽지 않습니다 — 빨라지고 GPU 메모리를 덜 씁니다">
+                  <span data-i18n-title="ref.trimTitle" class="check-label" title="참조의 배경이 단색이면 그 부분은 읽지 않습니다 — 빨라지고 GPU 메모리를 덜 씁니다">
                     <input id="snaprefTrim" type="checkbox" />
-                    <label for="snaprefTrim" class="nx-inline">단색 배경 빼기</label>
+                    <label data-i18n="ref.trim" for="snaprefTrim" class="nx-inline">단색 배경 빼기</label>
                   </span>
                 </div>
                 <div class="hstack lora-actions">
-                  <button id="btnSnaprefApply" class="btn-mini" type="button" disabled>모델에 반영</button>
+                  <button data-i18n="common.applyToModel" id="btnSnaprefApply" class="btn-mini" type="button" disabled>모델에 반영</button>
                   <div id="snaprefStat" class="text-xs text-muted"></div>
                 </div>
               </div>
             </details>
 
             <details class="nx-fold" id="nxLog">
-              <summary><span>로그</span><span class="nx-sum" id="nxLogSum"></span></summary>
+              <summary><span data-i18n="log.title">로그</span><span class="nx-sum" id="nxLogSum"></span></summary>
               <div class="nx-fold-body"><div id="log"></div></div>
             </details>
           </div>
@@ -436,33 +460,36 @@
           <div id="queueList"></div>
           <div class="nx-go-row">
             <button id="btnGen" disabled>
-              <span class="nx-idle-only">생성</span><span class="nx-busy-only">큐에 추가</span>
+              <span data-i18n="go.generate" class="nx-idle-only">생성</span><span data-i18n="go.addToQueue" class="nx-busy-only">큐에 추가</span>
               <kbd>Ctrl+Enter</kbd>
             </button>
-            <button id="btnCancel" class="btn-danger" style="display: none">■ 중단</button>
+            <button data-i18n="go.cancel" id="btnCancel" class="btn-danger" style="display: none">■ 중단</button>
           </div>
         </div>
       </section>
 
       <!-- ───────── 오른쪽: 그림 ───────── -->
       <div class="nx-main">
-      <section class="nx-stage" aria-label="결과">
+      <section data-i18n-aria-label="stage.ariaLabel" class="nx-stage" aria-label="결과">
         <div class="nx-stage-bar">
           <div class="save-mode-row">
             <button
+              data-i18n-title="save.pickDirTitle"
+              data-i18n="save.pickDir"
               id="btnPickDir"
               class="secondary"
               title="저장 폴더를 지정하면 생성 결과가 그 폴더에 자동으로 쌓입니다 (Chrome 계열 전용). 첫 생성 전에만 지정할 수 있습니다."
             >
               저장 폴더
             </button>
-            <span id="saveModeInd" title="저장 모드">
+            <span data-i18n-title="save.modeTitle" id="saveModeInd" title="저장 모드">
               <span class="sm-dot"></span>
-              <span class="sm-txt">세션 저장 (수동)</span>
+              <span data-i18n="save.sessionManual" class="sm-txt">세션 저장 (수동)</span>
             </span>
             <span id="savePrefixWrap">
-              <label for="savePrefix">접두사</label>
+              <label data-i18n="save.prefix" for="savePrefix">접두사</label>
               <input
+                data-i18n-title="save.prefixTitle"
                 id="savePrefix"
                 type="text"
                 value="anima"
@@ -473,25 +500,25 @@
             </span>
           </div>
           <div class="nx-stage-actions">
-            <span class="check-label" title="생성 도중 거친 미리보기를 보여 줍니다">
+            <span data-i18n-title="result.previewTitle" class="check-label" title="생성 도중 거친 미리보기를 보여 줍니다">
               <input id="previewChk" type="checkbox" checked />
-              <label for="previewChk" class="nx-inline">생성 중 미리보기</label>
+              <label data-i18n="result.preview" for="previewChk" class="nx-inline">생성 중 미리보기</label>
             </span>
-            <button id="btnSave" class="secondary" disabled>이 그림 저장</button>
-            <button id="btnSaveAll" class="secondary" disabled>전체 저장</button>
+            <button data-i18n="result.save" id="btnSave" class="secondary" disabled>이 그림 저장</button>
+            <button data-i18n="result.saveAll" id="btnSaveAll" class="secondary" disabled>전체 저장</button>
           </div>
         </div>
 
         <div class="nx-frame">
           <canvas id="canvas" width="1024" height="1024"></canvas>
           <div class="nx-empty" id="nxEmpty">
-            <p class="nx-empty-title">여기에 그림이 나타납니다</p>
+            <p data-i18n="result.empty" class="nx-empty-title">여기에 그림이 나타납니다</p>
             <ol>
-              <li>위에서 모델을 고르고 <b>모델 로드</b>를 누릅니다. 처음 한 번만 내려받고, 다음부터는 브라우저 캐시에서 읽습니다.</li>
-              <li>프롬프트를 쓰고 <b>생성</b>을 누릅니다.</li>
+              <li data-i18n-html="intro.stepLoad">위에서 모델을 고르고 <b>모델 로드</b>를 누릅니다. 처음 한 번만 내려받고, 다음부터는 브라우저 캐시에서 읽습니다.</li>
+              <li data-i18n-html="intro.stepGenerate">프롬프트를 쓰고 <b>생성</b>을 누릅니다.</li>
             </ol>
-            <div id="nxGpuSlot"><div id="gpuInfo">WebGPU 확인 중...</div></div>
-            <p class="nx-empty-note">
+            <div id="nxGpuSlot"><div data-i18n="intro.gpuChecking" id="gpuInfo">WebGPU 확인 중...</div></div>
+            <p data-i18n-html="intro.privacy" class="nx-empty-note">
               모든 연산은 이 기기의 GPU에서 실행되고, 프롬프트와 생성 결과는 서버로 전송되지 않습니다.
               <span class="wc-send-note" hidden>와카아카 와일드카드(<code>${이름}</code>)를 쓸 때만, 그 내용을 받아 오느라 유저 아이디와 와일드카드 ID가 와카아카로 나갑니다(펼치기는 이 브라우저에서 합니다).</span>
             </p>
@@ -505,19 +532,19 @@
         </div>
         <!-- 와일드카드를 쓴 그림에서만 보인다 (wildcard-ui.js) -->
         <details id="wcResult" hidden>
-          <summary>펼친 프롬프트</summary>
+          <summary data-i18n="result.expandedPrompt">펼친 프롬프트</summary>
           <div class="wc-result-body">
             <div id="wcResultPos"></div>
-            <div id="wcResultNegWrap"><span class="text-muted">부정:</span> <span id="wcResultNeg"></span></div>
-            <button id="btnWcCopy" class="btn-mini secondary" type="button">긍정 복사</button>
+            <div id="wcResultNegWrap"><span data-i18n="result.negativeLabel" class="text-muted">부정:</span> <span id="wcResultNeg"></span></div>
+            <button data-i18n="result.copyPositive" id="btnWcCopy" class="btn-mini secondary" type="button">긍정 복사</button>
           </div>
         </details>
-        <div id="gallery" role="group" aria-label="지난 그림"></div>
+        <div data-i18n-aria-label="result.earlierImages" id="gallery" role="group" aria-label="지난 그림"></div>
       </section>
 
     <footer class="nx-footer">
       <div id="modelSourcesBlock">
-        <span id="modelSourcesTitle" class="footer-title">파인튜닝 모델 출처</span>
+        <span data-i18n="footer.modelSources" id="modelSourcesTitle" class="footer-title">파인튜닝 모델 출처</span>
         <span id="modelSources"><!-- js/site.js가 config.js(MODEL_SOURCES)로 채운다 --></span>
       </div>
       <div class="footer-legal">
@@ -583,299 +610,299 @@
     <!-- 상태 줄을 누르면 뜨는 기기 정보. 열릴 때 page-ui.js가 gpuInfo를 이 안으로 옮긴다 -->
     <div id="nxSys" popover>
       <div id="nxSysBody"></div>
-      <p class="nx-empty-note">
+      <p data-i18n-html="intro.privacy" class="nx-empty-note">
         모든 연산은 이 기기의 GPU에서 실행되고, 프롬프트와 생성 결과는 서버로 전송되지 않습니다.
         <span class="wc-send-note" hidden>와카아카 와일드카드(<code>${이름}</code>)를 쓸 때만, 그 내용을 받아 오느라 유저 아이디와 와일드카드 ID가 와카아카로 나갑니다(펼치기는 이 브라우저에서 합니다).</span>
       </p>
     </div>
 
-    <dialog id="lightbox" aria-label="그림 크게 보기">
-      <label id="lbFit" title="저해상도 이미지를 화면 크기로 늘리기">
+    <dialog data-i18n-aria-label="lightbox.label" id="lightbox" aria-label="그림 크게 보기">
+      <label data-i18n-title="lightbox.fitTitle" data-i18n="lightbox.fit" id="lbFit" title="저해상도 이미지를 화면 크기로 늘리기">
         <input id="lbFitChk" type="checkbox" />화면에 맞춰 늘리기
       </label>
-      <button id="lbClose" type="button" title="닫기 (Esc)" aria-label="닫기" autofocus>×</button>
-      <button id="lbPrev" type="button" class="lb-nav" title="이전 (←)" aria-label="이전 그림">‹</button>
+      <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" id="lbClose" type="button" title="닫기 (Esc)" aria-label="닫기" autofocus>×</button>
+      <button data-i18n-title="lightbox.prevTitle" data-i18n-aria-label="lightbox.prev" id="lbPrev" type="button" class="lb-nav" title="이전 (←)" aria-label="이전 그림">‹</button>
       <img id="lbImg" alt="" />
-      <button id="lbNext" type="button" class="lb-nav" title="다음 (→)" aria-label="다음 그림">›</button>
+      <button data-i18n-title="lightbox.nextTitle" data-i18n-aria-label="lightbox.next" id="lbNext" type="button" class="lb-nav" title="다음 (→)" aria-label="다음 그림">›</button>
       <div id="lbMeta" aria-live="polite"></div>
     </dialog>
 
     <!-- 폴더 자동저장 중 썸네일의 ×를 눌렀을 때 — 디스크 파일도 지워지므로 묻는다 (js/gallery.js) -->
     <dialog id="delDialog" aria-labelledby="delTitle">
       <form method="dialog" class="adv-head">
-        <h2 id="delTitle">저장된 파일을 삭제할까요?</h2>
-        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="del.title" id="delTitle">저장된 파일을 삭제할까요?</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
-      <p>저장 폴더의 <b id="delFileName"></b> 파일도 함께 지워집니다. 되돌릴 수 없습니다.</p>
+      <p data-i18n-html="del.body">저장 폴더의 <b id="delFileName"></b> 파일도 함께 지워집니다. 되돌릴 수 없습니다.</p>
       <div class="kernel-actions">
-        <button type="button" id="btnDelCancel" class="secondary" autofocus>취소</button>
-        <button type="button" id="btnDelOk" class="btn-danger">파일 삭제</button>
+        <button data-i18n="common.cancel" type="button" id="btnDelCancel" class="secondary" autofocus>취소</button>
+        <button data-i18n="del.confirm" type="button" id="btnDelOk" class="btn-danger">파일 삭제</button>
       </div>
     </dialog>
 
     <!-- '캐시 비우기' — 다시 받으려면 수 GB라 묻는다 (js/main.js) -->
     <dialog id="cacheDialog" aria-labelledby="cacheTitle">
       <form method="dialog" class="adv-head">
-        <h2 id="cacheTitle">내려받은 모델을 모두 지울까요?</h2>
-        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="cache.title" id="cacheTitle">내려받은 모델을 모두 지울까요?</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
-      <p><span id="cacheUsed"></span>지우면 다음에 로드할 때 모델을 처음부터 다시 내려받습니다.</p>
+      <p data-i18n="cache.body"><span id="cacheUsed"></span>지우면 다음에 로드할 때 모델을 처음부터 다시 내려받습니다.</p>
       <div class="kernel-actions">
-        <button type="button" id="btnCacheCancel" class="secondary" autofocus>취소</button>
-        <button type="button" id="btnCacheOk" class="btn-danger">캐시 비우기</button>
+        <button data-i18n="common.cancel" type="button" id="btnCacheCancel" class="secondary" autofocus>취소</button>
+        <button data-i18n="cache.clear" type="button" id="btnCacheOk" class="btn-danger">캐시 비우기</button>
       </div>
     </dialog>
 
     <!-- 베이스 모델을 표준 커널(WebGPU)로 올리려 할 때 뜬다 (js/kernel-warn.js) -->
     <dialog id="kernelDialog" aria-labelledby="kernelTitle">
       <form method="dialog" class="adv-head">
-        <h2 id="kernelTitle">베이스 모델은 WebNN을 권합니다</h2>
-        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="kernel.title" id="kernelTitle">베이스 모델은 WebNN을 권합니다</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
-      <p>
+      <p data-i18n-html="kernel.body">
         베이스 모델은 한 장에 30스텝을 돌고 스텝마다 모델을 두 번 부릅니다. 지금 설정(표준 커널)으로는 한 장에 1분 넘게 걸리고,
         <b>WebNN으로 바꾸면 3배쯤 빠릅니다</b> (RTX 5070 Ti · 1024×1024 실측: 78초 → 26초).
       </p>
       <p class="adv-note" id="kernelNote"></p>
       <div class="kernel-row" id="kernelInt8Row">
-        <label class="kernel-skip"><input type="checkbox" id="kernelInt8" />GPU 메모리가 8GB입니다 — int8 가중치로</label>
+        <label data-i18n="kernel.int8" class="kernel-skip"><input type="checkbox" id="kernelInt8" />GPU 메모리가 8GB입니다 — int8 가중치로</label>
       </div>
       <div class="kernel-row">
-        <label class="kernel-skip"><input type="checkbox" id="kernelSkip" />다시 보지 않기</label>
-        <a id="lnkKernelGuide" class="link" href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a>
+        <label data-i18n="kernel.skip" class="kernel-skip"><input type="checkbox" id="kernelSkip" />다시 보지 않기</label>
+        <a data-i18n="webnn.guideLink" id="lnkKernelGuide" class="link" href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a>
       </div>
       <div class="kernel-actions">
-        <button type="button" id="btnKernelKeep" class="secondary">지금 설정으로 로드</button>
-        <button type="button" id="btnKernelWebnn">WebNN으로 바꿔서 로드</button>
+        <button data-i18n="kernel.keep" type="button" id="btnKernelKeep" class="secondary">지금 설정으로 로드</button>
+        <button data-i18n="kernel.switch" type="button" id="btnKernelWebnn">WebNN으로 바꿔서 로드</button>
       </div>
     </dialog>
     <!-- '사용자 설정'에서 연 폴더에 체크포인트를 변환해 넣는다 (js/custom-convert.js). 선택지는 변환 페이지(convert/)와 같다 -->
     <dialog id="cvDialog" aria-labelledby="cvTitle">
       <form method="dialog" class="adv-head">
-        <h2 id="cvTitle">체크포인트 변환해 넣기</h2>
-        <button class="icon-btn" value="close" id="btnCvClose" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="custom.convert" id="cvTitle">체크포인트 변환해 넣기</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" id="btnCvClose" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
-      <p class="adv-note">
+      <p data-i18n-html="cv.note" class="adv-note">
         Anima 2B(28블록) 계열 DiT <code>.safetensors</code>를 이 브라우저에서 변환해 지금 연 폴더에 넣습니다. 파일은 서버로 올라가지 않습니다.
         크기는 변형당 약 2.3GB입니다.
       </p>
-      <label for="cvCkpt">체크포인트 (.safetensors)</label>
+      <label data-i18n="cv.checkpoint" for="cvCkpt">체크포인트 (.safetensors)</label>
       <input id="cvCkpt" type="file" accept=".safetensors" />
-      <label class="cv-chk"><input id="cvTurbo" type="checkbox" />Turbo 변형도 만들기</label>
+      <label data-i18n="cv.turbo" class="cv-chk"><input id="cvTurbo" type="checkbox" />Turbo 변형도 만들기</label>
       <!-- Turbo를 켰을 때만 보인다. 공식 LoRA의 이름 · 크기는 custom-convert.js가 convert-run.js TURBO_LORA로 채운다 -->
       <div class="adv-sub" id="cvLoraMode" role="radiogroup" aria-label="Turbo LoRA" hidden>
-        <label class="cv-chk"><input id="cvLoraOfficial" type="radio" name="cvLoraSrc" checked /><span id="cvLoraOfficialText">공식 Turbo LoRA 받아 쓰기</span></label>
-        <p class="adv-note cv-sub-note">
+        <label class="cv-chk"><input id="cvLoraOfficial" type="radio" name="cvLoraSrc" checked /><span data-i18n="cv.loraOfficial" id="cvLoraOfficialText">공식 Turbo LoRA 받아 쓰기</span></label>
+        <p data-i18n-html="cv.loraNote" class="adv-note cv-sub-note">
           <a class="link" href="https://huggingface.co/circlestone-labs/Anima-Official-LoRAs" target="_blank" rel="noopener">Hugging Face</a
           >에서 이 브라우저가 직접 받아 브라우저 저장소에 보관합니다(처음 한 번만 받고, 고급 옵션의 '캐시 비우기'로 지웁니다).
         </p>
-        <label class="cv-chk"><input id="cvLoraFile" type="radio" name="cvLoraSrc" />LoRA 파일 직접 고르기</label>
+        <label data-i18n="cv.loraFile" class="cv-chk"><input id="cvLoraFile" type="radio" name="cvLoraSrc" />LoRA 파일 직접 고르기</label>
         <input id="cvLora" type="file" accept=".safetensors" aria-label="Turbo LoRA (.safetensors)" disabled />
       </div>
-      <label class="cv-chk"><input id="cvWebnn" type="checkbox" />WebNN fp16 파일도 만들기 (변형당 3.7GB 추가)</label>
-      <label class="cv-chk"><input id="cvWebnn8" type="checkbox" />WebNN int8 (ConvRot) 파일도 만들기 (변형당 2.1GB 추가)</label>
-      <label class="cv-chk"><input id="cvSnapref" type="checkbox" checked /><span id="cvSnaprefText">참조 이미지(SnapRef)용 그래프도 만들기 (변형당 약 50MB 추가)</span></label>
-      <label for="cvName">결과 폴더 이름</label>
-      <input id="cvName" type="text" placeholder="비우면 체크포인트 파일 이름" />
+      <label data-i18n="cv.webnnFp16" class="cv-chk"><input id="cvWebnn" type="checkbox" />WebNN fp16 파일도 만들기 (변형당 3.7GB 추가)</label>
+      <label data-i18n="cv.webnnInt8" class="cv-chk"><input id="cvWebnn8" type="checkbox" />WebNN int8 (ConvRot) 파일도 만들기 (변형당 2.1GB 추가)</label>
+      <label class="cv-chk"><input id="cvSnapref" type="checkbox" checked /><span data-i18n="cv.snapref" id="cvSnaprefText">참조 이미지(SnapRef)용 그래프도 만들기 (변형당 약 50MB 추가)</span></label>
+      <label data-i18n="cv.name" for="cvName">결과 폴더 이름</label>
+      <input data-i18n-placeholder="cv.namePlaceholder" id="cvName" type="text" placeholder="비우면 체크포인트 파일 이름" />
       <p class="adv-note" id="cvDest"></p>
       <div class="bar"><i id="cvBar"></i></div>
       <div id="cvStat" class="stats" aria-live="polite"></div>
       <div class="kernel-actions">
-        <button type="button" id="btnCvCancel" class="secondary" hidden>취소</button>
-        <button type="button" id="btnCvStart" disabled>변환</button>
+        <button data-i18n="common.cancel" type="button" id="btnCvCancel" class="secondary" hidden>취소</button>
+        <button data-i18n="cv.start" type="button" id="btnCvStart" disabled>변환</button>
       </div>
     </dialog>
     <!-- 방문했을 때 WebNN을 쓰고 있지 않으면 뜬다 (js/webnn-suggest.js). 막대의 --v는 실측 초:
          베이스 78.4 / 25.8, Turbo 11.2 / 3.8 (RTX 5070 Ti · 1024² · Chrome 158, 2026-11-29). 막대 길이는 app.css가 --v로 계산한다 -->
     <dialog id="webnnDialog" aria-labelledby="webnnTitle" tabindex="-1">
       <form method="dialog" class="adv-head">
-        <h2 id="webnnTitle">WebNN을 쓰면 3배쯤 빨라집니다</h2>
-        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="webnn.title" id="webnnTitle">WebNN을 쓰면 3배쯤 빨라집니다</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
       <p id="webnnLead"></p>
       <figure class="wnn-chart">
-        <figcaption>한 장 만드는 시간 <span>짧을수록 빠름</span></figcaption>
+        <figcaption data-i18n="webnn.chartTitle">한 장 만드는 시간 <span data-i18n="webnn.chartHint">짧을수록 빠름</span></figcaption>
         <div class="wnn-group">
-          <div class="wnn-head"><span>베이스 · 30스텝 · CFG 5</span><b>3.0배 빠름</b></div>
-          <div class="wnn-row" title="78.4초"><span>표준 커널</span><div class="wnn-plot"><i style="--v: 78.4"></i><span>78초</span></div></div>
-          <div class="wnn-row is-webnn" title="25.8초"><span>WebNN</span><div class="wnn-plot"><i style="--v: 25.8"></i><span>26초</span></div></div>
+          <div class="wnn-head"><span data-i18n="webnn.chartBase">베이스 · 30스텝 · CFG 5</span><b data-i18n="webnn.baseSpeedup">3.0배 빠름</b></div>
+          <div data-i18n-title="webnn.baseStdTitle" class="wnn-row" title="78.4초"><span data-i18n="webnn.stdKernel">표준 커널</span><div class="wnn-plot"><i style="--v: 78.4"></i><span data-i18n="webnn.baseStd">78초</span></div></div>
+          <div data-i18n-title="webnn.baseWebnnTitle" class="wnn-row is-webnn" title="25.8초"><span>WebNN</span><div class="wnn-plot"><i style="--v: 25.8"></i><span data-i18n="webnn.baseWebnn">26초</span></div></div>
         </div>
         <div class="wnn-group">
-          <div class="wnn-head"><span>Turbo · 8스텝 · CFG 1</span><b>2.9배 빠름</b></div>
-          <div class="wnn-row" title="11.2초"><span>표준 커널</span><div class="wnn-plot"><i style="--v: 11.2"></i><span>11초</span></div></div>
-          <div class="wnn-row is-webnn" title="3.8초"><span>WebNN</span><div class="wnn-plot"><i style="--v: 3.8"></i><span>4초</span></div></div>
+          <div class="wnn-head"><span data-i18n="webnn.chartTurbo">Turbo · 8스텝 · CFG 1</span><b data-i18n="webnn.turboSpeedup">2.9배 빠름</b></div>
+          <div data-i18n-title="webnn.turboStdTitle" class="wnn-row" title="11.2초"><span data-i18n="webnn.stdKernel">표준 커널</span><div class="wnn-plot"><i style="--v: 11.2"></i><span data-i18n="webnn.turboStd">11초</span></div></div>
+          <div data-i18n-title="webnn.turboWebnnTitle" class="wnn-row is-webnn" title="3.8초"><span>WebNN</span><div class="wnn-plot"><i style="--v: 3.8"></i><span data-i18n="webnn.turboWebnn">4초</span></div></div>
         </div>
-        <p class="adv-note">RTX 5070 Ti · 1024×1024 · Chrome 158에서 잰 값입니다(표준 커널은 '빠르게', WebNN은 fp16 가중치). 기기에 따라 다릅니다.</p>
+        <p data-i18n="webnn.chartNote" class="adv-note">RTX 5070 Ti · 1024×1024 · Chrome 158에서 잰 값입니다(표준 커널은 '빠르게', WebNN은 fp16 가중치). 기기에 따라 다릅니다.</p>
       </figure>
       <p class="adv-note" id="webnnNote"></p>
       <div class="kernel-row" id="webnnInt8Row">
-        <label class="kernel-skip"><input type="checkbox" id="webnnInt8" />GPU 메모리가 8GB입니다 — int8 가중치로</label>
+        <label data-i18n="kernel.int8" class="kernel-skip"><input type="checkbox" id="webnnInt8" />GPU 메모리가 8GB입니다 — int8 가중치로</label>
       </div>
       <div class="kernel-row">
-        <label class="kernel-skip"><input type="checkbox" id="webnnSkip" />3일간 열지 않기</label>
+        <label data-i18n="webnn.skip3days" class="kernel-skip"><input type="checkbox" id="webnnSkip" />3일간 열지 않기</label>
       </div>
       <div class="kernel-actions">
-        <button type="button" id="btnWebnnClose" class="secondary">닫기</button>
-        <a id="lnkWebnnGuide" class="btn-link" href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a>
-        <button type="button" id="btnWebnnSwitch">WebNN으로 바꾸기</button>
+        <button data-i18n="common.close" type="button" id="btnWebnnClose" class="secondary">닫기</button>
+        <a data-i18n="webnn.guideLink" id="lnkWebnnGuide" class="btn-link" href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a>
+        <button data-i18n="webnn.switch" type="button" id="btnWebnnSwitch">WebNN으로 바꾸기</button>
       </div>
     </dialog>
     <!-- WebNN을 DirectML로 여는 바로 가기 만드는 방법 (js/webnn-suggest.js openEp · js/webnn-provider.js) -->
     <dialog id="webnnEpDialog" aria-labelledby="webnnEpTitle" tabindex="-1">
       <form method="dialog" class="adv-head">
-        <h2 id="webnnEpTitle">WebNN은 바로 가기로 여세요</h2>
-        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="webnnEp.title" id="webnnEpTitle">WebNN은 바로 가기로 여세요</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
       <p id="webnnEpLead"></p>
       <ol class="wnn-steps">
-        <li>쓸 브라우저를 고르고 아래 줄을 복사합니다.</li>
-        <li>바탕 화면 빈 곳을 오른쪽 클릭하고 <b>새로 만들기 › 바로 가기</b>를 누릅니다.</li>
-        <li>위치 칸에 붙여 넣고 <b>다음</b>, 이름을 <b>Anima</b>로 적고 <b>마침</b>을 누릅니다.</li>
-        <li>만든 아이콘으로 열고, 고급 옵션에서 WebNN을 고릅니다.</li>
+        <li data-i18n="webnnEp.stepCopy">쓸 브라우저를 고르고 아래 줄을 복사합니다.</li>
+        <li data-i18n-html="webnnEp.stepNew">바탕 화면 빈 곳을 오른쪽 클릭하고 <b>새로 만들기 › 바로 가기</b>를 누릅니다.</li>
+        <li data-i18n-html="webnnEp.stepName">위치 칸에 붙여 넣고 <b>다음</b>, 이름을 <b>Anima</b>로 적고 <b>마침</b>을 누릅니다.</li>
+        <li data-i18n="webnnEp.stepOpen">만든 아이콘으로 열고, 고급 옵션에서 WebNN을 고릅니다.</li>
       </ol>
-      <div class="nx-seg wnn-pick" id="webnnEpPick" role="group" aria-label="브라우저">
+      <div data-i18n-aria-label="webnnEp.browser" class="nx-seg wnn-pick" id="webnnEpPick" role="group" aria-label="브라우저">
         <button type="button" data-browser="chrome" aria-pressed="false">Chrome</button>
         <button type="button" data-browser="edge" aria-pressed="false">Edge</button>
-        <button type="button" data-browser="whale" aria-pressed="false">웨일</button>
+        <button data-i18n="webnnEp.whale" type="button" data-browser="whale" aria-pressed="false">웨일</button>
       </div>
       <div class="wnn-cmd">
         <code id="webnnEpCmd"></code>
-        <button type="button" id="btnWebnnEpCopy" class="secondary">복사</button>
+        <button data-i18n="webnnEp.copy" type="button" id="btnWebnnEpCopy" class="secondary">복사</button>
       </div>
-      <p class="adv-note">지금 브라우저는 닫지 않아도 됩니다. 바로 가기로 연 창은 저장 공간을 따로 써서 모델을 처음 한 번 새로 받고, 설정과 저장된 그림은 옮겨지지 않습니다. <a class="link" href="webnn-guide/" target="_blank" rel="noopener">자세한 안내</a> · WebNN 없이 쓰려면 고급 옵션에서 연산 정밀도를 '빠르게'로 바꾸면 됩니다.</p>
+      <p data-i18n-html="webnnEp.note" class="adv-note">지금 브라우저는 닫지 않아도 됩니다. 바로 가기로 연 창은 저장 공간을 따로 써서 모델을 처음 한 번 새로 받고, 설정과 저장된 그림은 옮겨지지 않습니다. <a class="link" href="webnn-guide/" target="_blank" rel="noopener">자세한 안내</a> · WebNN 없이 쓰려면 고급 옵션에서 연산 정밀도를 '빠르게'로 바꾸면 됩니다.</p>
       <div class="kernel-row" id="webnnEpSkipRow">
-        <label class="kernel-skip"><input type="checkbox" id="webnnEpSkip" />3일간 열지 않기</label>
+        <label data-i18n="webnn.skip3days" class="kernel-skip"><input type="checkbox" id="webnnEpSkip" />3일간 열지 않기</label>
       </div>
       <div class="kernel-actions">
-        <button type="button" id="btnWebnnEpClose" class="secondary">닫기</button>
+        <button data-i18n="common.close" type="button" id="btnWebnnEpClose" class="secondary">닫기</button>
       </div>
     </dialog>
     <!-- 포즈 편집 (구도 제어 › 포즈) — js/lllite-ui.js · pose3d-editor.js · pose2d-editor.js -->
     <dialog id="poseDialog" aria-labelledby="poseTitle">
       <form method="dialog" class="adv-head">
-        <h2 id="poseTitle">포즈 편집</h2>
-        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="control.editPose" id="poseTitle">포즈 편집</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
-      <div class="nx-seg pose-tabs" role="group" aria-label="편집 방식">
-        <button id="poseTab3d" type="button" aria-pressed="true">3D 몸</button>
-        <button id="poseTab2d" type="button" aria-pressed="false">2D 관절</button>
+      <div data-i18n-aria-label="pose.editMode" class="nx-seg pose-tabs" role="group" aria-label="편집 방식">
+        <button data-i18n="pose.tab3d" id="poseTab3d" type="button" aria-pressed="true">3D 몸</button>
+        <button data-i18n="pose.tab2d" id="poseTab2d" type="button" aria-pressed="false">2D 관절</button>
       </div>
       <div id="posePane3d" class="pose-pane">
         <div class="pose-bar">
-          <button id="p3_undo" class="btn-mini secondary" type="button" title="마지막 변경 되돌리기" disabled>되돌리기</button>
-          <button id="p3_mode" class="btn-mini secondary" type="button" title="켜면 관절을 돌리는 대신 사람을 옮깁니다" aria-pressed="false">옮기기</button>
-          <button id="p3_mirror" class="btn-mini secondary" type="button" title="고른 사람의 자세를 좌우로 뒤집습니다">좌우 뒤집기</button>
-          <button id="p3_reset" class="btn-mini secondary" type="button" title="고른 사람을 기본 자세로">자세 초기화</button>
-          <button id="p3_view" class="btn-mini secondary" type="button" title="처음 카메라로">시점 초기화</button>
-          <label for="p3_body">체형</label><select id="p3_body"></select>
-          <button id="p3_add" class="btn-mini secondary" type="button" title="고른 체형의 사람을 추가합니다">+ 사람</button>
-          <button id="p3_del" class="btn-mini secondary" type="button" title="고른 사람을 지웁니다" disabled>사람 삭제</button>
-          <label for="p3_fov">화각</label><input id="p3_fov" type="number" min="10" max="90" step="1" value="36" title="세로 화각(도)" />
+          <button data-i18n-title="pose.undoTitle" data-i18n="pose.undo" id="p3_undo" class="btn-mini secondary" type="button" title="마지막 변경 되돌리기" disabled>되돌리기</button>
+          <button data-i18n-title="pose.moveTitle" data-i18n="pose.move" id="p3_mode" class="btn-mini secondary" type="button" title="켜면 관절을 돌리는 대신 사람을 옮깁니다" aria-pressed="false">옮기기</button>
+          <button data-i18n-title="pose.mirrorTitle" data-i18n="pose.mirror" id="p3_mirror" class="btn-mini secondary" type="button" title="고른 사람의 자세를 좌우로 뒤집습니다">좌우 뒤집기</button>
+          <button data-i18n-title="pose.resetPoseTitle" data-i18n="pose.resetPose" id="p3_reset" class="btn-mini secondary" type="button" title="고른 사람을 기본 자세로">자세 초기화</button>
+          <button data-i18n-title="pose.resetViewTitle" data-i18n="pose.resetView" id="p3_view" class="btn-mini secondary" type="button" title="처음 카메라로">시점 초기화</button>
+          <label data-i18n="pose.bodyType" for="p3_body">체형</label><select id="p3_body"></select>
+          <button data-i18n-title="pose.addTitle" data-i18n="pose.add" id="p3_add" class="btn-mini secondary" type="button" title="고른 체형의 사람을 추가합니다">+ 사람</button>
+          <button data-i18n-title="pose.deleteTitle" data-i18n="pose.delete" id="p3_del" class="btn-mini secondary" type="button" title="고른 사람을 지웁니다" disabled>사람 삭제</button>
+          <label data-i18n="pose.fov" for="p3_fov">화각</label><input data-i18n-title="pose.fovTitle" id="p3_fov" type="number" min="10" max="90" step="1" value="36" title="세로 화각(도)" />
         </div>
         <div id="p3_stage" class="pose-stage"></div>
         <div id="p3_info" class="text-xs text-muted"></div>
       </div>
       <div id="posePane2d" class="pose-pane" hidden>
         <div class="pose-bar">
-          <button id="btnPoseLift" class="btn-mini" type="button" title="관절의 깊이를 추정해 3D 몸으로 세웁니다. 지금 3D 자세를 바꿉니다">3D로 바꾸기</button>
-          <button id="p2_open" class="btn-mini secondary" type="button" title="OpenPose(DWPose) 그림에서 관절을 읽습니다">OpenPose 그림 열기</button>
-          <input id="p2_openFile" type="file" accept="image/png,image/jpeg,image/webp" aria-label="OpenPose 그림" hidden />
-          <button id="p2_undo" class="btn-mini secondary" type="button" title="되돌리기" disabled>되돌리기</button>
-          <button id="p2_redo" class="btn-mini secondary" type="button" title="되돌린 것을 다시" disabled>다시</button>
-          <label for="p2_body">체형</label><select id="p2_body"><option value="female">여성</option><option value="male">남성</option><option value="child">아이</option></select>
-          <button id="p2_add" class="btn-mini secondary" type="button" title="고른 체형의 사람을 추가합니다">+ 사람</button>
-          <button id="p2_del" class="btn-mini secondary" type="button" title="고른 사람을 지웁니다">사람 삭제</button>
-          <button id="p2_bigger" class="btn-mini secondary" type="button" title="고른 사람을 키웁니다">크게</button>
-          <button id="p2_smaller" class="btn-mini secondary" type="button" title="고른 사람을 줄입니다">작게</button>
-          <button id="p2_reset" class="btn-mini secondary" type="button" title="기본 자세 한 명으로">초기화</button>
-          <button id="p2_bg" class="btn-mini secondary" type="button" title="따라 그릴 그림을 뒤에 깝니다(결과에는 들어가지 않음)">밑그림</button>
-          <input id="p2_bgFile" type="file" accept="image/*" aria-label="밑그림" hidden />
-          <input id="p2_bgOpacity" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="밑그림 진하기" hidden />
-          <button id="p2_bgClear" class="btn-mini secondary" type="button" title="밑그림을 뺍니다" hidden>밑그림 빼기</button>
+          <button data-i18n-title="pose.liftTitle" data-i18n="pose.lift" id="btnPoseLift" class="btn-mini" type="button" title="관절의 깊이를 추정해 3D 몸으로 세웁니다. 지금 3D 자세를 바꿉니다">3D로 바꾸기</button>
+          <button data-i18n-title="pose.openTitle" data-i18n="pose.open" id="p2_open" class="btn-mini secondary" type="button" title="OpenPose(DWPose) 그림에서 관절을 읽습니다">OpenPose 그림 열기</button>
+          <input data-i18n-aria-label="control.openposeFile" id="p2_openFile" type="file" accept="image/png,image/jpeg,image/webp" aria-label="OpenPose 그림" hidden />
+          <button data-i18n-title="pose.undo" data-i18n="pose.undo" id="p2_undo" class="btn-mini secondary" type="button" title="되돌리기" disabled>되돌리기</button>
+          <button data-i18n-title="pose.redoTitle" data-i18n="pose.redo" id="p2_redo" class="btn-mini secondary" type="button" title="되돌린 것을 다시" disabled>다시</button>
+          <label data-i18n="pose.bodyType" for="p2_body">체형</label><select id="p2_body"><option data-i18n="pose.female" value="female">여성</option><option data-i18n="pose.male" value="male">남성</option><option data-i18n="pose.child" value="child">아이</option></select>
+          <button data-i18n-title="pose.addTitle" data-i18n="pose.add" id="p2_add" class="btn-mini secondary" type="button" title="고른 체형의 사람을 추가합니다">+ 사람</button>
+          <button data-i18n-title="pose.deleteTitle" data-i18n="pose.delete" id="p2_del" class="btn-mini secondary" type="button" title="고른 사람을 지웁니다">사람 삭제</button>
+          <button data-i18n-title="pose.biggerTitle" data-i18n="pose.bigger" id="p2_bigger" class="btn-mini secondary" type="button" title="고른 사람을 키웁니다">크게</button>
+          <button data-i18n-title="pose.smallerTitle" data-i18n="pose.smaller" id="p2_smaller" class="btn-mini secondary" type="button" title="고른 사람을 줄입니다">작게</button>
+          <button data-i18n-title="pose.resetTitle" data-i18n="pose.reset" id="p2_reset" class="btn-mini secondary" type="button" title="기본 자세 한 명으로">초기화</button>
+          <button data-i18n-title="pose.traceTitle" data-i18n="pose.trace" id="p2_bg" class="btn-mini secondary" type="button" title="따라 그릴 그림을 뒤에 깝니다(결과에는 들어가지 않음)">밑그림</button>
+          <input data-i18n-aria-label="pose.trace" id="p2_bgFile" type="file" accept="image/*" aria-label="밑그림" hidden />
+          <input data-i18n-aria-label="pose.traceOpacity" id="p2_bgOpacity" type="range" min="0" max="1" step="0.05" value="0.5" aria-label="밑그림 진하기" hidden />
+          <button data-i18n-title="pose.traceRemoveTitle" data-i18n="pose.traceRemove" id="p2_bgClear" class="btn-mini secondary" type="button" title="밑그림을 뺍니다" hidden>밑그림 빼기</button>
         </div>
         <div id="p2_stage" class="pose-stage"></div>
         <div id="p2_info" class="text-xs text-muted"></div>
       </div>
       <div class="kernel-actions">
         <span id="poseMsg" class="pose-msg" role="status"></span>
-        <button type="button" id="btnPoseCancel" class="secondary">취소</button>
-        <button type="button" id="btnPoseOk" disabled>이 포즈 쓰기</button>
+        <button data-i18n="common.cancel" type="button" id="btnPoseCancel" class="secondary">취소</button>
+        <button data-i18n="pose.use" type="button" id="btnPoseOk" disabled>이 포즈 쓰기</button>
       </div>
     </dialog>
     <!-- 고급 옵션 (상단 줄의 톱니바퀴) — js/advanced.js -->
     <dialog id="advDialog" aria-labelledby="advTitle">
       <form method="dialog" class="adv-head">
-        <h2 id="advTitle">고급 옵션</h2>
-        <button class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
+        <h2 data-i18n="adv.title" id="advTitle">고급 옵션</h2>
+        <button data-i18n-title="common.closeEsc" data-i18n-aria-label="common.close" class="icon-btn" value="close" title="닫기 (Esc)" aria-label="닫기">×</button>
       </form>
       <div id="advStatus" class="stats"></div>
-      <button id="btnAdvApply" type="button" hidden>지금 적용 (DiT 다시 로드)</button>
+      <button data-i18n="adv.apply" id="btnAdvApply" type="button" hidden>지금 적용 (DiT 다시 로드)</button>
       <fieldset class="adv-group" id="advPrecision">
-        <legend>연산 정밀도 <span class="adv-tag">다음 모델 로드부터</span></legend>
+        <legend data-i18n="adv.precision">연산 정밀도 <span data-i18n="adv.fromNextLoad" class="adv-tag">다음 모델 로드부터</span></legend>
         <label class="adv-choice">
           <input type="radio" name="precision" value="fast" />
           <span>
-            <b>빠르게</b> <span class="adv-tag">기본</span>
-            <small>블록 내부를 fp16으로 계산합니다. 표준보다 약 10% 빠르고 GPU 메모리를 덜 씁니다.</small>
+            <b data-i18n="adv.fast">빠르게</b> <span data-i18n="adv.default" class="adv-tag">기본</span>
+            <small data-i18n="adv.fastNote">블록 내부를 fp16으로 계산합니다. 표준보다 약 10% 빠르고 GPU 메모리를 덜 씁니다.</small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>블록 안쪽 연산(어텐션·MLP)만 fp16으로 계산하고 나머지는 fp32로 둡니다. 같은 시드라도 '표준'과 그림의 세부가 조금 다릅니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.fastDetail">블록 안쪽 연산(어텐션·MLP)만 fp16으로 계산하고 나머지는 fp32로 둡니다. 같은 시드라도 '표준'과 그림의 세부가 조금 다릅니다.</small>
             </details>
           </span>
         </label>
         <label class="adv-choice">
           <input type="radio" name="precision" value="standard" />
           <span>
-            <b>표준</b>
-            <small>블록 내부까지 fp32로 계산합니다. '빠르게'보다 약 10% 느리고 GPU 메모리를 약 0.8GB 더 씁니다(생성 중 약 7GB).</small>
+            <b data-i18n="adv.standard">표준</b>
+            <small data-i18n="adv.standardNote">블록 내부까지 fp32로 계산합니다. '빠르게'보다 약 10% 느리고 GPU 메모리를 약 0.8GB 더 씁니다(생성 중 약 7GB).</small>
           </span>
         </label>
         <label class="adv-choice">
           <input type="radio" name="precision" value="webnn" />
           <span>
-            <b>WebNN (실험)</b>
-            <small id="advWebnnNote">브라우저의 WebNN으로 계산합니다. 해상도를 바꾸면 첫 장이 약 12초 더 걸립니다.</small>
-            <small><a href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a></small>
+            <b data-i18n="adv.webnn">WebNN (실험)</b>
+            <small data-i18n="adv.webnnNote" id="advWebnnNote">브라우저의 WebNN으로 계산합니다. 해상도를 바꾸면 첫 장이 약 12초 더 걸립니다.</small>
+            <small><a data-i18n="webnn.guideLink" href="webnn-guide/" target="_blank" rel="noopener">WebNN 켜는 방법 보기</a></small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>브라우저의 WebNN으로 모델을 계산합니다. WebNN 그래프가 있는 모델에서 쓸 수 있고, 해상도를 바꾸면 그 크기로 모델을 다시 만드느라 첫 장이 약 12초 더 걸립니다(전에 쓰던 크기로 돌아가도 같습니다. 이전 그래프만 있는 모델은 1024×1024 전용). SPEED는 쓸 수 없고, NegPip과 LoRA는 표준과 같은 방식으로 씁니다. 쓸 수 없으면 표준으로 로드됩니다. 같은 시드라도 그림의 세부가 달라집니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.webnnDetail">브라우저의 WebNN으로 모델을 계산합니다. WebNN 그래프가 있는 모델에서 쓸 수 있고, 해상도를 바꾸면 그 크기로 모델을 다시 만드느라 첫 장이 약 12초 더 걸립니다(전에 쓰던 크기로 돌아가도 같습니다. 이전 그래프만 있는 모델은 1024×1024 전용). SPEED는 쓸 수 없고, NegPip과 LoRA는 표준과 같은 방식으로 씁니다. 쓸 수 없으면 표준으로 로드됩니다. 같은 시드라도 그림의 세부가 달라집니다.</small>
             </details>
           </span>
         </label>
-        <div class="adv-sub" id="advWebnnWeights" role="radiogroup" aria-label="WebNN 가중치">
+        <div data-i18n-aria-label="adv.webnnWeights" class="adv-sub" id="advWebnnWeights" role="radiogroup" aria-label="WebNN 가중치">
         <label class="adv-choice">
           <input type="radio" name="webnnWeights" value="fp16" />
           <span>
-            <b>fp16 가중치</b> <span class="adv-tag">기본</span>
-            <small>더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다. 생성 중 GPU 메모리는 약 8.5~9GB라 8GB 그래픽카드에는 다 들어가지 않습니다.</small>
+            <b data-i18n="adv.fp16">fp16 가중치</b> <span data-i18n="adv.default" class="adv-tag">기본</span>
+            <small data-i18n="adv.fp16Note">더 빠르고 정확합니다. WebNN 전용 가중치(약 3.7GB)를 따로 내려받습니다. 생성 중 GPU 메모리는 약 8.5~9GB라 8GB 그래픽카드에는 다 들어가지 않습니다.</small>
           </span>
         </label>
         <label class="adv-choice">
           <input type="radio" name="webnnWeights" value="int8" />
           <span>
-            <b>int8 가중치 (ConvRot)</b>
-            <small>약 2GB를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고(생성 중 약 7GB), 20~25% 느립니다. 8GB 그래픽카드는 이쪽을 고르세요.</small>
+            <b data-i18n="adv.int8">int8 가중치 (ConvRot)</b>
+            <small data-i18n="adv.int8Note">약 2GB를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고(생성 중 약 7GB), 20~25% 느립니다. 8GB 그래픽카드는 이쪽을 고르세요.</small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>가중치를 회전(ConvRot)한 뒤 int8로 줄인 WebNN 전용 가중치(약 2GB)를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 생성은 약 20~25% 느립니다. 같은 시드라도 fp16과 그림의 세부가 조금 다릅니다. int8 그래프가 없는 모델은 fp16으로 로드됩니다. 8GB 그래픽카드: 16GB 카드에서 8GB를 흉내 내 재면 1024×1024에서 int8은 16GB일 때와 속도가 같았고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 1280×1280은 int8도 메모리가 넘쳐 조금 느려집니다(7.4초 → 8~10초). 픽셀 헤드 디코드(기본값)를 켠 기준이고, 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에는 WebNN을 권하지 않습니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.int8Detail">가중치를 회전(ConvRot)한 뒤 int8로 줄인 WebNN 전용 가중치(약 2GB)를 따로 내려받습니다. GPU 메모리를 약 1.6GB 덜 쓰고, 생성은 약 20~25% 느립니다. 같은 시드라도 fp16과 그림의 세부가 조금 다릅니다. int8 그래프가 없는 모델은 fp16으로 로드됩니다. 8GB 그래픽카드: 16GB 카드에서 8GB를 흉내 내 재면 1024×1024에서 int8은 16GB일 때와 속도가 같았고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 1280×1280은 int8도 메모리가 넘쳐 조금 느려집니다(7.4초 → 8~10초). 픽셀 헤드 디코드(기본값)를 켠 기준이고, 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에는 WebNN을 권하지 않습니다.</small>
             </details>
           </span>
         </label>
         </div>
-        <p class="adv-note">
+        <p data-i18n="adv.switchNote" class="adv-note">
           여러 번 바꾸면 GPU 메모리가 쌓일 수 있어, 자주 바꿨다면 페이지를 새로고침하세요.
         </p>
       </fieldset>
       <fieldset class="adv-group" id="advSpeed">
-        <legend>속도 옵션 <span class="adv-tag">다음 생성부터</span></legend>
+        <legend data-i18n="adv.speedOptions">속도 옵션 <span data-i18n="adv.fromNextGen" class="adv-tag">다음 생성부터</span></legend>
         <label class="adv-choice">
           <input type="checkbox" id="advEasyCache" />
           <span>
-            <b>EasyCache (실험)</b>
-            <small>베이스는 약 30%, Turbo는 0~10% 빨라집니다. 그림의 세부가 조금 달라집니다.</small>
+            <b data-i18n="adv.easyCache">EasyCache (실험)</b>
+            <small data-i18n="adv.easyCacheNote">베이스는 약 30%, Turbo는 0~10% 빨라집니다. 그림의 세부가 조금 달라집니다.</small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>변화가 작은 스텝은 모델 계산을 건너뛰고 직전 결과로 추정합니다. 베이스(30스텝)는 약 30%, Turbo(8스텝)는 0~10% 빨라지고, 그림의 세부가 조금 달라집니다. 다음 생성부터 바로 적용됩니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.easyCacheDetail">변화가 작은 스텝은 모델 계산을 건너뛰고 직전 결과로 추정합니다. 베이스(30스텝)는 약 30%, Turbo(8스텝)는 0~10% 빨라지고, 그림의 세부가 조금 달라집니다. 다음 생성부터 바로 적용됩니다.</small>
             </details>
           </span>
         </label>
@@ -883,67 +910,67 @@
           <input type="checkbox" id="advSpectrum" />
           <span>
             <b>Spectrum</b>
-            <small id="advSpectrumNote">베이스(30스텝)에서 17스텝만 실제로 계산해 약 40% 빨라집니다. Turbo(8스텝)는 건너뛸 스텝이 없어 그대로입니다.</small>
+            <small data-i18n="adv.spectrumNote" id="advSpectrumNote">베이스(30스텝)에서 17스텝만 실제로 계산해 약 40% 빨라집니다. Turbo(8스텝)는 건너뛸 스텝이 없어 그대로입니다.</small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>일부 스텝은 모델의 블록 계산을 건너뛰고, 앞 스텝들의 특징으로 예측해 출력층만 돌립니다. 베이스(30스텝)는 17스텝만 실제로 계산합니다. euler·er_sde 샘플러에서만 동작하고, 8스텝(Turbo)에서는 건너뛸 스텝이 없습니다. 켜면 EasyCache는 쓰지 않습니다. 다음 생성부터 바로 적용됩니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.spectrumDetail">일부 스텝은 모델의 블록 계산을 건너뛰고, 앞 스텝들의 특징으로 예측해 출력층만 돌립니다. 베이스(30스텝)는 17스텝만 실제로 계산합니다. euler·er_sde 샘플러에서만 동작하고, 8스텝(Turbo)에서는 건너뛸 스텝이 없습니다. 켜면 EasyCache는 쓰지 않습니다. 다음 생성부터 바로 적용됩니다.</small>
             </details>
           </span>
         </label>
       </fieldset>
       <fieldset class="adv-group" id="advMemory">
-        <legend>메모리</legend>
+        <legend data-i18n="adv.memory">메모리</legend>
         <label class="adv-choice">
           <input type="checkbox" id="advPixelHead" />
           <span>
-            <b>픽셀 헤드 디코드</b> <span class="adv-tag">다음 모델 로드부터</span>
-            <small id="advPixelHeadNote">이미지 변환을 VAE 대신 픽셀 헤드로 합니다(기본 켬). 끄면 VAE로 변환해 가는 무늬가 더 선명해지고, 생성 중 GPU 메모리가 약 4~5GB 더 듭니다(표준 커널 약 6GB → 10GB, WebNN 약 8.5GB → 13GB).</small>
+            <b data-i18n="adv.pixelHead">픽셀 헤드 디코드</b> <span data-i18n="adv.fromNextLoad" class="adv-tag">다음 모델 로드부터</span>
+            <small data-i18n="adv.pixelHeadNote" id="advPixelHeadNote">이미지 변환을 VAE 대신 픽셀 헤드로 합니다(기본 켬). 끄면 VAE로 변환해 가는 무늬가 더 선명해지고, 생성 중 GPU 메모리가 약 4~5GB 더 듭니다(표준 커널 약 6GB → 10GB, WebNN 약 8.5GB → 13GB).</small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 이 페이지의 메모리 안내는 픽셀 헤드를 켠 상태가 기준입니다 — 1024² 생성 중 GPU 메모리 최대치가 표준 커널 '빠르게' 약 6GB · '표준' 약 7GB, WebNN fp16 약 8.5~9GB · int8 약 7GB입니다(RTX 5070 Ti에서 잰 값, 다른 프로그램이 쓰는 약 0.8GB 포함). 끄고 VAE로 변환하면 각각 약 10GB · 10.5GB · 13GB · 11.5GB로 올라가고, 표준 커널에서는 변환이 0.1초에서 1초 가까이로 늘어납니다. 대신 레이스·망사·스크린톤 같은 가는 무늬는 VAE가 더 선명합니다. 헤드 파일(약 90MB)을 한 번 내려받고, 다음 모델 로드부터 적용됩니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.pixelHeadDetail">이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 이 페이지의 메모리 안내는 픽셀 헤드를 켠 상태가 기준입니다 — 1024² 생성 중 GPU 메모리 최대치가 표준 커널 '빠르게' 약 6GB · '표준' 약 7GB, WebNN fp16 약 8.5~9GB · int8 약 7GB입니다(RTX 5070 Ti에서 잰 값, 다른 프로그램이 쓰는 약 0.8GB 포함). 끄고 VAE로 변환하면 각각 약 10GB · 10.5GB · 13GB · 11.5GB로 올라가고, 표준 커널에서는 변환이 0.1초에서 1초 가까이로 늘어납니다. 대신 레이스·망사·스크린톤 같은 가는 무늬는 VAE가 더 선명합니다. 헤드 파일(약 90MB)을 한 번 내려받고, 다음 모델 로드부터 적용됩니다.</small>
             </details>
           </span>
         </label>
         <label class="adv-choice">
           <input type="checkbox" id="advLowVram" />
           <span>
-            <b>저VRAM 모드 (GPU 메모리 8GB급)</b> <span class="adv-tag">다음 생성부터</span>
-            <small id="advLowVramNote">픽셀 헤드 디코드를 끄고 VAE로 변환할 때만 동작합니다. 그때 두 번째 그림부터 눈에 띄게 느려지면 켜세요. 그림은 같고, 장마다 몇 초가 더 듭니다.</small>
+            <b data-i18n="adv.lowVram">저VRAM 모드 (GPU 메모리 8GB급)</b> <span data-i18n="adv.fromNextGen" class="adv-tag">다음 생성부터</span>
+            <small data-i18n="adv.lowVramNote" id="advLowVramNote">픽셀 헤드 디코드를 끄고 VAE로 변환할 때만 동작합니다. 그때 두 번째 그림부터 눈에 띄게 느려지면 켜세요. 그림은 같고, 장마다 몇 초가 더 듭니다.</small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>이미지 변환(VAE) 직전에 모델을 GPU 메모리에서 내렸다가, 그림이 나온 뒤 다시 올립니다. GPU 메모리가 모자라 두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 다시 올리는 몇 초가 더 듭니다. 표준·빠르게에서만 동작하고 WebNN에는 적용되지 않습니다. 픽셀 헤드로 변환한 그림에서는 VAE를 돌리지 않으므로 내리지 않습니다(픽셀 헤드 디코드가 켜져 있으면 이 모드는 하는 일이 없습니다). 다음 생성부터 적용됩니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.lowVramDetail">이미지 변환(VAE) 직전에 모델을 GPU 메모리에서 내렸다가, 그림이 나온 뒤 다시 올립니다. GPU 메모리가 모자라 두 번째 그림부터 눈에 띄게 느려질 때 켜세요. 그림은 같고, 장마다 다시 올리는 몇 초가 더 듭니다. 표준·빠르게에서만 동작하고 WebNN에는 적용되지 않습니다. 픽셀 헤드로 변환한 그림에서는 VAE를 돌리지 않으므로 내리지 않습니다(픽셀 헤드 디코드가 켜져 있으면 이 모드는 하는 일이 없습니다). 다음 생성부터 적용됩니다.</small>
             </details>
           </span>
         </label>
       </fieldset>
       <fieldset class="adv-group" id="advStorage">
-        <legend>모델 파일</legend>
+        <legend data-i18n="adv.modelFiles">모델 파일</legend>
         <label class="adv-choice">
           <input type="checkbox" id="nxAutoLoad" />
           <span>
-            <b>모델을 바꾸면 바로 로드</b>
-            <small>이미 내려받은 모델로 바꿀 때만 저절로 로드합니다. 내려받아야 하는 모델은 [모델 로드]를 눌러야 합니다.</small>
+            <b data-i18n="adv.autoLoad">모델을 바꾸면 바로 로드</b>
+            <small data-i18n="adv.autoLoadNote">이미 내려받은 모델로 바꿀 때만 저절로 로드합니다. 내려받아야 하는 모델은 [모델 로드]를 눌러야 합니다.</small>
             <details class="adv-more">
-              <summary>자세히</summary>
-              <small>이 페이지에서 한 번 이상 모델을 로드한 뒤, 상단에서 다른 모델을 고르면 그 모델의 가중치가 브라우저에 모두 있을 때만 바로 로드합니다. WebNN과 사용자 설정 모델에는 적용되지 않습니다.</small>
+              <summary data-i18n="adv.details">자세히</summary>
+              <small data-i18n="adv.autoLoadDetail">이 페이지에서 한 번 이상 모델을 로드한 뒤, 상단에서 다른 모델을 고르면 그 모델의 가중치가 브라우저에 모두 있을 때만 바로 로드합니다. WebNN과 사용자 설정 모델에는 적용되지 않습니다.</small>
             </details>
           </span>
         </label>
         <div class="nx-storage">
           <span>
-            <b>내려받은 모델 지우기</b>
-            <small>브라우저에 보관한 모델 파일을 모두 지웁니다. 다음에 로드할 때 다시 내려받습니다. 체크포인트 변환 때 받아 둔 Turbo LoRA도 함께 지웁니다.</small>
+            <b data-i18n="cache.heading">내려받은 모델 지우기</b>
+            <small data-i18n="cache.note">브라우저에 보관한 모델 파일을 모두 지웁니다. 다음에 로드할 때 다시 내려받습니다. 체크포인트 변환 때 받아 둔 Turbo LoRA도 함께 지웁니다.</small>
           </span>
-          <button id="btnClearCache" class="secondary" type="button">캐시 비우기</button>
+          <button data-i18n="cache.clear" id="btnClearCache" class="secondary" type="button">캐시 비우기</button>
         </div>
       </fieldset>
       <!-- 와일드카드: 프롬프트의 ${이름}·{a|b} (wildcard.js, wildcard-ui.js). 와카아카를 쓰지 않는 배포에서는 아이디 칸 없이 쓰는 방법만 보인다 -->
       <fieldset class="adv-group" id="advWildcard">
-        <legend>와일드카드 <span class="adv-tag">다음 생성부터</span></legend>
+        <legend data-i18n="wildcard.heading">와일드카드 <span data-i18n="adv.fromNextGen" class="adv-tag">다음 생성부터</span></legend>
         <div id="wcUserRow" class="nx-storage" hidden>
           <span>
-            <label for="wcUser"><b><a id="wcLink" class="link" target="_blank" rel="noopener">와카아카</a> 유저 아이디</b></label>
-            <small>프롬프트에 <code>${</code>를 치면 이 유저의 와일드카드가 뜹니다. 와카아카에는 이 아이디와 와일드카드 ID만 보내고, 프롬프트는 보내지 않습니다.</small>
+            <label for="wcUser"><b data-i18n="wildcard.userId"><a data-i18n="wildcard.wakaaka" id="wcLink" class="link" target="_blank" rel="noopener">와카아카</a> 유저 아이디</b></label>
+            <small data-i18n-html="wildcard.userNote">프롬프트에 <code>${</code>를 치면 이 유저의 와일드카드가 뜹니다. 와카아카에는 이 아이디와 와일드카드 ID만 보내고, 프롬프트는 보내지 않습니다.</small>
           </span>
           <span class="wc-user">
             <input id="wcUser" type="text" maxlength="32" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="wcUserStat" />
@@ -951,12 +978,12 @@
           </span>
         </div>
         <details class="adv-more">
-          <summary>쓰는 방법</summary>
+          <summary data-i18n="wildcard.howTo">쓰는 방법</summary>
           <ul class="wc-help text-xs text-muted">
-            <li><code>{smile|grin}</code>은 하나를 고릅니다. <code>{3*red|blue}</code>는 3:1입니다</li>
-            <li id="wcRefHelp" hidden>다른 유저의 와일드카드는 <code>${</code> 뒤에 ID나 주소를 붙여 넣습니다</li>
-            <li>시드마다 다르게 펼치고, 같은 시드면 같습니다. <code>#</code>로 시작하는 줄은 주석입니다</li>
-            <li>글자 그대로 쓰려면 <code>\{</code> <code>\}</code> <code>\$</code>로 적습니다</li>
+            <li data-i18n-html="wildcard.helpChoice"><code>{smile|grin}</code>은 하나를 고릅니다. <code>{3*red|blue}</code>는 3:1입니다</li>
+            <li data-i18n-html="wildcard.helpRef" id="wcRefHelp" hidden>다른 유저의 와일드카드는 <code>${</code> 뒤에 ID나 주소를 붙여 넣습니다</li>
+            <li data-i18n-html="wildcard.helpSeed">시드마다 다르게 펼치고, 같은 시드면 같습니다. <code>#</code>로 시작하는 줄은 주석입니다</li>
+            <li data-i18n-html="wildcard.helpEscape">글자 그대로 쓰려면 <code>\{</code> <code>\}</code> <code>\$</code>로 적습니다</li>
           </ul>
         </details>
       </fieldset>

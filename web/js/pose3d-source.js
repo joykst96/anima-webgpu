@@ -1,4 +1,5 @@
 // 3D 포즈 장면(pose3d.js)을 구도 제어의 조건 그림 재료로 만든다. 몸 자산(1.5MB)은 처음 쓸 때 받는다.
+import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";
 import { nextSeq } from "./control-map.js";
 import { cachedFetch } from "./loader.js";
@@ -9,14 +10,14 @@ let rigs = null;
 const loadRigs = () =>
   (rigs ??= (async () => {
     const r = await fetch(PATHS.lllite + "mhr_bodies.json");
-    if (!r.ok) throw new Error("3D 몸 파일이 서버에 없음");
+    if (!r.ok) throw new Error($t("pose3dSource.bodyFileMissing"));
     return makeRigs(await r.json(), await cachedFetch(PATHS.lllite + "mhr_bodies.bin", () => {}, true));
   })().catch((e) => {
     rigs = null;
     throw e;
   }));
 
-function sceneSource(scene, name = "3D 포즈") {
+function sceneSource(scene, name = $t("pose3dSource.pose3dName")) {
   return { seq: nextSeq(), name, scene, map: async (kind, W, H) => renderScene(scene, W, H, await loadRigs()) };
 }
 // 그림 파일 → RGB 바이트
@@ -35,7 +36,7 @@ async function readRgb(file) {
 async function openposeFile(file) {
   const { rgb, W, H } = await readRgb(file),
     people = decodeOpenpose(rgb, W, H);
-  if (!people.length) throw new Error("OpenPose 관절을 찾지 못함 — 검은 바탕에 색이 있는 OpenPose(DWPose) 그림이어야 합니다");
+  if (!people.length) throw new Error($t("pose3dSource.openposeNotFound"));
   return { people, W, H };
 }
 // 2D 관절 → 장면

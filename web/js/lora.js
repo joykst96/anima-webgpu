@@ -1,8 +1,10 @@
 // LoRA 상태 + 변환 워커 클라이언트
 
 // ───────── LoRA (런타임 슬롯 주입) ─────────
+import { $t, workerUrl } from "./i18n.js";
+
 const lora = { items: [], lastReport: "", dirty: false }; // items: [{file, fileName, src, weight, id}]
-const LORA_DIRTY_MSG = "변경됨 — [LoRA 반영]을 눌러 적용";
+const LORA_DIRTY_MSG = $t("lora.dirty");
 // 슬롯 그래프의 lora_scale 입력에 줄 값. LoRA가 하나면 그 강도(슬라이더가 재컴파일 없이 바로 반영된다),
 // 여러 개면 강도가 병합 단계(SVD)에 이미 들어가 있으므로 1.
 function loraGraphScale() {
@@ -15,7 +17,7 @@ function loraGraphScale() {
 let _loraWorker = null;
 function getLoraWorker() {
   if (_loraWorker) return _loraWorker;
-  _loraWorker = new Worker(new URL("../workers/lora-worker.js", import.meta.url), {
+  _loraWorker = new Worker(workerUrl("lora-worker.js"), {
     type: "module",
   });
   return _loraWorker;

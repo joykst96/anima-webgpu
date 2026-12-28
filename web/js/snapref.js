@@ -16,6 +16,7 @@
 //   레퍼런스 패스는 duo_ref 가지가 붙은 그래프(<그래프>_srRd), 타깃은 duo_tgt 가지가 붙은 그래프(<그래프>_srTd)로 돈다. duo_tgt는 참조를 읽는 호출에만 켠다
 //   (lora_scale3[2] = 1 — 무조건 호출은 0. tgt LoRA 자체는 종전대로 모든 호출). style 칸은 그대로 style. '캐릭터' 블록 줄이기(READ_BLOCKS)는 char_duo에 쓰지 않는다.
 // WebNN으로 올린 모델은 3)·4)가 다르다 — 이 파일의 "WebNN 경로" 절.
+import { $t } from "./i18n.js";
 import { log } from "./dom.js";
 import { PATHS } from "./config.js";
 import { CTX_LEN, LAT_C } from "./constants.js";
@@ -290,7 +291,7 @@ async function encodeReference(img, onProgress = () => {}) {
   let back = null;
   try {
     back = await createSession(await cachedFetch(base + "_back.onnx", () => {}, hits), opts, ext());
-    logTally("참조 이미지 인코더", hits);
+    logTally($t("snapref.encoderName"), hits);
     const IH = img.height,
       IW = img.width,
       H = IH / 8,
@@ -352,15 +353,15 @@ async function ensureLatents(refs) {
   const todo = refs.filter((r, i) => !snap.latents.has(r.image.seq) && refs.findIndex((o) => o.image.seq === r.image.seq) === i);
   for (const [n, { image: img }] of todo.entries()) {
     const t0 = performance.now();
-    sayRef(`참조 이미지 인코딩 (${img.width}×${img.height})...`);
+    sayRef($t("snapref.encoding", { width: img.width, height: img.height }));
     snap.latents.set(img.seq, await encodeReference(img, (f) => prepProgress((n + f) / todo.length)));
-    log(`참조 이미지 인코딩 끝 (${((performance.now() - t0) / 1000).toFixed(1)}s)`, "dim");
+    log($t("snapref.encoded", { sec: ((performance.now() - t0) / 1000).toFixed(1) }), "dim");
   }
 }
 function checkModes(info, todo) {
   for (const { ref } of todo) {
     const ok = info.modes.includes(rowMode(ref.mode)) && (!UNDUO[ref.mode] || (info.modes.includes("duo") && !!branchFor(info, ref.mode, "ref")));
-    if (!ok) throw new Error(`이 어댑터에는 "${ref.mode}" 모드가 없음 (있는 모드: ${info.modes.join(", ")})`);
+    if (!ok) throw new Error($t("snapref.adapterNoMode", { mode: ref.mode, v: info.modes.join(", ") }));
   }
 }
 
@@ -376,7 +377,7 @@ async function runReferencePasses(job, latH, latW, todo) {
   const groups = groupRefs(todo, info, stdKey);
   const parked = await parkForSnapref(job.modelKey);
   beginPrep(prepSteps(todo, groups, parked));
-  if (!parked) log("참조 이미지 — 생성용 모델을 올려 둔 채로 준비합니다(모델 캐시를 쓸 수 없어 내렸다 올리지 못함 — GPU 메모리를 더 씁니다)", "dim");
+  if (!parked) log($t("snapref.prepareWithoutPark"), "dim");
   try {
     await prepStep("encode");
     await ensureLatents(todo.map((t) => t.ref));
@@ -385,7 +386,7 @@ async function runReferencePasses(job, latH, latW, todo) {
   } finally {
     disposeTensor(ctx.ctx);
     if (parked) {
-      sayRef("참조 이미지 — 생성용 모델 다시 올리는 중...");
+      sayRef($t("snapref.reloadingGenModel"));
       await prepStep("restore");
       await lowVramRestore(prepProgress);
     }
@@ -417,10 +418,10 @@ async function referencePasses(latH, latW, todo, info, ctx, openRef, groups) {
   for (const idx of groups) {
     const first = todo[idx[0]].ref,
       sfx = refSfx(info, first.mode);
-    sayRef("참조 이미지 — 레퍼런스 패스용 모델 올리는 중...");
+    sayRef($t("snapref.loadingRefModel"));
     await prepStep("load");
     const ref = await openRef(snap.latents.get(first.image.seq), sfx);
-    if (!ref) throw new Error(sfx ? `이 모델에는 "${first.mode}" 모드의 레퍼런스 패스용 그래프가 없음` : "이 모델에는 SnapRef 레퍼런스 패스용 그래프가 없음");
+    if (!ref) throw new Error(sfx ? $t("snapref.noRefGraphForMode", { mode: first.mode }) : $t("snapref.noRefGraph"));
     try {
       await prepStep("pass");
       for (const [n, i] of idx.entries()) {
@@ -458,7 +459,7 @@ async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW
     if (ref.inputNames.includes("negpip_mask")) feed.negpip_mask = t("float16", f16(new Float32Array(CTX_LEN).fill(1)), [1, CTX_LEN, 1]); // 옛 형태의 그래프
     if (ref.inputNames.includes("lora_scale")) feed.lora_scale = t("float32", Float32Array.of(loraGraphScale()), [1]); // 사용자 LoRA는 레퍼런스 패스에도 같은 강도로
     const names = ref.outputNames.filter((n) => n.startsWith("kv_") && inBlocks(blocks, n)); // 읽을 블록의 K/V만 받는다(snapref-state.js READ_BLOCKS)
-    sayRef("참조 이미지 — 레퍼런스 패스...");
+    sayRef($t("snapref.refPass"));
     out = await ref.run(feed, names);
     const cpu = {};
     for (const n of names) cpu[n.replace("kv_", "ref_")] = { data: out[n].data.slice(), dims: out[n].dims.slice() };
@@ -466,19 +467,19 @@ async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW
     let tokens = vd[vd.length - 2],
       note = "";
     let keep = trim ? foregroundTokens(img) : null; // 단색 배경의 토큰을 뺀다("비용 줄이기" 절). 배경이 단색이 아니면 그대로
-    if (keep && keep.length === tokens) note = "배경";
+    if (keep && keep.length === tokens) note = $t("snapref.background");
     else {
       // WebNN 레이아웃(4차원)이고 토큰 수가 TOKEN_ALIGN의 배수가 아니면 끝의 몇 개를 뺀다(느린 경로를 피한다 — TOKEN_ALIGN 설명)
       keep = vd.length === 4 && tokens % TOKEN_ALIGN ? new Uint8Array(tokens).fill(1).fill(0, tokens - (tokens % TOKEN_ALIGN)) : null;
-      note = "끝";
+      note = $t("snapref.trailing");
     }
     if (keep) {
       const kept = keep.reduce((a, b) => a + b, 0);
       for (const n of Object.keys(cpu)) cpu[n] = pickTokens(cpu[n], keep, kept);
-      note = ` (${note} ${tokens - kept}개 뺌)`;
+      note = $t("snapref.tokensDropped", { note, v: tokens - kept });
       tokens = kept;
     } else note = "";
-    log(`참조 준비 끝 — ${img.width}×${img.height}, 토큰 ${tokens}${note}, 모드 ${mode}${blocks ? `, 블록 ${blocks.join("~")}` : ""} (레퍼런스 패스 ${((performance.now() - t0) / 1000).toFixed(1)}s)`, "ok");
+    log($t("snapref.refReady", { width: img.width, height: img.height, tokens, note, mode, x: blocks ? $t("snapref.blocks", { v: blocks.join("~") }) : "", sec: ((performance.now() - t0) / 1000).toFixed(1) }), "ok");
     return { tokens, cpu, blocks: blocks ?? null };
   } finally {
     disposeRun(out);
@@ -573,8 +574,8 @@ async function ensureKv(base, size, refs, make, layout) {
   if (todo.length) {
     const made = await make(todo);
     todo.forEach((t, i) => c.parts.set(`${t.sig}@${size}`, { sig: t.sig, size, ...made[i] }));
-    if (todo.length < new Set(sigs).size) log(`참조 이미지 — 나머지는 받아 둔 K/V를 다시 씀 (${px})`, "dim");
-  } else log(`참조 이미지 — 받아 둔 K/V를 다시 씀 (${px})`, "dim");
+    if (todo.length < new Set(sigs).size) log($t("snapref.reuseKvRest", { px }), "dim");
+  } else log($t("snapref.reuseKv", { px }), "dim");
   const parts = sigs.map((s) => c.parts.get(`${s}@${size}`));
   snap.kv = { id, size, tokens: parts.reduce((n, p) => n + p.tokens, 0), parts, gpu: null, layout };
   return snap.kv;
@@ -602,7 +603,7 @@ function clearSnaprefCache() {
 // '두 캐릭터'를 켰으면(어댑터에 duo가 있고 캐릭터 칸이 두 장 이하일 때만 켜진다) 캐릭터 칸의 모드를 두 캐릭터 모드로 적는다(cs → duo, char → char_duo).
 function snapshotSnapref() {
   const duo = duoActive();
-  if (snap.duo && !duo && duoCount() > DUO_MAX) log(`참조 이미지 — 두 캐릭터는 캐릭터 칸 ${DUO_MAX}장까지(지금 ${duoCount()}장). 두 캐릭터 없이 생성`, "err");
+  if (snap.duo && !duo && duoCount() > DUO_MAX) log($t("snapref.duoTooMany", { duoMax: DUO_MAX, duoCount: duoCount() }), "err");
   const refs = snap.slots.filter((s) => s.image).map((s) => ({ image: s.image, mode: duoMode(s.mode, duo), trim: !!snap.trimBg }));
   return snap.enabled && refs.length ? { refs } : null;
 }
@@ -620,8 +621,8 @@ async function snaprefForJob(job, latH, latW) {
     if (job.snapref)
       log(
         sess.dit.requestedSnapref
-          ? "참조 이미지 — 이 모델에는 SnapRef용 그래프가 없음. 참조 없이 생성"
-          : "참조 이미지 — 지금 로드된 모델에는 적용되지 않음(모델을 다시 로드하면 적용). 참조 없이 생성",
+          ? $t("snapref.noSnaprefGraph")
+          : $t("snapref.notAppliedToModel"),
         "dim",
       );
     return none;
@@ -630,7 +631,7 @@ async function snaprefForJob(job, latH, latW) {
   const off = { pos: idle.feed, neg: idle.feed, used: false, dispose: () => idle.own.forEach(disposeTensor) };
   if (!job.snapref) return off;
   if (job.speed) {
-    log("참조 이미지 — SPEED(도중에 해상도가 바뀜)에서는 쓰지 않음. 참조 없이 생성", "dim");
+    log($t("snapref.notWithSpeed"), "dim");
     return off;
   }
   try {
@@ -638,7 +639,7 @@ async function snaprefForJob(job, latH, latW) {
     let refs = job.snapref.refs;
     // '두 캐릭터': duo_tgt 가지가 붙은 타깃용 그래프(_srTd)로 올라와 있어야 한다. 아니면(그 모델에 없음 · 켜기 전에 올린 모델) 두 캐릭터 없이
     if (usesTgtBranch(info, refs) && sess.dit.snaprefKind !== "Td") {
-      log(sess.dit.requestedSnapref === "Td" ? "참조 이미지 — 이 모델에는 두 캐릭터용 그래프가 없음. 두 캐릭터 없이 생성" : "참조 이미지 — 지금 로드된 모델에는 두 캐릭터가 적용되지 않음(모델을 다시 로드하면 적용). 두 캐릭터 없이 생성", "dim");
+      log(sess.dit.requestedSnapref === "Td" ? $t("snapref.noDuoGraph") : $t("snapref.duoNotApplied"), "dim");
       refs = withoutDuo(refs);
     }
     const duo = usesTgtBranch(info, refs);
@@ -653,7 +654,7 @@ async function snaprefForJob(job, latH, latW) {
     return { pos: { ...onRef.feed, ...refFeed }, neg: on.feed, used: true, dispose };
   } catch (e) {
     console.error(e);
-    log(`참조 이미지를 쓰지 못함 — ${e.message}. 참조 없이 생성`, "err");
+    log($t("snapref.failed", { error: e.message }), "err");
     return off;
   }
 }
@@ -688,7 +689,7 @@ async function webnnSessionForJob(job) {
   // 해상도가 바뀌었거나 참조를 지운 장 — 세션을 다시 만드는 10초 안팎도 준비로 보인다
   const plain = async () => {
     if (fits(0)) return;
-    beginPrep(["restore"], "모델 준비");
+    beginPrep(["restore"], "model");
     try {
       await prepStep("restore");
       await resizeWebnnDit(key, H, W, 0, false, "", prepProgress);
@@ -698,7 +699,7 @@ async function webnnSessionForJob(job) {
   };
   if (!job.snapref) return plain();
   if (!(await webnnSnaprefAvailable(key, mask))) {
-    log(`참조 이미지 — 이 모델의 WebNN 그래프에는 SnapRef용 그래프가 없음${mask ? "(CFG > 1용)" : ""}. 참조 없이 생성`, "dim");
+    log($t("snapref.webnnNoSnapref", { x: mask ? $t("snapref.forCfg") : "" }), "dim");
     return plain();
   }
   try {
@@ -709,7 +710,7 @@ async function webnnSessionForJob(job) {
     const info = await adapterInfo();
     let src = job.snapref.refs;
     if (usesTgtBranch(info, src) && !(await webnnSnaprefAvailable(key, mask, "", true))) {
-      log(`참조 이미지 — 이 모델의 WebNN 그래프에는 두 캐릭터용 그래프가 없음${mask ? "(CFG > 1용)" : ""}. 두 캐릭터 없이 생성`, "dim");
+      log($t("snapref.webnnNoDuo", { x: mask ? $t("snapref.forCfg") : "" }), "dim");
       src = withoutDuo(src);
     }
     const duo = usesTgtBranch(info, src);
@@ -724,11 +725,11 @@ async function webnnSessionForJob(job) {
     if (!fits(kv.tokens, tag, duo)) {
       beginPrep(["restore"]); // 받아 둔 K/V를 쓰는 장은 여기서 시작한다
       await prepStep("restore");
-      if (!(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag, prepProgress, duo))) throw new Error("타깃용 세션을 만들지 못함");
+      if (!(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag, prepProgress, duo))) throw new Error($t("snapref.targetSessionFailed"));
     }
   } catch (e) {
     console.error(e);
-    log(`참조 이미지를 쓰지 못함 — ${e.message}. 참조 없이 생성`, "err");
+    log($t("snapref.failed", { error: e.message }), "err");
     await plain();
   } finally {
     endPrep();
@@ -786,7 +787,7 @@ async function uploadKvWebnn(kv, s) {
     ortW = await loadOrtWebnn(),
     P = s.refPad || 0;
   if (kv.gpu && kv.gpu.ctx === mlctx && kv.gpu.pad === P && kv.gpu.duo === !!s.refDuo) return kv.gpu;
-  if (P && !F16) throw new Error("이 브라우저에는 Float16Array가 없어 무조건 호출용 가림 입력을 만들 수 없음");
+  if (P && !F16) throw new Error($t("snapref.noFloat16Array"));
   dropGpu(kv);
   const mls = [];
   const put = async (data, dims) => {
@@ -822,8 +823,8 @@ async function uploadKvWebnn(kv, s) {
 async function snaprefFeedWebnn(job, none) {
   const s = sess.dit;
   if (!job.snapref) return none;
-  if (!s.wnnDyn) log("참조 이미지 — 이 모델의 WebNN 그래프(정적)에서는 쓰지 않음. 참조 없이 생성", "dim");
-  else if (job.speed) log("참조 이미지 — SPEED(도중에 해상도가 바뀜)에서는 쓰지 않음. 참조 없이 생성", "dim");
+  if (!s.wnnDyn) log($t("snapref.notWithStaticWebnn"), "dim");
+  else if (job.speed) log($t("snapref.notWithSpeed"), "dim");
   if (!s.refN || !snap.kv || snap.kv.layout !== "webnn" || snap.kv.tokens !== s.refN || (snap.kv.tag || "") !== (s.refTag || "") || !!snap.kv.duo !== !!s.refDuo) return none; // 참조 없이 만드는 까닭은 webnnSessionForJob이 이미 알렸다
   try {
     const g = await uploadKvWebnn(snap.kv, s);

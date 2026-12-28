@@ -1,5 +1,6 @@
 // LLLite: 조건 그림을 인코더에 통과시켜 DiT의 늘어난 입력(lllite_<칸>_cond · _s)을 만든다. 상태는 lllite-state.js, 그래프에 끼우는 일은 onnx-lllite.js.
 // 인코더(1~4MB)는 필요할 때 WebGPU 세션으로 올려 한 번 돌리고 바로 내린다. 결과(토큰별 벡터 — 832×1216에서 1MB 이하)는 그림·전처리·크기별로 들고 있다.
+import { $t } from "./i18n.js";
 import { log } from "./dom.js";
 import { PATHS } from "./config.js";
 import { condName, strengthName } from "./onnx-lllite.js";
@@ -45,7 +46,7 @@ async function llliteForJob(job, H, W, steps) {
   const mods = sess.dit.lllite ?? []; // 지금 세션에 끼워진 모듈들
   const want = (job.lllite ?? []).filter((s) => {
     if (mods.some((m) => m.id === s.id && m.model === s.model)) return true;
-    log(`구도 제어(${SLOT_LABEL[s.id]}) — 지금 올라간 모델에 반영되지 않아 이 장에는 쓰지 않음`, "err");
+    log($t("lllite.slotNotApplied", { v: SLOT_LABEL[s.id] }), "err");
     return false;
   });
   const active = (s, step) => {
@@ -68,7 +69,7 @@ async function llliteForJob(job, H, W, steps) {
   if (want.length) {
     const t0 = performance.now();
     await prepare(H, W);
-    log(`구도 제어 — ${llliteLabel(want, steps)} (준비 ${((performance.now() - t0) / 1000).toFixed(1)}s)`, "dim");
+    log($t("lllite.ready", { llliteLabel: llliteLabel(want, steps), sec: ((performance.now() - t0) / 1000).toFixed(1) }), "dim");
   }
   return {
     used: want,

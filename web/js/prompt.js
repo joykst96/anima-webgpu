@@ -1,4 +1,5 @@
 // 프롬프트 가중치 파싱 + 텍스트 인코딩(TE → 어댑터)
+import { $t } from "./i18n.js";
 import { log } from "./dom.js";
 import { CTX_DIM, CTX_LEN } from "./constants.js";
 import { HAS_F16, disposeRun, disposeTensor, f16ToF32, f32ToF16, ort } from "./ort.js";
@@ -181,7 +182,7 @@ async function encodePrompt(text, negpipOK, negative = null) {
     if (w < 0) hasNeg = true;
   }
   if (hasNeg && !negpipOK)
-    log("이 모델엔 NegPip 입력이 없음 — 음수 가중치를 0으로 처리", "dim");
+    log($t("prompt.negpipNoInput"), "dim");
   if (hasW) {
     const S = Math.min(tw.length, (cdata.length / CTX_DIM) | 0);
     const f = HAS_F16 ? cdata : f16ToF32(cdata); // 사실 3: u16 비트패턴 분기

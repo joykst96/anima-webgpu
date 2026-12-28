@@ -7,10 +7,12 @@
 //     people: [{ body, rotations: { 뼈: [x, y, z, w] }, root_t: [x, y, z], procedural? }] }
 // 좌표는 미터, Y가 위, +X가 몸의 왼쪽, +Z가 몸의 앞. 3×3 행렬은 행 우선 9개 배열.
 
+import { $t } from "./i18n.js";
+
 const KP = ["nose", "neck", "r_sho", "r_elb", "r_wri", "l_sho", "l_elb", "l_wri", "r_hip", "r_knee", "r_ank", "l_hip", "l_knee", "l_ank", "r_eye", "l_eye", "r_ear", "l_ear"];
 const KP_BONE = { neck: "c_neck", r_sho: "r_uparm", r_elb: "r_lowarm", r_wri: "r_wrist", l_sho: "l_uparm", l_elb: "l_lowarm", l_wri: "l_wrist", r_hip: "r_upleg", r_knee: "r_lowleg", r_ank: "r_foot", l_hip: "l_upleg", l_knee: "l_lowleg", l_ank: "l_foot" };
 const KP_FACE = { nose: "nose", r_eye: "right_eye", l_eye: "left_eye", r_ear: "right_ear", l_ear: "left_ear" };
-const BODY_LABEL = { female: "여성", male: "남성", child: "아이", mhr: "기본형" };
+const BODY_LABEL = { female: $t("pose3d.female"), male: $t("pose3d.male"), child: $t("pose3d.child"), mhr: $t("pose3d.defaultBody") };
 const BODY_COLORS = ["#d6a85f", "#4fd0e0", "#d050d0", "#70d060"]; // 사람마다의 몸 색(포즈 LLLite가 학습한 색 순서)
 const DEFAULT_CAMERA = { pos: [0, 0.95, 3.4], target: [0, 0.88, 0], fov: 36 };
 
@@ -346,7 +348,7 @@ function lift(kp0, rig, tolerance = 0.8) {
   const ok = (...k) => k.every((i) => kp[i]),
     L = (a, b) => norm(sub(rest[a], rest[b])),
     d2 = (a, b) => Math.hypot(kp[a][0] - kp[b][0], kp[a][1] - kp[b][1]);
-  if (!ok(1)) throw new Error("목 관절이 없습니다");
+  if (!ok(1)) throw new Error($t("pose3d.noNeck"));
   const synthHips = !ok(8) && !ok(11),
     ratios = {};
   for (const [t, pairs] of Object.entries(PAIRS)) {
@@ -354,7 +356,7 @@ function lift(kp0, rig, tolerance = 0.8) {
     if (r.length) ratios[t] = Math.max(...r);
   }
   const rs = Object.values(ratios).sort((a, b) => a - b);
-  if (!rs.length) throw new Error("목에 이어진 팔다리가 하나도 없습니다");
+  if (!rs.length) throw new Error($t("pose3d.noLimbs"));
   // 그린 비율이 몸과 다를 때가 많아 가운데값을 배율로 쓴다
   const sg = (rs[(rs.length - 1) >> 1] + rs[rs.length >> 1]) / 2;
   if (synthHips) {
@@ -506,7 +508,7 @@ function sceneFromKeypoints(people, W, H, rigFor, { body = "female", fov = 36, t
     depth += -g[rig.idx.root].t[2];
     floor = Math.min(floor, Math.min(g[rig.idx.l_foot].t[1], g[rig.idx.r_foot].t[1]) - rig.bind[rig.idx.l_foot].t[1]);
   }
-  if (!out.length) throw new Error(errors[0] ?? "사람을 찾지 못했습니다");
+  if (!out.length) throw new Error(errors[0] ?? $t("pose3d.noPerson"));
   const camera = { pos: [0, 0, 0], target: [0, 0, -Math.max(0.5, depth / out.length)], fov };
   return { version: 1, width: W, height: H, camera, home_camera: structuredClone(camera), floor_y: floor, people: out };
 }
