@@ -103,17 +103,50 @@ function fetchPacked(url, expected, onProgress, src = url, stall = 0) {
   });
 }
 
-// 가중치를 먼저 받아 볼 다른 곳(PATHS.mirror — Hugging Face 저장소의 resolve 주소). 사이트와 같은 경로에 같은 바이트가 있어야 한다.
-// 큰 가중치만 받는다. 그래프 · manifest · 크기 확인(HEAD) · 캐시 이름은 늘 사이트 것이라, 받아 둔 캐시는 어디서 받았든 그대로 쓴다.
-// 그쪽에 없는 파일(404)은 그 파일만, 연결이 안 되거나 멈추거나 크기가 다르면 페이지를 닫을 때까지 전부 사이트에서 받는다.
+// 큰 가중치를 두는 다른 곳(PATHS.mirror — Hugging Face 저장소의 resolve 주소). 적어 두면 가중치는 거기서만 받고 이 사이트에는 묻지 않는다.
+// 그래프 · manifest는 사이트 것이고 캐시 이름도 사이트 경로로 만들므로, 전에 이 사이트에서 받아 둔 캐시도 그대로 쓴다.
 const STALL_MSG = "응답이 멈춤";
 const MIRROR_STALL_MS = 15000;
-let mirrorOff = false;
+const MIRROR_TRIES = 3;
 const mirrorStems = [PATHS.te, PATHS.adapter, PATHS.vae, ...Object.values(MODELS).map((m) => m.dit)].filter(Boolean).map((p) => p.replace(/\.onnx$/, ""));
-const isMirrored = (url) => !!PATHS.mirror && !mirrorOff && /\.(bin|data)$/.test(url) && mirrorStems.some((s) => url.startsWith(s + ".") || url.startsWith(s + "_"));
-async function fetchMirror(url, expected, onProgress) {
+const isMirrored = (url) => !!PATHS.mirror && /\.(bin|data)$/.test(url) && mirrorStems.some((s) => url.startsWith(s + ".") || url.startsWith(s + "_"));
+
+// 한 번 확인한 크기는 기억해 두고 다시 묻지 않는다 — 다른 곳에 묻는 데는 파일마다 1초쯤 걸리고, 주소에 커밋이 박혀 있어 파일이 바뀌지 않는다.
+const SIZES_KEY = "anima.mirrorSizes"; // { mirror, sizes: { 경로: 바이트 } } — 주소가 바뀌면 버린다
+let mirrorSizes = {};
+try {
+  const saved = JSON.parse(localStorage.getItem(SIZES_KEY));
+  if (saved?.mirror === PATHS.mirror) mirrorSizes = saved.sizes ?? {};
+} catch {
+  /* 저장소를 못 쓰면 이 페이지에서만 기억한다 */
+}
+// 파일 크기(바이트). 0 = 없음, -1 = 알 수 없음(오프라인 등)
+async function remoteSize(url) {
+  const mirrored = isMirrored(url);
+  if (mirrored && mirrorSizes[url]) return mirrorSizes[url];
+  const res = await fetch(mirrored ? PATHS.mirror + url : url, { method: "HEAD", signal: mirrored ? AbortSignal.timeout(MIRROR_STALL_MS) : undefined }).catch(() => null);
+  if (!res?.ok) return res?.status === 404 ? 0 : -1;
+  const size = +res.headers.get("Content-Length") || -1;
+  if (mirrored && size > 0) {
+    mirrorSizes[url] = size;
+    try {
+      localStorage.setItem(SIZES_KEY, JSON.stringify({ mirror: PATHS.mirror, sizes: mirrorSizes }));
+    } catch {
+      /* 위와 같음 */
+    }
+  }
+  return size;
+}
+// 파일이 있는가. 다른 곳에 물어 답을 못 들었으면 있다고 본다 — 캐시에 있으면 그대로 쓰고, 없으면 받을 때 까닭을 알린다.
+async function remoteHas(url) {
+  if (isMirrored(url)) return (await remoteSize(url)) !== 0;
+  const res = await fetch(url, { method: "HEAD" }).catch(() => null);
+  return !!res?.ok;
+}
+
+async function fetchMirror(url, packed, expected, onProgress) {
   const src = PATHS.mirror + url;
-  if (isPacked(url)) return fetchPacked(url, expected, onProgress, src, MIRROR_STALL_MS);
+  if (packed) return fetchPacked(url, expected, onProgress, src, MIRROR_STALL_MS);
   const ac = new AbortController();
   let timer = 0;
   const alive = () => {
@@ -130,20 +163,27 @@ async function fetchMirror(url, expected, onProgress) {
     clearTimeout(timer);
   }
 }
+// 끊기거나 멈추면 다시 받는다. 압축본이 있어도 마지막에는 원본을 받아 본다.
+async function downloadMirror(url, expected, onProgress) {
+  const host = new URL(PATHS.mirror).host;
+  for (let n = 1; ; n++) {
+    const packed = isPacked(url) && n < MIRROR_TRIES;
+    try {
+      return await fetchMirror(url, packed, expected, onProgress);
+    } catch (e) {
+      const why = e.message.replace(/^\S+ → /, ""); // 앞에 붙은 긴 주소는 뺀다
+      if (n === MIRROR_TRIES || (!packed && why === "HTTP 404"))
+        throw new Error(`${host}에서 ${baseName(url)} 파일을 받지 못했습니다 (${why}). 이 주소가 열리는지 확인하고 다시 불러오세요. 받아 둔 파일은 그대로 남아 있습니다`);
+      log(`  ${host}에서 다시 받습니다 (${n + 1}/${MIRROR_TRIES}): ${baseName(url)} — ${why}`, "dim");
+      onProgress(0);
+      await new Promise((r) => setTimeout(r, 1000 * n));
+    }
+  }
+}
 
 // 가중치 하나를 내려받는다. 압축본을 못 쓰면(없음 · 손상 · 크기 불일치) 원본을 받는다.
 async function download(url, expected, onProgress) {
-  if (isMirrored(url)) {
-    try {
-      return await fetchMirror(url, expected, onProgress);
-    } catch (e) {
-      if (!/HTTP 404/.test(e.message) && !mirrorOff) {
-        mirrorOff = true;
-        log(`  ${new URL(PATHS.mirror).host}에서 받지 못해 이 사이트에서 받습니다 — ${e.message}`, "dim");
-      }
-      onProgress(0);
-    }
-  }
+  if (isMirrored(url)) return downloadMirror(url, expected, onProgress);
   if (isPacked(url)) {
     try {
       return await fetchPacked(url, expected, onProgress);
@@ -156,7 +196,7 @@ async function download(url, expected, onProgress) {
 
 // ───────── OPFS 캐시 ─────────
 // 가중치를 디스크(Origin Private File System)에 저장 → 재방문 시 다운로드 0.
-// 검증: 서버 Content-Length와 캐시 파일 크기 대조 (불일치 시 재다운로드).
+// 검증: 받을 곳의 Content-Length와 캐시 파일 크기 대조 (불일치 시 재다운로드).
 let opfsDir = null;
 async function getOpfs() {
   if (opfsDir !== null) return opfsDir;
@@ -185,13 +225,7 @@ async function cachedFetch(url, onProgress, hits = false) {
   if (!dir) return download(url, -1, onProgress);
 
   const name = cacheName(url);
-  let expected = -1;
-  try {
-    const head = await fetch(url, { method: "HEAD" });
-    if (head.ok) expected = +head.headers.get("Content-Length") || -1;
-  } catch {
-    /* 오프라인 등 — 캐시가 있으면 그걸 신뢰 */
-  }
+  const expected = (await remoteSize(url)) || -1; // 알 수 없으면(오프라인 등) 캐시가 있을 때 그걸 신뢰
 
   try {
     const fh = await dir.getFileHandle(name);
@@ -460,10 +494,7 @@ async function buildLoraExternal(lman, onFrac = loraBar) {
 // (변환 페이지가 'WebNN용 파일도 만들기'로 같은 폴더에 써 둔 것 — 파일 이름 규칙은 서버 모델과 같다).
 const serverIO = {
   where: "서버에",
-  has: async (u) => {
-    const r = await fetch(u, { method: "HEAD" }).catch(() => null);
-    return !!(r && r.ok);
-  },
+  has: remoteHas,
   json: async (u) => {
     const r = await fetch(u).catch(() => null);
     return r && r.ok ? await r.json() : null;
@@ -946,10 +977,7 @@ async function loadSession(name, url, onProgress) {
   } else {
     // 2) 단일 .data 폴백 (dynamo exporter 기본 산출물 — te/adapter/vae)
     const dataUrl = url + ".data";
-    const probe = await fetch(dataUrl, { method: "HEAD" }).catch(
-      () => null,
-    );
-    if (probe && probe.ok) {
+    if (await remoteHas(dataUrl)) {
       const data = await cachedFetch(dataUrl, (f) => onProgress(0.05 + f * 0.85), hits);
       ext.push({ path: dataUrl.split("/").pop(), data, get: () => cachedFetch(dataUrl, () => {}, true) });
     }

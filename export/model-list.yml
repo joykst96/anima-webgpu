@@ -24,8 +24,8 @@ paths:
   vae: out/vae/qwen_image_vae_decoder_dyn32_2dc.onnx
   # 선택: 다운로드용 압축본(export/pack_weights.py가 만드는 <파일>.pack.bin)을 원본 옆에 올려 둔 항목. 첫 다운로드가 약 0.5GB 준다.
   # packed: [te, adapter, vae]
-  # 선택: 큰 가중치를 먼저 받아 볼 다른 곳. 아래 out/… 경로가 그 주소 뒤에 그대로 붙고, 파일이 사이트의 것과 같아야 한다. 못 받으면 사이트에서 받는다.
-  # 커밋 해시로 고정하면(resolve/<커밋>) 저장소를 고쳐도 배포가 달라지지 않는다.
+  # 선택: 큰 가중치를 두는 다른 곳. 아래 out/… 경로가 그 주소 뒤에 그대로 붙는다. 적으면 가중치는 거기서만 받으므로 사이트에는 없어도 된다.
+  # 커밋 해시로 고정할 것(resolve/<커밋>) — 페이지는 이 주소의 파일이 바뀌지 않는다고 본다.
   # mirror: https://huggingface.co/<계정>/<저장소>/resolve/<커밋>/
   # 선택: 고급 옵션 '픽셀 헤드 디코드'가 쓰는 헤드(export/export_pixel_head.py). 파일을 두지 않으면 그 옵션은 VAE로 디코드한다.
   # 헤드 가중치는 비상업 라이선스(Anima 파생)다 — 배포 전에 확인할 것.

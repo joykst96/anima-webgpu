@@ -140,11 +140,12 @@ uv run --no-project --with numpy python export/pack_weights.py out/text_encoder/
 - The page unpacks in a worker (`web/workers/unpack-worker.js`) while downloading and caches the unpacked bytes under the original name, so returning users download nothing again.
 - Do not use the server's gzip transfer (`Content-Encoding`) instead: the compressed length no longer matches the cached file, and every visit would download it again.
 
-**Downloading the weights from somewhere else first (optional).** `paths.mirror: https://huggingface.co/<account>/<repo>/resolve/<commit>/` makes the page fetch the large weights (`.bin`, `.data`, packed or not, of `te`, `adapter`, `vae` and the DiTs) from that address first. The `out/…` path is appended as is.
+**Keeping the weights somewhere else (optional).** `paths.mirror: https://huggingface.co/<account>/<repo>/resolve/<commit>/` makes the page fetch the large weights (`.bin`, `.data`, packed or not, of `te`, `adapter`, `vae` and the DiTs) from that address only. Your server is not asked for them and does not need to hold them. The `out/…` path is appended as is.
 
-- Graphs, manifests, the size check and the cache names still come from your server, so keep every file there. Visitors who already have the weights download nothing again.
-- A file missing on the mirror (404) is fetched from your server. If the mirror cannot be reached, sends nothing for 15 s, or sends a different size, the page uses your server until it is closed, and says so in the log.
-- The files must be the same bytes as on your server; only the size is compared. Pin a commit in the address so that a change in the repository cannot change your deployment.
+- Graphs, manifests and everything else (SnapRef, LLLite, pixel head, VAE encoder) still come from your server. Cache names do not change, so visitors who already have the weights download nothing again.
+- The size of each file is asked once and remembered in the browser, so later loads send no request to that address.
+- A download that fails, sends nothing for 15 s, or has the wrong size is tried three times, then loading stops with a message. There is no fallback to your server. Weights that are already cached keep working while the address is unreachable.
+- The files must match the graphs on your server; only the size is checked. Pin a commit in the address: the page assumes that files at this address never change.
 - [joykst96/anima-2b-webgpu-onnx](https://huggingface.co/joykst96/anima-2b-webgpu-onnx) holds the converted official models in this layout.
 
 ### Pixel head (optional)

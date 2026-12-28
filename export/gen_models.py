@@ -167,11 +167,11 @@ def render_paths_js(paths, base=HTML_INDENT):
     if sa:
         lines.append(f"{base}  // SnapRef(참조 이미지): 어댑터 자산(<adapter>.json / .tgt.bin / .ref.bin)과 VAE 인코더(<encoder>_front.onnx / _back.onnx / .onnx.data)")
         lines.append(f"{base}  snapref: {{ adapter: {js_str(sa)}, encoder: {js_str(se)} }},")
-    # mirror(선택): 큰 가중치를 먼저 받아 볼 다른 곳(Hugging Face 저장소의 resolve 주소). 사이트와 같은 경로 · 같은 바이트여야 한다.
+    # mirror(선택): 큰 가중치를 두는 다른 곳(Hugging Face 저장소의 resolve 주소). 사이트와 같은 경로여야 하고, 적으면 가중치는 거기서만 받는다.
     if paths.get("mirror"):
         if not paths["mirror"].startswith("https://"):
             sys.exit("ERROR: paths.mirror는 https:// 주소여야 합니다")
-        lines.append(f"{base}  mirror: {js_str(paths['mirror'].rstrip('/') + '/')}, // 가중치를 먼저 받아 볼 곳 — 못 받으면 이 사이트에서 받는다")
+        lines.append(f"{base}  mirror: {js_str(paths['mirror'].rstrip('/') + '/')}, // 큰 가중치를 받는 곳 — 이 사이트에서는 받지 않는다")
     # lllite(선택): 구도 제어(LLLite)와 전처리기 자산 폴더 — export/lllite/가 만든다. '/'로 끝낸다. 없으면 페이지에 구도 제어 묶음이 나오지 않는다.
     if paths.get("lllite"):
         lines.append(f"{base}  lllite: {js_str(paths['lllite'].rstrip('/') + '/')},")
