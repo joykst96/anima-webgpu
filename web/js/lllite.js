@@ -6,6 +6,7 @@ import { PATHS } from "./config.js";
 import { conditionMap } from "./control-map.js";
 import { condName, strengthName } from "./onnx-lllite.js";
 import { ort, runOnce, tensorPool } from "./ort.js";
+import { checkPrep } from "./prep-gate.js";
 import { sess } from "./sessions.js";
 import { cachedFetch } from "./weights.js";
 import { SLOT_LABEL, llliteLabel, stepRange, tokensOf } from "./lllite-state.js";
@@ -56,7 +57,10 @@ async function llliteForJob(job, H, W, steps) {
   const bySize = new Map();
   const prepare = async (h, w) => {
     const c = {};
-    for (const s of want) c[s.id] = await condFor(s, h, w);
+    for (const s of want) {
+      await checkPrep();
+      c[s.id] = await condFor(s, h, w);
+    }
     bySize.set(`${h}x${w}`, c);
     return c;
   };

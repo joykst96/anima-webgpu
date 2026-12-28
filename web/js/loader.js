@@ -12,6 +12,7 @@ import { lora } from "./lora.js";
 import { customFilesVersion, ditBase, firstCustomGraph, hasLora, ioFor, pickDitGraph, serverIO, spectrumHeadFor, standardBase } from "./model-files.js";
 import { PIXEL_FEAT, SPECTRUM_FEAT } from "./onnx-tap.js";
 import { WEBGPU } from "./ort.js";
+import { wantPrep } from "./prep-gate.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
 import { createSession, ditSessions, loadState, releaseDit, sess, tok } from "./sessions.js";
 import { ditNeedsReload, reloadReasons } from "./reload.js";
@@ -219,8 +220,14 @@ async function loadAll() {
     log(BUSY_MSG, "err");
     return;
   }
+  wantPrep(null); // 도는 미리 준비를 멈춘다(prepare.js)
   await loadState.warmup; // 워밍업이 쓰는 세션을 release하지 않도록
   await llliteGpuIdle();
+  if (queueBusy()) {
+    // 기다리는 동안 생성을 눌렀다 — 그 장이 쓰는 세션을 내리지 않는다
+    log(BUSY_MSG, "err");
+    return emit("anima:load-busy", { busy: false });
+  }
   loadState.loading = true;
   emit("anima:load-busy", { busy: true });
   try {
@@ -275,11 +282,12 @@ async function loadSelected(key) {
     );
   const ditReloaded = !ditSessions[key]; // 이번 호출에서 DiT를 새로 올리는지 (LoRA 목록이 실제 반영되는 시점)
   if (ditReloaded) {
+    // 요청한 값들 — 실제로 올린 것과 다를 수 있다(sessions.js DIT_META). 올리는 동안 화면에서 바꾼 것을 올렸다고 적지 않게 시작할 때 읽는다
+    const asked = { requested: settings.precision, requestedWeights: settings.webnnWeights, requestedPixel: settings.pixelHead, requestedSnapref: snaprefTargetKind(), requestedLllite: llliteRequest(), customVersion: customFilesVersion() };
     const sr = await pickSnaprefKind(key);
     items.push([`dit:${key}`, async (p) => {
       const s = await loadDit(key, `dit:${key}`, sr, p);
-      // 요청한 값들 — 실제로 올린 것과 다를 수 있다(sessions.js DIT_META)
-      Object.assign(s, { requested: settings.precision, requestedWeights: settings.webnnWeights, requestedPixel: settings.pixelHead, requestedSnapref: snaprefTargetKind(), requestedLllite: llliteRequest(), customVersion: customFilesVersion() });
+      Object.assign(s, asked);
       loadState.ditGen++;
       ditSessions[key] = s;
     }]);
@@ -319,7 +327,13 @@ async function reloadDit() {
     log(BUSY_MSG, "err");
     return "busy";
   }
+  wantPrep(null);
   await loadState.warmup; // 워밍업이 쓰는 세션을 release하지 않도록
+  await llliteGpuIdle();
+  if (queueBusy()) {
+    log(BUSY_MSG, "err");
+    return "busy";
+  }
   const key = screen().modelKey;
   if (!ditSessions[key]) return "not-loaded"; // 미로드 상태면 다음 로드 때 자동 반영
   await releaseDit(key);

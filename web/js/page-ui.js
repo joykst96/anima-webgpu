@@ -7,6 +7,7 @@ import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { MODELS } from "./config.js";
 import { ditSessions, isDitCached } from "./engine.js";
+import { preloadSettled } from "./preload.js";
 import { settings } from "./settings.js";
 import { loraReadsDone } from "./lora-ui.js";
 import { isRefImage, pickSnaprefFile } from "./snapref-ui.js";
@@ -322,12 +323,13 @@ function initEta() {
   // 퍼센트·초는 자주 바뀌어 화면 낭독기가 읽지 않는 칸(nxPrepTail)에 따로 쓴다.
   const tailOut = $("nxPrepTail"),
     genBar = document.querySelector(".nx-genbar");
+  const busy = () => document.body.classList.contains("nx-busy");
   let prep = null,
     timer = 0;
   const drawTail = () => {
     const sec = Math.floor((performance.timeOrigin + performance.now() - prep.startedAt) / 1000),
       doing = prep.note || (prep.sub > 0 && prep.sub < 1 ? `${Math.floor(prep.sub * 100)}%` : "");
-    tailOut.textContent = [doing, $t("pageUi.elapsed", { sec }), prep.kind === "ref" ? $t("pageUi.mayFreezeRef") : $t("pageUi.mayFreeze")].filter(Boolean).map((s) => ` · ${s}`).join("");
+    tailOut.textContent = [doing, $t("pageUi.elapsed", { sec }), prep.kind === "ref" && $t("pageUi.mayFreezeRef")].filter(Boolean).map((s) => ` · ${s}`).join("");
   };
   document.addEventListener("anima:snapref-prep", (e) => {
     const was = prep;
@@ -340,11 +342,11 @@ function initEta() {
       tailOut.textContent = "";
       $("nxLoadText").textContent = "";
       $("genBar").style.width = "0%";
-      out.textContent = $t("pageUi.preparingQueued", { waiting: waiting() }); // 첫 스텝이 나올 때까지
+      out.textContent = busy() ? $t("pageUi.preparingQueued", { waiting: waiting() }) : ""; // 첫 스텝이 나올 때까지. 생성 전에 미리 한 준비면 그림 정보로 돌아간다
       return;
     }
     if (!was) timer = setInterval(drawTail, 500);
-    const text = `${prep.title}${prep.count > 1 ? ` ${prep.index + 1}/${prep.count}` : ""} · ${prep.label}`,
+    const text = `${busy() ? "" : $t("pageUi.ahead")}${prep.title}${prep.count > 1 ? ` ${prep.index + 1}/${prep.count}` : ""} · ${prep.label}`,
       top = prep.kind === "ref" ? $t("pageUi.preparingReference") : $t("pageUi.preparingModel");
     if (out.textContent !== text) out.textContent = text;
     if ($("nxLoadText").textContent !== top) $("nxLoadText").textContent = top;
@@ -386,6 +388,8 @@ function initAutoLoad() {
     const key = sel.value,
       my = ++seq;
     pending = false;
+    await preloadSettled(); // 미리 준비하는 동안에는 모델이 잠시 내려가 있다
+    if (my !== seq) return;
     if (!chk.checked || key === "custom" || settings.precision === "webnn") return;
     if (ditSessions[key] || !Object.keys(ditSessions).length) return;
     if (btn.disabled) return void (pending = true);

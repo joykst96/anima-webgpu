@@ -340,7 +340,7 @@ export default {
   "pageUi.stepsLeft": "{step}/{steps} 스텝 · 약 {sec}초 남음{waiting}",
   "pageUi.elapsed": "{sec}초째",
   "pageUi.mayFreezeRef": "화면이 잠깐 멈출 수 있음(같은 참조·해상도면 처음 한 번만)",
-  "pageUi.mayFreeze": "화면이 잠깐 멈출 수 있음",
+  "pageUi.ahead": "생성 전에 미리 — ",
   "pageUi.preparingQueued": "준비 중…{waiting}",
   "pageUi.preparingReference": "참조 이미지 준비 중",
   "pageUi.preparingModel": "모델 준비 중",
@@ -479,6 +479,8 @@ export default {
   "settings.fast": "빠르게",
 
   // snaprefPrep
+  "prepare.done": "생성 준비를 미리 해 두었습니다 ({sec}s)",
+  "prepare.failed": "미리 준비하지 못했습니다. 생성할 때 다시 합니다: {error}",
   "snaprefPrep.reading": "참조 이미지 읽는 중",
   "snaprefPrep.loadingRefModel": "레퍼런스 모델 올리는 중",
   "snaprefPrep.extracting": "참조 특징 뽑는 중",

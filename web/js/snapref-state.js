@@ -116,9 +116,9 @@ function setReference(slot, image) {
 }
 // 큐에 넣을 때의 참조 상태 (queue.js enqueueGenerate): { refs: [{ image, mode, trim }, …] } — 칸 순서대로, 채운 칸만. 참조를 쓰지 않으면 null.
 // '두 캐릭터'를 켰으면(어댑터에 duo가 있고 캐릭터 칸이 두 장 이하일 때만 켜진다) 캐릭터 칸의 모드를 두 캐릭터 모드로 적는다(cs → duo, char → char_duo).
-function snapshotSnapref() {
+function snapshotSnapref(quiet = false) {
   const duo = duoActive();
-  if (snap.duo && !duo && duoCount() > DUO_MAX) log($t("snapref.duoTooMany", { duoMax: DUO_MAX, duoCount: duoCount() }), "err");
+  if (!quiet && snap.duo && !duo && duoCount() > DUO_MAX) log($t("snapref.duoTooMany", { duoMax: DUO_MAX, duoCount: duoCount() }), "err");
   const refs = snap.slots.filter((s) => s.image).map((s) => ({ image: s.image, mode: duoMode(s.mode, duo), trim: !!snap.trimBg }));
   return snap.enabled && refs.length ? { refs } : null;
 }

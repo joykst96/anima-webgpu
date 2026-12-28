@@ -6,6 +6,7 @@
 import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { clearSnaprefCache, ditSessions, loadAll, readReference, syncEngine } from "./engine.js";
+import { planPreload, preloadSettled } from "./preload.js";
 import { queueBusy } from "./queue-state.js";
 import { ditNeedsReload } from "./reload.js";
 import { saveSettings, settings } from "./settings.js";
@@ -27,6 +28,7 @@ const needsReload = () => {
 
 function refresh() {
   syncEngine(); // 바뀐 칸을 엔진에 알린다
+  planPreload();
   const used = snap.slots.filter((s) => s.image),
     pending = needsReload();
   for (const i of SLOTS) $(`btnSnaprefClear${i}`).hidden = !snap.slots[i].image;
@@ -54,7 +56,8 @@ function refresh() {
 // 모델이 올라와 있고 한가하면 바로 다시 올린다. 생성 중이면 버튼으로 남긴다(모델을 내린 사이였으면 돌아온 뒤에 버튼이 켜진다 — anima:model-restored).
 async function applyIfIdle() {
   refresh();
-  if (!needsReload() || queueBusy()) return;
+  await preloadSettled();
+  if (!needsReload() || queueBusy()) return refresh();
   await loadAll();
   refresh();
 }

@@ -39,7 +39,7 @@ export default {
   "check.info": "The info line under a generated image (seed · size · steps …) includes <code>WebNN</code>.",
   "check.fallback": "If the model cannot be loaded with WebNN, it is loaded with the standard kernel instead, and the log shows the reason.",
   "notes.heading": "Good to know",
-  "notes.resolution": "When you change the resolution, the model is prepared again for that size, so the first image takes about 12 s longer. This also happens when you go back to a size used before.",
+  "notes.resolution": "When you change the resolution, the model is prepared again for that size, which takes about 12 s. It starts right after the change, before you press Generate. This also happens when you go back to a size used before.",
   "notes.reference": "With a reference image, the first image that uses the reference needs about 30 s of preparation. Later images with the same reference start right away.",
   "notes.revert": "To go back, set Precision to <b>Fast</b> in the advanced options.",
   "why.heading": "Why open it from a shortcut",

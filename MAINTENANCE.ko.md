@@ -14,6 +14,7 @@
 | 디코드 | Qwen-Image(Wan 2.1) VAE 디코더 | ONNX fp32 | CausalConv3d를 2D로 접음, head(전역 어텐션) / tail(국소 conv) 분할 |
 
 - 모델 로드와 생성(엔진)은 워커(`web/workers/engine-worker.js`)에서 돕니다. ORT가 세션을 만드는 몇 초 동안에도 화면이 멈추지 않게 하려는 것입니다. 화면은 `web/js/engine.js`로만 엔진을 부르고, 엔진은 `web/js/host.js`로만 화면에 알립니다. 주소에 `?worker=0`을 붙이면 같은 엔진 모듈을 메인 스레드에서 돌립니다(문제가 워커 탓인지 가를 때).
+- 크기 · 참조 이미지 · 구도 제어를 바꾸고 1초쯤 그대로 두면, 다음 장에 필요한 것(WebNN 세션 · 참조 K/V · 조건 벡터)을 생성 전에 미리 만들어 둡니다. 언제 할지는 `web/js/preload.js`, 하는 일은 `web/js/prepare.js`(생성과 같은 함수를 부릅니다)입니다. 준비를 가르는 설정이 늘면 `web/js/prep-gate.js`의 `prepKey`에 더합니다.
 - 샘플러·스케줄러는 JavaScript로 돕니다. 스텝마다 DiT를 1회(CFG 1) 또는 2회(CFG > 1) 호출합니다.
 - ORT는 `WebAssembly.Suspending`이 있으면(Chrome 137+) **JSPI 빌드**(네이티브 C++ WebGPU EP)를 씁니다. DP4A int8 matmul과 FlashAttention 커널은 이 빌드에만 있습니다. 없으면 JSEP 빌드로 폴백합니다. 버전은 1.26.0 고정(`?ort=x.y.z`로 다른 버전 시험 가능).
 - VAE는 head를 한 번 돌리고 tail을 가로 띠로 나눠(halo 16 latent) 돌립니다. 단일 호출과 비트 단위로 같으면서 정점 메모리가 띠 크기로 묶입니다. 1024²를 넘으면 head의 어텐션도 쿼리 청크별로 나눠 돌립니다.

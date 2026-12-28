@@ -2,6 +2,7 @@
 // main.js가 다른 화면 모듈보다 먼저 불러온다 — 같은 알림을 듣는 화면(page-ui.js · snapref-ui.js 등)이 여기서 바뀐 버튼 상태를 보게.
 import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
+import { MODELS } from "./config.js";
 import { lora } from "./lora.js";
 import { showExpanded } from "./wildcard-ui.js";
 
@@ -29,7 +30,13 @@ on("anima:lora-applied", ({ text }) => {
   $("loraStat").textContent = text;
 });
 // 내린 동안 다른 동작(LoRA 반영 시도 등)이 생성 버튼 상태를 바꿨을 수 있다 — 선택한 모델 기준으로 다시 맞춘다(model-ui onModelChange와 같은 기준)
-on("anima:model-restored", ({ loaded }) => ($("btnGen").disabled = !loaded.includes($("modelSel").value)));
+on("anima:model-restored", ({ loaded }) => {
+  const key = $("modelSel").value,
+    ready = loaded.includes(key);
+  $("btnGen").disabled = !ready;
+  const { label } = MODELS[key]; // 내린 사이에 다른 모델을 골랐다가 돌아왔으면 "가중치 필요"가 남아 있다
+  if (ready && $("loadStat").textContent === $t("modelUi.needsWeights", { label })) $("loadStat").textContent = $t("modelUi.ready", { label });
+});
 
 // ── 생성 (generate.js) ──
 on("anima:gen-status", ({ text, fraction }) => {

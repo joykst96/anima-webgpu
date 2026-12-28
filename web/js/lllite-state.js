@@ -34,9 +34,11 @@ function llliteWanted() {
 }
 const tag = (m) => `${m.id}:${m.model}`;
 
-// 미리보기를 만드느라 GPU를 쓰는 일(깊이 추정). 모델 로드와 생성은 이것이 끝난 뒤에 시작한다 — ORT의 WebGPU 세션 둘이 동시에 돌지 않게
+// 미리보기를 만드느라 GPU를 쓰는 일(깊이 추정)과 생성 전 미리 준비(prepare.js). 모델 로드와 생성은 이것이 끝난 뒤에 시작한다 — ORT의 WebGPU 세션 둘이 동시에 돌지 않게
 let gpuWork = Promise.resolve();
-const llliteGpuIdle = () => gpuWork;
+async function llliteGpuIdle() {
+  for (let p; p !== gpuWork; ) await (p = gpuWork); // 기다리는 동안 더해진 것까지
+}
 const runGpuWork = (fn) => {
   const p = gpuWork.then(fn);
   gpuWork = p.catch(() => {});

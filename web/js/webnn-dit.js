@@ -9,6 +9,7 @@ import { LLLITE_DIM, addLllite } from "./onnx-lllite.js";
 import { PIXEL_FEAT, addPixelTap } from "./onnx-tap.js";
 import { HAS_WEBNN } from "./caps.js";
 import { loadOrtWebnn } from "./ort.js";
+import { checkPrep } from "./prep-gate.js";
 import { ditMeta, ditSessions, sess } from "./sessions.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
 import { snaprefBins, snaprefWanted } from "./snapref-state.js";
@@ -294,9 +295,11 @@ async function resizeWebnnDit(key, h, w, { refTokens = 0, mask = false, tag = ""
   const hits = cacheTally();
   let ext = await readWebnnWeights(d, hits, onProgress);
   // 구도 제어: 지금 켜진 칸에 맞춘다(그래프와 가중치는 createDit에서 끼운다)
+  const requestedLllite = llliteRequest(); // 만드는 동안 화면에서 켠 칸을 끼웠다고 적지 않게 여기서 읽는다
   const lllite = await withLllite($t("loader.genSession"), d.graph);
   ext.push(...lllite.ext);
   const tRead = performance.now() - tr;
+  await checkPrep(); // 세션 만들기(약 10초)는 도중에 멈출 수 없다
   const ortW = await loadOrtWebnn();
   // 참조 K/V를 GPU 텐서(MLTensor)로 넘기려면 세션이 페이지가 만든 MLContext 위에 있어야 한다. 못 만들면 CPU 텐서로 넘긴다(snapref.js).
   if (sr && !d.ctx) d.ctx = await createContext();
@@ -323,7 +326,7 @@ async function resizeWebnnDit(key, h, w, { refTokens = 0, mask = false, tag = ""
   ext = null; // 세션이 만들어지면 읽은 가중치를 놓는다
   // 가림 변형이면 참조 key 입력이 128 + P행이다 (snapref.js가 K를 그 모양으로 올린다)
   const refPad = refN && mask ? Number(s.inputMetadata?.find((m) => m.name === "ref_k_0")?.shape?.[2] ?? 144) - 128 : 0;
-  Object.assign(s, ditMeta(old), { staticLat: lat, refN, refPad, refTag: refN ? tag : "", refDuo: !!refN && duo, wnnDyn: d, lllite: lllite.mods, requestedLllite: llliteRequest() });
+  Object.assign(s, ditMeta(old), { staticLat: lat, refN, refPad, refTag: refN ? tag : "", refDuo: !!refN && duo, wnnDyn: d, lllite: lllite.mods, requestedLllite });
   const t1 = performance.now();
   // Spectrum 머리(특징 차원 = latent의 절반)도 그 크기로 다시
   const useSp = d.useSp && (!refN || sr.sp);
@@ -381,6 +384,7 @@ async function createWebnnRefSession(key, lat, sfx = "", onProgress = () => {}) 
   const ext = await readWebnnWeights(d, hits, onProgress);
   ext.push(...(await readSnaprefBins(sr.bins, hits, (f) => onProgress(0.4 + f * 0.1, $t("loader.readingSnaprefAdapter")))));
   logTally($t("loader.referenceModel"), hits);
+  await checkPrep();
   const ortW = await loadOrtWebnn();
   await onProgress(0.5, $t("loader.compiling"));
   return withTimeout(createDit(ortW, sr.graph, ext, { lat }), DIT_TIMEOUT_MS, $t("loader.sessionTimeoutRejected"));

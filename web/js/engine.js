@@ -190,19 +190,26 @@ async function loadAll() {
 }
 const reloadDit = () => call("reloadDit");
 // 한 장 만들기(generate.js). 끝나면(실패해도) finishJob을 부른다
-const generate = (job) => (setLlliteJob(job), call("generate", [{ ...job, lllite: job.lllite?.map(slim) ?? null }]));
+const forEngine = (job) => ({ ...job, lllite: job.lllite?.map(slim) ?? null });
+const generate = (job) => (setLlliteJob(job), call("generate", [forEngine(job)]));
 const finishJob = () => call("finishJob").finally(() => setLlliteJob(null));
 const cancelGenerate = () => call("cancelGenerate");
+// 다음 장에 필요한 것을 미리 만들어 둔다(prepare.js). 언제 부를지는 preload.js
+const prepare = (job) => call("prepare", [forEngine(job)]);
+const stopPrepare = () => call("stopPrepare");
 const clearCache = () => call("clearCache");
 const isDitCached = (key) => call("isDitCached", [key]);
 const setCustomFiles = (files) => call("setCustomFiles", [[...files]]);
 const readLora = async (file) => hold("loras", await call("addLoraFile", [file]));
 // 참조 이미지: 파일 → { seq, name, 크기, tokens } (snapref.js prepareReference)
 const readReference = async (file, megapixels) => hold("references", await call("prepareReference", [file, megapixels]));
-const clearSnaprefCache = () => call("clearSnaprefCache");
+// 칸에서 뺀 참조의 잠재 · K/V 놓기. 큐가 도는 동안에는 그 장이 쓰고 있을 수 있어 끝난 뒤에 한다
+let clearLater = false;
+const clearSnaprefCache = () => (queueBusy() ? void (clearLater = true) : call("clearSnaprefCache"));
+document.addEventListener("anima:queue-idle", () => clearLater && ((clearLater = false), clearSnaprefCache()));
 // 구도 제어의 재료: 그림 파일 · 3D 포즈 장면 → { seq, name, … } (control-map.js)
 const imageSource = async (file) => ({ ...hold("sources", await call("addImage", [file])), name: file.name });
 const sceneSource = async (scene, name = $t("pose3dSource.pose3dName")) => ({ ...hold("sources", { seq: await call("addScene", [scene]) }), name, scene });
 const conditionMap = (source, kind, W, H, onProgress) => call("conditionMap", [source.seq, kind, W, H], onProgress);
 
-export { cancelGenerate, clearCache, clearSnaprefCache, conditionMap, ditSessions, finishJob, generate, imageSource, isDitCached, loadAll, loadState, readLora, readReference, reloadDit, sceneSource, sess, setCustomFiles, syncEngine };
+export { cancelGenerate, clearCache, clearSnaprefCache, conditionMap, ditSessions, finishJob, generate, imageSource, isDitCached, loadAll, loadState, prepare, readLora, readReference, reloadDit, sceneSource, sess, setCustomFiles, stopPrepare, syncEngine };

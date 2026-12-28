@@ -11,6 +11,7 @@ import { loraGraphScale } from "./lora.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { disposeRun, disposeTensor, makeF16Tensor, ort, toF32 } from "./ort.js";
 import { decodePixelHead } from "./pixel-head.js";
+import { prepKey, wantPrep } from "./prep-gate.js";
 import { latentPreview } from "./preview.js";
 import { encodePrompt } from "./prompt.js";
 import { mulberry32, sampleCfgppUd10Ab, sampleErSde, sampleEuler, sampleEulerAncestral, SCHEDULES } from "./sampling.js";
@@ -292,6 +293,7 @@ let cancelled = false;
 const cancelGenerate = () => void (cancelled = true);
 async function generate(job) {
   cancelled = false;
+  wantPrep(prepKey(job)); // 도는 미리 준비가 이 장의 것이면 이어받고, 아니면 단계 사이에서 멈춘다
   emit("anima:gen-status", { fraction: 0 }); // 앞 그림의 100%가 준비하는 동안 남지 않게
   await loadState.warmup; // 로드 직후 셰이더 워밍업이 아직 돌고 있으면 끝난 뒤에 시작
   await llliteGpuIdle();

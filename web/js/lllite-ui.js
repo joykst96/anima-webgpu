@@ -9,6 +9,7 @@ import { DEFAULT_CAMERA, defaultScene } from "./pose3d.js";
 import { Pose2DEditor } from "./pose2d-editor.js";
 import { Pose3DEditor } from "./pose3d-editor.js";
 import { liftPeople, openposeFile } from "./pose3d-source.js";
+import { planPreload, preloadSettled } from "./preload.js";
 import { queueBusy } from "./queue-state.js";
 import { ditNeedsReload } from "./reload.js";
 
@@ -26,6 +27,7 @@ const needsReload = () => {
 
 function refresh() {
   syncEngine(); // 바뀐 칸을 엔진에 알린다
+  planPreload();
   const on = LLLITE_SLOTS.filter(isActive),
     pending = on.length > 0 && needsReload();
   for (const id of LLLITE_SLOTS) {
@@ -55,8 +57,10 @@ async function applyIfIdle() {
   refresh();
   if (!LLLITE_SLOTS.some(isActive)) return;
   // 생성이 끝나면 반영한다. needsReload()보다 먼저 본다 — 저VRAM 모드나 참조 준비로 모델을 내린 동안에는 비교할 세션이 없어 거짓이 나온다
+  await preloadSettled();
+  clearTimeout(retry);
   if (queueBusy() || loadState.loading) return void (retry = setTimeout(applyIfIdle, 1000));
-  if (!needsReload()) return;
+  if (!needsReload()) return refresh();
   await loadAll();
   refresh();
 }

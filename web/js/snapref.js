@@ -26,6 +26,7 @@ import { disposeRun, disposeTensor, loadOrtWebnn, ort, tensorPool } from "./ort.
 import { llliteMissing } from "./lllite-state.js";
 import { loadSnaprefRefSession } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
+import { checkPrep, throwIfStale } from "./prep-gate.js";
 import { encodePrompt } from "./prompt.js";
 import { resizeLanczos } from "./resize.js";
 import { createSession, loadState, lowVramRestore, parkForSnapref, parkWebgpuShared, restoreWebgpuShared, sess } from "./sessions.js";
@@ -256,6 +257,7 @@ const sayRef = (m) => log(m, "dim"); // 화면 표시는 prepStep(snapref-prep.j
 async function ensureLatents(refs) {
   const todo = refs.filter((r, i) => !snap.latents.has(r.image.seq) && refs.findIndex((o) => o.image.seq === r.image.seq) === i);
   for (const [n, { image: img }] of todo.entries()) {
+    await checkPrep();
     const t0 = performance.now();
     sayRef($t("snapref.encoding", { width: img.width, height: img.height }));
     snap.latents.set(img.seq, await encodeReference(img, (f) => prepProgress((n + f) / todo.length)));
@@ -322,6 +324,7 @@ async function referencePasses(latH, latW, todo, info, ctx, openRef, groups) {
   for (const idx of groups) {
     const first = todo[idx[0]].ref,
       sfx = refSfx(info, first.mode);
+    await checkPrep();
     sayRef($t("snapref.loadingRefModel"));
     await prepStep("load");
     const ref = await openRef(snap.latents.get(first.image.seq), sfx);
@@ -329,6 +332,7 @@ async function referencePasses(latH, latW, todo, info, ctx, openRef, groups) {
     try {
       await prepStep("pass");
       for (const [n, i] of idx.entries()) {
+        await checkPrep();
         out[i] = await referencePass(ref, todo[i].ref, latH, latW, info, ctx);
         prepProgress((n + 1) / idx.length);
       }
@@ -429,7 +433,7 @@ async function uploadKv(kv) {
 // 지금 고른 참조들의 조각을 최근 두 해상도까지 CPU에 들고 있어, 해상도를 번갈아 쓰거나 참조 하나만 바꿀 때 레퍼런스 패스(세션을 내렸다 올리는 것까지 수십 초)를
 // 다시 돌지 않는다 — 원본 노드(68f635b)의 캐시 2칸과 같은 생각. 조각 하나가 RAM 약 0.9GB(참조 1MP, fp16) → 참조 2장 × 해상도 2가지면 약 3.7GB.
 // 일부 블록만 읽는 조각(캐릭터 모드 — 7블록)은 그 4분의 1이다.
-// snap.kvCache = { base, sizes, parts }: base = 조각들이 함께 따르는 조건(모델·가중치 세대, WebNN이면 레이아웃도) — 바뀌면 전부 버린다.
+// snap.kvCache = { base, sizes, parts }: base = 조각들이 함께 따르는 조건(모델·가중치 세대·LoRA 강도, WebNN이면 레이아웃도) — 바뀌면 전부 버린다.
 //   sizes = 최근에 쓴 출력 해상도("HxW" latent, 최근 것이 앞), parts = Map("<seq>|<모드>[|trim][|b<첫>-<끝>]@<HxW>" → { sig, size, tokens, blocks, cpu }).
 // snap.kv = 지금 쓰는 묶음 { id, size, tokens(합), parts(참조 순서), gpu, layout } — GPU에는 이것만 올려 둔다.
 const KV_SIZES = 2;
@@ -475,6 +479,7 @@ async function ensureKv(base, size, refs, make, layout) {
     .join("×");
   if (todo.length) {
     const made = await make(todo);
+    await checkPrep(); // 도는 동안 LoRA 강도가 바뀌었으면 base와 맞지 않는다
     todo.forEach((t, i) => c.parts.set(`${t.sig}@${size}`, { sig: t.sig, size, ...made[i] }));
     if (todo.length < new Set(sigs).size) log($t("snapref.reuseKvRest", { px }), "dim");
   } else log($t("snapref.reuseKv", { px }), "dim");
@@ -537,7 +542,7 @@ async function snaprefForJob(job, latH, latW) {
       refs = withoutDuo(refs);
     }
     const duo = usesTgtBranch(info, refs);
-    const base = [job.modelKey, loadState.ditGen].join("|");
+    const base = [job.modelKey, loadState.ditGen, loraGraphScale()].join("|");
     const kv = await ensureKv(base, `${latH}x${latW}`, withBlocks(refs), (todo) => runReferencePasses(job, latH, latW, todo));
     const refFeed = await uploadKv(kv); // 읽지 않는 블록은 여기에 없다 → on.feed의 길이 0 입력이 간다
     idle.own.forEach(disposeTensor);
@@ -547,6 +552,7 @@ async function snaprefForJob(job, latH, latW) {
     const dispose = () => new Set([...on.own, ...onRef.own]).forEach(disposeTensor);
     return { pos: { ...onRef.feed, ...refFeed }, neg: on.feed, used: true, dispose };
   } catch (e) {
+    throwIfStale(e);
     console.error(e);
     log($t("snapref.failed", { error: e.message }), "err");
     return off;
@@ -583,6 +589,7 @@ async function webnnSessionForJob(job) {
   // 해상도가 바뀌었거나 참조를 지운 장 — 세션을 다시 만드는 10초 안팎도 준비로 보인다
   const plain = async () => {
     if (fits(0)) return;
+    await checkPrep();
     beginPrep(["restore"], "model");
     try {
       await prepStep("restore");
@@ -598,7 +605,7 @@ async function webnnSessionForJob(job) {
   }
   try {
     // K/V는 가림 여부와 무관하다(레퍼런스 패스는 같다). 올려 둔 텐서의 모양만 다르다 → 가림 여부가 바뀌면 CPU 사본에서 다시 올린다(uploadKvWebnn)
-    const base = ["webnn", key, loadState.ditGen].join("|");
+    const base = ["webnn", key, loadState.ditGen, loraGraphScale()].join("|");
     // 참조가 전부 같은 블록 범위만 읽고 그 변형 그래프가 있으면 줄여 읽는다. 아니면 전부 읽는다(조각도 28블록 것으로 만든다)
     // '두 캐릭터': duo 가지가 붙은 변형(_srTd · _srTbd + _srRd)이 있어야 한다. 없으면 두 캐릭터 없이
     const info = await adapterInfo();
@@ -617,11 +624,13 @@ async function webnnSessionForJob(job) {
     kv.tag = tag;
     kv.duo = duo;
     if (!fits(kv.tokens, tag, duo)) {
+      await checkPrep();
       beginPrep(["restore"]); // 받아 둔 K/V를 쓰는 장은 여기서 시작한다
       await prepStep("restore");
       if (!(await resizeWebnnDit(key, H, W, { refTokens: kv.tokens, mask, tag, duo, onProgress: prepProgress }))) throw new Error($t("snapref.targetSessionFailed"));
     }
   } catch (e) {
+    throwIfStale(e);
     console.error(e);
     log($t("snapref.failed", { error: e.message }), "err");
     await plain();

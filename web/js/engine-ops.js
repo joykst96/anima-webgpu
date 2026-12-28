@@ -4,10 +4,11 @@ import "./tokenizer.js"; // transformers.js를 ORT보다 먼저 평가한다
 import "./model-labels.js";
 import { addImage, addScene, dropSource, sourceMap } from "./control-map.js";
 import { cancelGenerate, finishJob, generate } from "./generate.js";
-import { ll, runGpuWork } from "./lllite-state.js";
+import { ll, llliteGpuIdle, runGpuWork } from "./lllite-state.js";
 import { loadAll, reloadDit } from "./loader.js";
 import { addLoraFile, dropLoraFile, lora } from "./lora.js";
 import { setCustomFiles } from "./model-files.js";
+import { cacheCleared, prepare, stopPrepare } from "./prepare.js";
 import { jobState } from "./queue-state.js";
 import { ditSessions, loadState, sess } from "./sessions.js";
 import { settings } from "./settings.js";
@@ -20,15 +21,17 @@ import { clearCache, isDitCached } from "./weights.js";
 const ops = {
   loadAll,
   reloadDit,
+  prepare,
+  stopPrepare,
   generate,
   finishJob,
   cancelGenerate,
   setCustomFiles,
-  clearCache,
+  clearCache: async () => (await llliteGpuIdle(), await clearCache(), cacheCleared()), // 미리 준비가 캐시를 읽는 중에 지우지 않게
   isDitCached,
   addLoraFile,
   prepareReference,
-  clearSnaprefCache,
+  clearSnaprefCache: () => runGpuWork(clearSnaprefCache), // 미리 준비가 쓰는 중이면 끝난 뒤에
   addImage,
   addScene,
   // 깊이 추정은 GPU를 쓴다 — 워밍업이 끝난 뒤에, 로드 · 생성과 겹치지 않게(lllite-state.js runGpuWork)

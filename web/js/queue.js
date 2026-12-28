@@ -6,6 +6,7 @@ import { drawImage } from "./engine-view.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
 import { snapshotLllite } from "./lllite-state.js";
 import { lora } from "./lora.js";
+import { prepKey } from "./prep-gate.js";
 import { genQueue, jobState } from "./queue-state.js";
 import { settings } from "./settings.js";
 import { snapshotSnapref } from "./snapref-state.js";
@@ -113,12 +114,14 @@ let pumping = false;
 async function pumpQueue() {
   if (pumping) return;
   pumping = true;
+  let made = null; // 마지막으로 만든 장의 준비 구성
   $("btnCancel").style.display = "";
   // 큐가 도는 동안 DiT 세션을 내리는 동작 잠금 (loadAll/applyLora도 queueBusy()로 거부)
   $("btnLoad").disabled = true;
   $("btnLoraApply").disabled = true;
   while (genQueue.length) {
     jobState.cur = genQueue.shift();
+    made = prepKey(jobState.cur);
     renderQueue();
     try {
       await runJob(jobState.cur);
@@ -136,6 +139,7 @@ async function pumpQueue() {
   $("btnCancel").style.display = "none";
   $("btnLoad").disabled = loadState.loading;
   $("btnLoraApply").disabled = !lora.dirty || loadState.loading;
+  document.dispatchEvent(new CustomEvent("anima:queue-idle", { detail: { key: made } }));
 }
 
 function cancelCurrent() {

@@ -340,7 +340,7 @@ export default {
   "pageUi.stepsLeft": "{step}/{steps} steps · about {sec} s left{waiting}",
   "pageUi.elapsed": "{sec}s elapsed",
   "pageUi.mayFreezeRef": "the screen may freeze briefly (only the first time for the same reference and resolution)",
-  "pageUi.mayFreeze": "the screen may freeze briefly",
+  "pageUi.ahead": "Ahead of time — ",
   "pageUi.preparingQueued": "Preparing…{waiting}",
   "pageUi.preparingReference": "Preparing reference image",
   "pageUi.preparingModel": "Preparing model",
@@ -479,6 +479,8 @@ export default {
   "settings.fast": "Fast",
 
   // snaprefPrep
+  "prepare.done": "Next image prepared in advance ({sec}s)",
+  "prepare.failed": "Could not prepare in advance; it will be retried when you generate: {error}",
   "snaprefPrep.reading": "Reading reference image",
   "snaprefPrep.loadingRefModel": "Loading reference model",
   "snaprefPrep.extracting": "Extracting reference features",
