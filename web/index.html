@@ -18,7 +18,17 @@
     <div class="nx-app">
     <!-- ───────── 상단 줄: 모델 고르기 · 로드 · 상태 ───────── -->
     <header class="nx-bar">
-      <h1 class="nx-brand">Anima <span data-i18n="head.tagline">브라우저 로컬 생성</span></h1>
+      <h1 class="nx-brand">
+        <!-- css/icon.svg와 같은 그림. A만 테마를 따라 색이 바뀐다(app.css .nx-mark). Adapted from the WebGPU logo by W3C (https://www.w3.org/2023/02/webgpu-logos.html), CC BY 4.0: flipped, recolored, largest triangle cut into a letter A -->
+        <svg class="nx-mark" viewBox="0 5.85 32.15 20.45" aria-hidden="true">
+          <path class="nx-mark-a" fill-rule="evenodd" d="M11.63 6L23.26 26.14L16.76 26.14L14.96 23.04L8.3 23.04L6.5 26.14L0 26.14ZM11.63 13.5L14.53 18.5L8.73 18.5Z" />
+          <g stroke-width=".3" stroke-linejoin="round">
+            <path fill="#5e8eee" stroke="#5e8eee" d="M23.27 26.15L17.45 16.07L29.08 16.07Z" />
+            <path fill="#4a7be0" stroke="#4a7be0" d="M23.27 6L17.45 16.07L29.08 16.07Z" />
+            <path fill="#93b5fb" stroke="#93b5fb" d="M29.08 16.07L26.17 21.11L32 21.11Z" />
+            <path fill="#bb8aef" stroke="#bb8aef" d="M29.08 26.15L26.17 21.11L32 21.11Z" />
+          </g>
+        </svg>Anima <span data-i18n="head.tagline">브라우저 로컬 생성</span></h1>
 
       <div class="nx-model">
         <!-- page-ui.js가 채운다: 모델 계열 + 베이스/Turbo 전환. 실패하면 아래 원래 드롭다운이 그대로 보인다 -->

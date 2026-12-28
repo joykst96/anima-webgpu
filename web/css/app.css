@@ -1565,6 +1565,15 @@ label.nx-inline {
   margin: 0;
   font: var(--font-heading);
 }
+/* 로고 그림: 글자 크기를 따른다. A는 밝은 화면에서 진한 파랑, 어두운 화면에서는 아이콘과 같은 색이 된다 */
+.nx-mark {
+  height: 1.125em;
+  margin-right: var(--gap-md);
+  vertical-align: -0.2em;
+}
+.nx-mark-a {
+  fill: var(--color-accent-solid);
+}
 .nx-brand span {
   margin-left: var(--gap-xs);
   font: var(--font-subtitle);
@@ -2263,7 +2272,7 @@ label.nx-inline {
 }
 
 /* ───────── 중간 폭: 상단 줄을 줄인다 ───────── */
-@media (max-width: 1180px) {
+@media (max-width: 1220px) {
   .nx-brand span {
     display: none;
   }

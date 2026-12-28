@@ -105,7 +105,7 @@ WebGPU logo — https://www.w3.org/2023/02/webgpu-logos.html
 Creative Commons Attribution 4.0 International
 (https://creativecommons.org/licenses/by/4.0/)
 
-The site icon (web/css/icon.svg) and the mark in the README logo
-(docs/logo-light.svg, docs/logo-dark.svg) are adapted from the WebGPU logo by
-W3C. It has been modified: flipped vertically, recolored, and the largest
-triangle cut into a letter A.
+The site icon (web/css/icon.svg), the mark in the top bar (web/index.html) and
+the mark in the README logo (docs/logo-light.svg, docs/logo-dark.svg) are
+adapted from the WebGPU logo by W3C. It has been modified: flipped vertically,
+recolored, and the largest triangle cut into a letter A.
