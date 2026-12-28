@@ -183,7 +183,7 @@ python export/snapref/build_snapref.py --ckpt <anima-base-v1.0.safetensors> [--l
 ### 구도 제어 — LLLite (선택)
 
 ```bash
-python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> depth=<depth.safetensors> pose=<3dpose.safetensors>
+python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> pose=<3dpose.safetensors>
 python export/lllite/export_depth.py --aux <comfyui_controlnet_aux> --ckpt <depth_anything_v2_vits.pth> --out out/lllite
 python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr> --out out/lllite
 ```
@@ -269,7 +269,7 @@ out/
 ├── vae/           qwen_image_vae_decoder_dyn32_2dc.onnx + _head/_tail/_head_a/_attn/_head_b (+ .data), (선택) WebNN: _2dc_wnn16.onnx
 │                  (선택) SnapRef: qwen_image_vae_encoder_dyn32_2d_front.onnx + _back.onnx + .onnx.data
 ├── snapref-assets/ (선택) SnapRef: <어댑터 이름>.tgt.bin + .ref.bin + .json — out/dit/에는 그래프별 _srT·_srR 등과 .snapref_manifest.json
-├── lllite/        (선택) 구도 제어: {any,depth,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
+├── lllite/        (선택) 구도 제어: {any,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
 └── danbooru_tags_kr.csv  태그 자동완성 데이터
 ```
 

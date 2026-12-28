@@ -61,7 +61,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 
 **구도 제어 (LLLite)**
 - 칸이 셋이고 따로 또는 함께 씁니다. **그림 구도**(any-test-like-v2 — 그림의 윤곽과 배치를 따라 그림), **깊이**(앞뒤 거리만 따라 그려 옷·머리를 바꾸기 쉬움), **포즈**(3D 몸으로 정한 자세와 시점).
-- 전처리는 브라우저에서 합니다: 흑백, 선화, Canny, 깊이 추정(Depth Anything V2 Small). 모델에 들어갈 조건 그림을 생성 크기 그대로 미리 보여 줍니다.
+- 전처리는 브라우저에서 합니다: 흑백, 선화, 깊이 추정(Depth Anything V2 Small). 모델에 들어갈 조건 그림을 생성 크기 그대로 미리 보여 줍니다.
 - 포즈 편집기: 3D 몸의 관절을 돌리고 카메라를 옮기고 사람을 더하고 체형을 고릅니다. 2D 관절 편집기(밑그림을 깔고 따라 그리기)나 이미 있는 OpenPose 그림을 3D 몸으로 바꿀 수도 있습니다. 사진에서 포즈를 찾아내는 기능은 없습니다.
 - 칸마다 세기와, 앞 몇 스텝까지 적용할지를 슬라이더로 정합니다. 기본은 앞 40%(8스텝 중 3, 30스텝 중 12)라 구도만 잡고 마무리는 모델에 맡깁니다. 칸을 처음 켤 때만 모델을 한 번 다시 올리고, 그림·세기를 바꾸거나 끌 때는 다시 올리지 않습니다.
 - LoRA, CFG, Spectrum, SPEED, SnapRef, WebNN과 함께 쓸 수 있습니다. 배포 구성에 파일이 있을 때만 화면에 나옵니다(`export/lllite/`). LLLite 가중치는 비상업 라이선스입니다.
@@ -97,7 +97,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 - **Anima 모델과 그 변환·양자화·병합 파생물**: [CircleStone Labs Non-Commercial License](https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md). 비상업 용도만 가능하고, 파생물을 배포할 때는 지정 고지문 표시, "수정함" 명시, 공식 승인으로 오인되지 않게 할 의무가 있습니다(`web/index.html`에 필수 고지 포함). 생성 이미지는 라이선스에 따라 상업적으로 쓸 수 있습니다. Cosmos 파생 모델이므로 NVIDIA Open Model License도 적용됩니다("Built on NVIDIA Cosmos").
 - **Qwen3-0.6B-Base**: Apache 2.0.
 - **NegPip**: 아이디어는 hako-mikan의 [NegPiP](https://github.com/hako-mikan/sd-webui-negpip)입니다. 구현은 [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)의 Anima NegPip(MIT)을 따릅니다.
-- **LLLite**: 가중치는 [kohya-ss](https://huggingface.co/kohya-ss/Anima-LLLite)(any-test-like-v2, depth)와 [toyxyz](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite)(3D 포즈)의 것으로, Anima 파생물이라 비상업 라이선스입니다. 깊이 추정은 [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small)(Apache 2.0), 3D 몸은 Meta의 MHR(Apache 2.0 — `mhr.LICENSE.txt`와 `mhr.NOTICE.txt`를 함께 배포), 포즈 편집기는 [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)(MIT)에서 옮긴 것이고 three.js(MIT, `web/js/vendor/LICENSE-three.txt`)를 씁니다.
+- **LLLite**: 가중치는 [kohya-ss](https://huggingface.co/kohya-ss/Anima-LLLite)(any-test-like-v2)와 [toyxyz](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite)(3D 포즈)의 것으로, Anima 파생물이라 비상업 라이선스입니다. 깊이 추정은 [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small)(Apache 2.0), 3D 몸은 Meta의 MHR(Apache 2.0 — `mhr.LICENSE.txt`와 `mhr.NOTICE.txt`를 함께 배포), 포즈 편집기는 [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)(MIT)에서 옮긴 것이고 three.js(MIT, `web/js/vendor/LICENSE-three.txt`)를 씁니다.
 - **SnapRef**([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): 코드는 Apache 2.0, 어댑터 가중치는 Anima 파생물로 비상업 라이선스입니다. `export/snapref/`와 `web/js/snapref*.js`는 원본 노드의 계산을 따라 고쳐 쓴 것입니다(`LICENSE-snapref`). 어댑터를 배포할 때는 `LICENSE.txt`와 `NOTICE.txt`도 함께 둡니다(`export/snapref/README.md`).
 - **태그 자동완성 데이터**([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)): 한글 번역·분류·키워드는 데이터셋 [LICENSE](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr/blob/main/LICENSE)에 따라 CC BY-SA 4.0입니다(데이터셋 카드에는 MIT로 표시). 안에 든 제3자 자료는 각자의 조건을 따릅니다. 페이지는 수정본을 씁니다: `tools/convert-tags-kr.py`가 키워드 표지(`<키워드>` → `키워드:`)만 바꾸고 끝의 마침표를 뗍니다. CSV는 이 레포에 들어 있지 않습니다.
 - **와일드카드 엔진**(`web/js/vendor/`): [wakaaka](https://github.com/joykst96/wakaaka)와 [comfyui-wakaaka](https://github.com/joykst96/comfyui-wakaaka), zod를 묶은 것입니다. 모두 MIT(`web/js/vendor/LICENSE.txt`).

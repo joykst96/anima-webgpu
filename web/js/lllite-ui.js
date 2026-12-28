@@ -242,10 +242,6 @@ function initSlot(id) {
     s.kind = e.target.value;
     preview(id);
   });
-  el(id, "Model")?.addEventListener("change", (e) => {
-    s.model = e.target.value;
-    applyIfIdle();
-  });
   $(`lllSlot_${id}`).addEventListener("paste", (e) => {
     e.preventDefault();
     if (!pickLlliteFile(e.clipboardData?.files ?? [], id)) log($t("llliteUi.noClipboardImage"), "err");

@@ -5,8 +5,8 @@
 // DiT 그래프는 서버에 새로 두지 않는다 — 올릴 때 브라우저가 모듈을 끼워 넣는다(onnx-lllite.js · loader.js withLllite).
 //
 // 칸(slot)은 셋이고 칸마다 LLLite 하나를 쓴다. 같은 모델을 두 칸에서 써도 된다(칸마다 따로 끼운다).
-//   ref   그림 따라가기 — any-test-like-v2에 그림을 흑백 · 선화 · 외곽선 · 그대로 넣는다
-//   depth 깊이 — 깊이 그림을 any-test-like-v2(기본) 또는 depth 전용 모델에 넣는다. 전용 모델은 ComfyUI 시험(2026-12-27)에서 강도 1로 구도가 거의 안 잡혔다
+//   ref   그림 따라가기 — any-test-like-v2에 그림을 흑백 · 선화 · 그대로 넣는다
+//   depth 깊이 — 깊이 그림을 any-test-like-v2에 넣는다. depth 전용 모델은 ComfyUI 시험(2026-12-27)에서 강도 1로 구도가 거의 안 잡혀 쓰지 않는다
 //   pose  포즈 — 3D 몸 그림(pose3d.js)을 3dpose_outline에 넣는다
 import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";

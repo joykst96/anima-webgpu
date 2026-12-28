@@ -8,7 +8,7 @@
     let last;
     for (const f of CFG.files) {
       const src = await cm.imageSource(new File([await (await fetch("/out/lllite-test/" + f)).blob()], f));
-      for (const kind of ["gray", "line", "canny", "depth"]) {
+      for (const kind of ["gray", "line", "depth"]) {
         const t0 = performance.now(), rgb = await src.map(kind, CFG.w, CFG.h);
         const s = +((performance.now() - t0) / 1000).toFixed(2);
         cm.drawRgb(cv, rgb, CFG.w, CFG.h);
@@ -18,7 +18,7 @@
     }
     const n = CFG.w * CFG.h, chw = new Float32Array(3 * n);
     for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) chw[c * n + i] = last[i * 3 + c] / 127.5 - 1;
-    for (const m of ["any", "depth", "pose"]) {
+    for (const m of ["any", "pose"]) {
       const g = await cachedFetch(`out/lllite/${m}.enc.onnx`, () => {}), r = {};
       for (const ep of ["webgpu", "wasm"]) {
         const s = await ort.InferenceSession.create(g, { executionProviders: [ep] }), t0 = performance.now();

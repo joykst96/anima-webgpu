@@ -14,7 +14,7 @@ bin의 배치(web/js/onnx-lllite.js의 TENSORS와 같은 순서여야 한다) �
 
 실행(ComfyUI portable의 파이썬 — torch · onnx · onnxruntime이 있는 것):
   python_embeded/python.exe -u export_lllite.py --comfyui <ComfyUI> --out out/lllite \
-      any=<anima-lllite-any-test-like-v2.safetensors> depth=<...> pose=<...>
+      any=<anima-lllite-any-test-like-v2.safetensors> pose=<...>
 원본 구현(comfy.ldm.anima.lllite)과의 상대 오차(%)를 찍는다.
 """
 import argparse

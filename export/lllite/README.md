@@ -1,16 +1,16 @@
 # 구도 제어(LLLite) 자산 만들기
 
-페이지의 "구도 제어" 묶음이 쓰는 파일을 만든다. 결과는 모두 `out/lllite/` 한 폴더(약 121MB)에 두고, 모델 목록에 `paths.lllite: out/lllite/`를 적는다.
+페이지의 "구도 제어" 묶음이 쓰는 파일을 만든다. 결과는 모두 `out/lllite/` 한 폴더(약 113MB)에 두고, 모델 목록에 `paths.lllite: out/lllite/`를 적는다.
 
 | 스크립트 | 입력 | 결과 |
 |---|---|---|
-| `export_lllite.py` | LLLite(v2) 체크포인트 | `<이름>.json` · `<이름>.mod.bin`(any 15MB · depth 8MB · pose 47MB) · `<이름>.enc.onnx` |
+| `export_lllite.py` | LLLite(v2) 체크포인트 | `<이름>.json` · `<이름>.mod.bin`(any 15MB · pose 47MB) · `<이름>.enc.onnx` |
 | `export_depth.py` | `depth_anything_v2_vits.pth` | `depth_anything_v2_small.onnx`(46MB) · `.pos.bin` |
 | `export_rigs.py` | comfyui-kludge, MHR 모델 폴더 | `mhr_bodies.json` · `.bin`(1.4MB) · `mhr.LICENSE.txt` · `mhr.NOTICE.txt` |
 
 실행 방법은 각 스크립트 맨 위에 있다. torch · onnx · onnxruntime이 있는 파이썬(ComfyUI portable)이 필요하다.
 
-이름은 셋으로 고정이다(`web/js/lllite-state.js`): `any` = any-test-like-v2, `depth` = depth 전용, `pose` = 3D 포즈(외곽선 있는 몸).
+이름은 둘로 고정이다(`web/js/lllite-state.js`): `any` = any-test-like-v2(그림 구도 · 깊이 칸), `pose` = 3D 포즈(외곽선 있는 몸).
 
 ## 라이선스
 

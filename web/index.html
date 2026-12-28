@@ -317,7 +317,6 @@
                       <select id="lllKind_ref">
                         <option data-i18n="control.kindGray" value="gray">흑백 (명암까지)</option>
                         <option data-i18n="control.kindLine" value="line">선화 (윤곽만)</option>
-                        <option data-i18n="control.kindCanny" value="canny">외곽선 (Canny)</option>
                         <option data-i18n="control.kindAsIsLine" value="as">그대로 (이미 선화 · 스케치)</option>
                       </select>
                       <label data-i18n="control.strength" for="lllStrength_ref">세기 <output id="lllStrengthOut_ref" for="lllStrength_ref">1.00</output></label>
@@ -351,13 +350,6 @@
                       <input id="lllStrength_depth" type="range" min="0" max="2" step="0.05" value="1" />
                       <label data-i18n="control.applyTo" for="lllEnd_depth">적용 <output data-i18n="control.stepsDefault" id="lllEndOut_depth" for="lllEnd_depth">앞 3 / 8스텝</output></label>
                       <input data-i18n-title="control.stepsTitle" id="lllEnd_depth" type="range" min="1" max="8" step="1" value="3" title="앞 몇 스텝까지 적용할지. 줄이면 구도만 잡고 마무리는 모델에 맡깁니다" />
-                      <details class="adv-more">
-                        <summary data-i18n="control.modelSummary">제어 모델</summary>
-                        <select data-i18n-aria-label="control.depthModel" id="lllModel_depth" aria-label="깊이 제어 모델">
-                          <option data-i18n="control.modelAny" value="any">any-test-like-v2 (권장)</option>
-                          <option data-i18n="control.modelDepthOnly" value="depth">depth 전용 (약함 — 자세 태그 필요)</option>
-                        </select>
-                      </details>
                     </div>
                     <div id="lllNote_depth" class="lll-note text-xs text-muted"></div>
                   </div>

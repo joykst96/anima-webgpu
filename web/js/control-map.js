@@ -2,7 +2,6 @@
 //   as    그대로 — 선화·깊이 그림처럼 이미 만들어 둔 조건 그림
 //   gray  흑백 — 밝기(RGB → YUV의 Y). 사진·일러스트의 구도와 명암을 함께 넘긴다
 //   line  선화 — 밝기를 주변 평균으로 나눠 선만 남긴다(흰 바탕에 검은 선). 모델을 쓰지 않는다
-//   canny 외곽선 — OpenCV의 Canny와 같은 절차(소벨 3×3 · |gx| + |gy| · 문턱 100/200, 검은 바탕에 흰 선)
 //   depth 깊이 — Depth Anything V2 Small(Apache-2.0, 46MB). 가까울수록 밝다
 // 비율이 다르면 가운데를 기준으로 자른 뒤(ComfyUI의 crop="center") Lanczos로 맞춘다.
 import { PATHS } from "./config.js";
@@ -64,60 +63,6 @@ function lineArt(rgb, W, H) {
     out[i] = 255 * (1 - Math.max(0, Math.min(1, (d - 0.03) * 6)));
   }
   return spread(out, n);
-}
-function canny(rgb, W, H, low = 100, high = 200) {
-  const n = W * H,
-    g = luma(rgb, n).map(Math.round),
-    mag = new Float32Array(n),
-    gx = new Float32Array(n),
-    gy = new Float32Array(n);
-  const at = (x, y) => g[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      gx[i] = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
-      gy[i] = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
-      mag[i] = Math.abs(gx[i]) + Math.abs(gy[i]);
-    }
-  const m = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : mag[y * W + x]);
-  const out = new Uint8Array(n),
-    stack = [];
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x,
-        v = mag[i];
-      if (v <= low) continue;
-      const ax = Math.abs(gx[i]),
-        ay = Math.abs(gy[i]);
-      let a, b; // 기울기 방향의 앞뒤 화소보다 커야 선(비최대 억제)
-      if (ay < ax * 0.4142) [a, b] = [m(x - 1, y), m(x + 1, y)];
-      else if (ay > ax * 2.4142) [a, b] = [m(x, y - 1), m(x, y + 1)];
-      else {
-        const d = gx[i] * gy[i] < 0 ? -1 : 1;
-        [a, b] = [m(x - d, y - 1), m(x + d, y + 1)];
-      }
-      if (!(v > a && v >= b)) continue;
-      out[i] = 1;
-      if (v > high) {
-        out[i] = 2;
-        stack.push(i);
-      }
-    }
-  while (stack.length) {
-    const i = stack.pop(),
-      x = i % W,
-      y = (i / W) | 0;
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
-        const X = x + dx,
-          Y = y + dy,
-          j = Y * W + X;
-        if (X < 0 || Y < 0 || X >= W || Y >= H || out[j] !== 1) continue;
-        out[j] = 2;
-        stack.push(j);
-      }
-  }
-  return spread(out, n, (v) => (v === 2 ? 255 : 0));
 }
 
 // ── 깊이 (Depth Anything V2 Small — export/lllite/export_depth.py) ──
@@ -233,7 +178,6 @@ async function imageSource(file) {
     const fit = resizeLanczos(crop.rgb, crop.w, crop.h, W, H);
     if (kind === "gray") return spread(luma(fit, W * H), W * H);
     if (kind === "line") return lineArt(fit, W, H);
-    if (kind === "canny") return canny(fit, W, H);
     return fit;
   };
   return {

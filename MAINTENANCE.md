@@ -183,7 +183,7 @@ python export/snapref/build_snapref.py --ckpt <anima-base-v1.0.safetensors> [--l
 ### Composition control — LLLite (optional)
 
 ```bash
-python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> depth=<depth.safetensors> pose=<3dpose.safetensors>
+python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> pose=<3dpose.safetensors>
 python export/lllite/export_depth.py --aux <comfyui_controlnet_aux> --ckpt <depth_anything_v2_vits.pth> --out out/lllite
 python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr> --out out/lllite
 ```
@@ -269,7 +269,7 @@ out/
 ├── vae/           qwen_image_vae_decoder_dyn32_2dc.onnx + _head/_tail/_head_a/_attn/_head_b (+ .data), (optional) WebNN: _2dc_wnn16.onnx
 │                  (optional) SnapRef: qwen_image_vae_encoder_dyn32_2d_front.onnx + _back.onnx + .onnx.data
 ├── snapref-assets/ (optional) SnapRef: <adapter name>.tgt.bin + .ref.bin + .json — out/dit/ also gets the per-graph _srT, _srR, … and .snapref_manifest.json
-├── lllite/        (optional) composition control: {any,depth,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
+├── lllite/        (optional) composition control: {any,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
 └── danbooru_tags_kr.csv  tag-autocomplete data
 ```
 
