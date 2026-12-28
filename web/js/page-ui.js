@@ -200,8 +200,20 @@ function initStrip() {
   );
 }
 
-// ── 8. 접는 묶음의 펼침 상태 기억 ──
+// ── 8. 접는 묶음: 제목을 누르면 보이는 데까지 스크롤, 펼침 상태 기억 ──
 function initFolds() {
+  const scroller = document.querySelector(".nx-scroll");
+  // 눌렀을 때만 스크롤한다(키보드 Enter · Space도 click으로 온다) — 펼침 상태를 되살릴 때나 파일을 끌고 와 펼칠 때는 화면이 움직이면 안 된다
+  for (const d of document.querySelectorAll(".nx-fold"))
+    d.querySelector("summary").addEventListener("click", (e) => {
+      if (getComputedStyle(scroller).display === "contents") return; // 좁은 화면은 페이지가 스크롤한다 — 원래 방식 그대로
+      e.preventDefault(); // 접고 스크롤하기까지를 한 번에 그린다
+      d.open = !d.open;
+      // 펼치면 넘친 내용이 보이는 데까지. 접을 때는 위에 붙어 있던 제목이 내용과 함께 화면 위로 사라지지 않게
+      const smooth = d.open && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      d.scrollIntoView({ block: "nearest", behavior: smooth ? "smooth" : "auto" });
+    });
+
   const KEY = "anima.ui.folds";
   const ids = ["nxSampling", "nxLora"]; // 로그는 기억하지 않는다 (오류 때 알아서 펼쳐진다)
   let saved = {};

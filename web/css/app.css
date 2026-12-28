@@ -1840,8 +1840,15 @@ label.nx-inline {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--inset-sm) var(--inset-lg) var(--inset-lg);
+  padding: 0 0 var(--inset-lg) var(--inset-lg); /* 위 여백은 .nx-compose에 — 여기 두면 위에 붙은 묶음 제목 위로 내용이 비친다 */
   scrollbar-width: thin;
+}
+/* 폭을 열 기준으로 정한다: 스크롤바는 오른쪽 여백 안에 생기고, 생겨도 내용 폭이 바뀌지 않는다 */
+.nx-scroll > * {
+  width: calc(var(--layout-sidebar-width) - var(--border-width-thin) - 2 * var(--inset-lg));
+}
+.nx-compose {
+  padding-top: var(--inset-sm);
 }
 #prompt {
   min-height: 7.5rem; /* 긍정 프롬프트: 태그 서너 줄이 한눈에 */
@@ -1871,22 +1878,35 @@ label.nx-inline {
   font-size: var(--font-size-sm);
 }
 
-/* 접는 묶음: 제목 줄에 지금 값이 보인다 */
+/* 접는 묶음: 제목 줄이 띠라서 어디서 새 묶음이 시작되는지 보인다. 띠에 지금 값도 보인다 */
 .nx-fold {
-  margin-top: var(--field-gap);
-  border-top: var(--border-width-thin) solid var(--color-border);
+  --nx-fold-bg: color-mix(in oklab, var(--color-bg-muted) 70%, var(--color-bg-surface)); /* 보조 버튼(bg-muted)보다 옅게. 위에 붙었을 때 아래 내용을 가려야 해서 불투명 */
+  margin-top: var(--space-1_5);
 }
-.nx-fold + .nx-fold {
-  margin-top: 0;
+.nx-seed + .nx-fold {
+  margin-top: var(--space-4);
 }
 .nx-fold > summary {
   display: flex;
   align-items: center;
   gap: var(--gap-md);
-  min-height: var(--space-10);
+  min-height: var(--space-8);
+  padding-inline: var(--inset-sm);
+  border-radius: var(--radius-md);
+  background: var(--nx-fold-bg);
   list-style: none;
   font-size: var(--font-size-md);
   color: var(--color-fg);
+}
+.nx-fold > summary:hover {
+  background: var(--color-bg-muted);
+}
+/* 흐린 글자는 bg-muted 위에서 대비가 모자란다. 아래 경고 · 오류 색(.nx-warn · .nx-alert)보다는 약하게 */
+summary:hover > .nx-sum {
+  color: var(--color-fg);
+}
+.nx-fold[open] > summary > span:first-child {
+  font-weight: var(--font-weight-semibold);
 }
 .nx-fold > summary::-webkit-details-marker {
   display: none;
@@ -1921,7 +1941,7 @@ label.nx-inline {
   color: var(--color-danger);
 }
 .nx-fold-body {
-  padding-bottom: var(--inset-md);
+  padding: var(--inset-sm) 0 var(--inset-lg);
 }
 .nx-fold-body > .row:first-child label,
 .nx-fold-body > .lora-note {
@@ -2195,31 +2215,32 @@ label.nx-inline {
   border-top: 0;
 }
 
-/* ───────── 넓은 화면: 왼쪽 열에 남는 높이는 프롬프트 칸이 가져간다 (긍정 2 : 부정 1) ───────── */
+/* ───────── 넓은 화면: 왼쪽 열이 안에서 스크롤한다 ───────── */
 @media (min-width: 901px) {
-  .nx-scroll {
-    display: flex;
-    flex-direction: column;
-  }
-  .nx-params {
-    flex: 0 0 auto;
-  }
-  .nx-compose {
-    flex: 1 0 auto;
-    display: flex;
-    flex-direction: column;
-  }
-  .nx-compose > .ac-wrap {
-    flex: 1 0 auto;
-    display: flex;
-    flex-direction: column;
-  }
-  .nx-compose > .ac-wrap:has(#prompt) {
-    flex-grow: 2;
-  }
+  /* 프롬프트 칸 높이는 창 높이만 따른다. 남는 높이를 가져가게 하면 묶음을 펼칠 때 칸이 줄어 누른 제목이 밀려 올라간다 */
   .nx-compose textarea {
-    flex: 1 0 auto;
+    display: block;
     resize: none;
+  }
+  #prompt {
+    min-height: max(7.5rem, 18dvh);
+  }
+  #negative {
+    min-height: max(var(--input-textarea-min-height), 10dvh);
+  }
+  /* 펼친 묶음의 제목은 그 묶음을 지나는 동안 위에 붙어 있다 */
+  .nx-fold[open] > summary {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-raised);
+    box-shadow: 0 0 0 var(--space-1) var(--color-bg-surface); /* 둥근 모서리로 아래 내용이 비치지 않게 */
+  }
+  .nx-fold[open] > summary:focus-visible {
+    outline-offset: calc(-1 * var(--focus-ring-width)); /* 위에 붙으면 스크롤 영역이 바깥 테두리를 자른다 */
+  }
+  /* Tab으로 거슬러 올라갈 때 포커스가 붙어 있는 제목 뒤에 숨지 않게 */
+  .nx-fold-body :is(button, input, select, summary, [tabindex]) {
+    scroll-margin-top: var(--space-10);
   }
 }
 
@@ -2319,6 +2340,9 @@ label.nx-inline {
   .nx-compose {
     order: 1;
     padding: 0 var(--layout-page-padding-x);
+  }
+  .nx-scroll > * {
+    width: auto;
   }
   .nx-stage {
     order: 2;
