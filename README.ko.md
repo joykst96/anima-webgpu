@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <img src="docs/logo-light.svg" alt="Anima WebGPU" width="420">
+</picture>
+
 # Anima WebGPU — 브라우저에서 돌리는 애니메 이미지 생성
 
 [English](README.md) | 한국어
@@ -95,7 +100,7 @@ RTX 5070 Ti(16GB) 기준. 첫 행이 기본 정밀도('빠르게')이고, SPEED�
 - **SnapRef**([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef)): 코드는 Apache 2.0, 어댑터 가중치는 Anima 파생물로 비상업 라이선스입니다. `export/snapref/`와 `web/js/snapref*.js`는 원본 노드의 계산을 따라 고쳐 쓴 것입니다(`LICENSE-snapref`). 어댑터를 배포할 때는 `LICENSE.txt`와 `NOTICE.txt`도 함께 둡니다(`export/snapref/README.md`).
 - **태그 자동완성 데이터**([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)): 한글 번역·분류·키워드는 데이터셋 [LICENSE](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr/blob/main/LICENSE)에 따라 CC BY-SA 4.0입니다(데이터셋 카드에는 MIT로 표시). 안에 든 제3자 자료는 각자의 조건을 따릅니다. 페이지는 수정본을 씁니다: `tools/convert-tags-kr.py`가 키워드 표지(`<키워드>` → `키워드:`)만 바꾸고 끝의 마침표를 뗍니다. CSV는 이 레포에 들어 있지 않습니다.
 - **와일드카드 엔진**(`web/js/vendor/`): [wakaaka](https://github.com/joykst96/wakaaka)와 [comfyui-wakaaka](https://github.com/joykst96/comfyui-wakaaka), zod를 묶은 것입니다. 모두 MIT(`web/js/vendor/LICENSE.txt`).
-- **사이트 아이콘**(`web/css/icon.svg`): W3C의 [WebGPU 로고](https://www.w3.org/2023/02/webgpu-logos.html)([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))를 변형한 것입니다(위아래로 뒤집고, 색을 바꾸고, 글자 A를 파냄).
+- **사이트 아이콘과 로고**(`web/css/icon.svg`, `docs/logo-*.svg`): 그림은 W3C의 [WebGPU 로고](https://www.w3.org/2023/02/webgpu-logos.html)([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))를 변형한 것입니다(위아래로 뒤집고, 색을 바꾸고, 글자 A를 파냄).
 
 이 레포에는 모델 가중치가 **들어 있지 않습니다.** 공식 배포본에서 직접 변환하고, 결과물을 배포할 때 라이선스 의무를 지키세요.
 

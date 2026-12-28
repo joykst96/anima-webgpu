@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 475.13 112" width="475.13" height="112" role="img" aria-label="Anima WebGPU">
+  <!-- The mark is adapted from the WebGPU logo by W3C (https://www.w3.org/2023/02/webgpu-logos.html), CC BY 4.0: flipped, recolored, largest triangle cut into a letter A -->
+  <path fill="#7aa2f7" fill-rule="evenodd" d="M63.75 6L121.49 106L89.22 106L80.28 90.61L47.21 90.61L38.27 106L6 106ZM63.75 43.24L78.14 68.07L49.35 68.07Z"/><g stroke-width="1.49" stroke-linejoin="round"><path fill="#5e8eee" stroke="#5e8eee" d="M121.54 106.05L92.64 56L150.39 56Z"/>
+  <path fill="#4a7be0" stroke="#4a7be0" d="M121.54 6L92.64 56L150.39 56Z"/>
+  <path fill="#93b5fb" stroke="#93b5fb" d="M150.39 56L135.94 81.02L164.89 81.02Z"/>
+  <path fill="#bb8aef" stroke="#bb8aef" d="M150.39 106.05L135.94 81.02L164.89 81.02Z"/></g><path fill="#181b22" fill-rule="evenodd" d="M228.65 6L260.41 61L242.66 61L237.74 52.53L219.55 52.53L214.64 61L196.89 61ZM228.65 26.48L236.57 40.14L220.73 40.14Z"/>
+  <path fill="#181b22" fill-rule="evenodd" d="M263.16 6L278.01 6L296.16 37.46L296.16 6L310.46 6L310.46 61L295.61 61L277.46 29.54L277.46 61L263.16 61Z"/>
+  <path fill="#181b22" fill-rule="evenodd" d="M318.71 6L333.01 6L333.01 61L318.71 61Z"/>
+  <path fill="#181b22" fill-rule="evenodd" d="M341.26 6L356.11 6L372.06 33.61L388.01 6L402.86 6L402.86 61L388.56 61L388.56 30.75L372.06 59.35L355.56 30.75L355.56 61L341.26 61Z"/>
+  <path fill="#181b22" fill-rule="evenodd" d="M437.37 6L469.13 61L451.38 61L446.46 52.53L428.27 52.53L423.36 61L405.61 61ZM437.37 26.48L445.29 40.14L429.45 40.14Z"/>
+  <path fill="#2a5fce" d="M196.89 72L204.37 72L209.47 93.08L214.91 76.08L221.03 76.08L226.47 93.08L231.57 72L239.05 72L229.87 106L223.07 106L217.97 89L212.87 106L206.07 106Z"/>
+  <path fill="none" stroke="#2a5fce" stroke-width="20" transform="translate(259.16 72) scale(0.34)" d="M54 10H10V90H54M10 50H48"/>
+  <path fill="none" stroke="#2a5fce" stroke-width="20" transform="translate(297.62 72) scale(0.34)" d="M10 50V10H42A20 20 0 0 1 42 50H10V90H44A20 20 0 0 0 44 50H10"/>
+  <path fill="none" stroke="#2a5fce" stroke-width="20" transform="translate(342.89 72) scale(0.34)" d="M79 22A40 40 0 1 0 90 52H54"/>
+  <path fill="none" stroke="#2a5fce" stroke-width="20" transform="translate(397 72) scale(0.34)" d="M10 100V10H42A21 21 0 0 1 42 52H10"/>
+  <path fill="none" stroke="#2a5fce" stroke-width="20" transform="translate(441.93 72) scale(0.34)" d="M10 0V60A30 30 0 0 0 70 60V0"/>
+</svg>
