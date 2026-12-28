@@ -1,16 +1,16 @@
 // 구도 제어(LLLite) 묶음의 화면 동작: 칸 셋(그림 · 깊이 · 포즈) — 파일 고르기 · 전처리 · 세기 · 적용할 스텝 · 조건 그림 미리보기, 포즈 편집 창.
-// 칸을 처음 켜면 모델을 다시 올려야 한다(그래프에 모듈을 끼운다 — loader.js withLllite). 한가하면 바로, 생성 중이면 끝난 뒤에 올린다(실패하면 "모델에 반영" 버튼으로 다시).
+// 칸을 처음 켜면 모델을 다시 올려야 한다(그래프에 모듈을 끼운다 — graph-parts.js withLllite). 한가하면 바로, 생성 중이면 끝난 뒤에 올린다(실패하면 "모델에 반영" 버튼으로 다시).
 // 전처리 · 세기 · 그림을 바꾸거나 칸을 끄는 것은 다시 올리지 않는다. WebNN은 장을 시작할 때 세션을 맞춰 만든다(snapref.js webnnSessionForJob).
 import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
-import { drawRgb, imageSource } from "./control-map.js";
-import { ditNeedsReload, ditSessions, loadAll, loadState } from "./loader.js";
-import { LLLITE_SLOTS, SLOT_LABEL, isActive, ll, llliteAvailable, runGpuWork, stepRange } from "./lllite-state.js";
+import { conditionMap, ditSessions, imageSource, loadAll, loadState, sceneSource, syncEngine } from "./engine.js";
+import { LLLITE_SLOTS, SLOT_LABEL, isActive, ll, llliteAvailable, stepRange } from "./lllite-state.js";
 import { DEFAULT_CAMERA, defaultScene } from "./pose3d.js";
 import { Pose2DEditor } from "./pose2d-editor.js";
 import { Pose3DEditor } from "./pose3d-editor.js";
-import { liftPeople, openposeFile, sceneSource } from "./pose3d-source.js";
+import { liftPeople, openposeFile } from "./pose3d-source.js";
 import { queueBusy } from "./queue-state.js";
+import { ditNeedsReload } from "./reload.js";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const isImage = (f) => IMAGE_TYPES.includes(f.type);
@@ -25,6 +25,7 @@ const needsReload = () => {
 };
 
 function refresh() {
+  syncEngine(); // 바뀐 칸을 엔진에 알린다
   const on = LLLITE_SLOTS.filter(isActive),
     pending = on.length > 0 && needsReload();
   for (const id of LLLITE_SLOTS) {
@@ -60,6 +61,21 @@ async function applyIfIdle() {
   refresh();
 }
 
+// 조건 그림을 캔버스에 (미리보기)
+function drawRgb(canvas, rgb, W, H) {
+  canvas.width = W;
+  canvas.height = H;
+  const cx = canvas.getContext("2d"),
+    im = cx.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) {
+    im.data[i * 4] = rgb[i * 3];
+    im.data[i * 4 + 1] = rgb[i * 3 + 1];
+    im.data[i * 4 + 2] = rgb[i * 3 + 2];
+    im.data[i * 4 + 3] = 255;
+  }
+  cx.putImageData(im, 0, 0);
+}
+
 // ── 조건 그림 미리보기 ── 깊이 추정은 GPU를 쓰므로 생성 · 로드 중에는 기다린다
 const timers = {};
 function preview(id, delay = 0) {
@@ -79,8 +95,7 @@ function preview(id, delay = 0) {
       const { W, H } = size();
       if (gpu) note.textContent = $t("llliteUi.depthMaking");
       try {
-        const make = () => src.map(s.kind, W, H, (f) => gpu && (note.textContent = $t("llliteUi.depthDownloading", { v: (f * 100) | 0 })));
-        const rgb = gpu ? await runGpuWork(() => loadState.warmup).then(() => runGpuWork(make)) : await make();
+        const rgb = await conditionMap(src, s.kind, W, H, (f) => gpu && (note.textContent = $t("llliteUi.depthDownloading", { v: (f * 100) | 0 })));
         if (s.source === src) {
           drawRgb(el(id, "Canvas"), rgb, W, H);
           note.textContent = id === "depth" ? $t("llliteUi.poseTagTip") : "";
@@ -138,7 +153,7 @@ async function usePose(scene, name = $t("llliteUi.pose3dName")) {
   try {
     localStorage.setItem(SCENE_KEY, JSON.stringify(scene));
   } catch {} // 저장하지 못해도 이번에는 쓸 수 있다
-  await setSource("pose", sceneSource(scene, name));
+  await setSource("pose", await sceneSource(scene, name));
 }
 function savedScene() {
   try {

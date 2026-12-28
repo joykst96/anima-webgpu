@@ -181,8 +181,6 @@ export default {
   "loader.cacheCleared": "캐시 {n}개 파일 삭제됨",
   "loader.releaseFailed": "release 실패:",
   "loader.oneModelOnly": "모델 하나의 파일만 선택하세요 ({v})",
-  "loader.noOnnxFile": ".onnx 파일이 선택되지 않았습니다",
-  "loader.loraMergeProgress": "LoRA 병합 {v}%",
   "loader.loraMergeWorker": "LoRA 병합 (Worker, {n}개)...",
   "loader.loraReportApplied": "{n}개 LoRA — {applied}/{total} 슬롯 적용{x}",
   "loader.onServer": "서버에",
@@ -219,12 +217,9 @@ export default {
   "loader.noSnaprefGraphInFolder": "선택한 폴더에 참조 이미지용 그래프가 없음",
   "loader.loadingUserFile": "{name} (사용자 파일: {onnxFile})...",
   "loader.shardMissing": "샤드 누락: {sName} (선택 목록에 포함되었는지 확인)",
-  "loader.loraReport": "{n}개 LoRA — {applied}/{total} 슬롯",
   "loader.snaprefSideFileMissing": "참조 이미지용 곁파일 누락: {smName}",
   "loader.readingSnaprefAdapter": "참조 어댑터 읽는 중",
-  "loader.snaprefAdapterName": "{name} 참조 어댑터",
   "loader.readingLlliteShort": "구도 제어 읽는 중",
-  "loader.compilingName": "{name} 컴파일...",
   "loader.precisionGraphMissingInFiles": "선택한 파일에 '{v}' 그래프가 없음 — {v2}으로 로드",
   "loader.readingGraph": "{name} 그래프 읽는 중...",
   "loader.fastGraphMissing": "'{fast}' 그래프가 서버에 없음 — {standard}으로 로드",
@@ -425,6 +420,8 @@ export default {
   "prompt.negpipNoInput": "이 모델엔 NegPip 입력이 없음 — 음수 가중치를 0으로 처리",
 
   // queueState
+  "engine.startFailed": "엔진 파일을 불러오지 못했습니다",
+  "engine.startFailedLog": "엔진을 시작하지 못했습니다: {error} — 페이지를 새로고침하세요.",
   "queueState.busyNoLoad": "생성 중에는 모델 로드/LoRA 반영을 할 수 없습니다 — 큐가 끝나거나 중단한 뒤 다시 시도하세요",
 
   // queue

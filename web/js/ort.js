@@ -1,4 +1,5 @@
 // ONNX Runtime Web 로드 + fp16 변환·텐서 해제 헬퍼
+import { HAS_F16, HAS_JSPI } from "./caps.js";
 import { f16ArrayToF32, f32ArrayToF16 } from "./safetensors.js";
 
 // ── ORT 로드 ──
@@ -11,19 +12,18 @@ const ORT_PIN = "1.26.0"; // 고정 (EP 교체기라 latest 추적은 회귀 위
 const ORT_Q = new URLSearchParams(location.search).get("ort");
 const ORT_VER = ORT_Q && /^\d+\.\d+\.\d+$/.test(ORT_Q) ? ORT_Q : ORT_PIN;
 const ORT_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/`;
-const HAS_JSPI = typeof WebAssembly.Suspending === "function";
 const ort = await import(
   ORT_BASE + (HAS_JSPI ? "ort.jspi.bundle.min.mjs" : "ort.webgpu.min.mjs")
 );
 ort.env.wasm.wasmPaths = ORT_BASE;
-ort.env.wasm.proxy = false; // WebGPU EP는 메인 스레드 상주 (검증된 구성)
+ort.env.wasm.proxy = false; // ORT의 프록시 워커는 쓰지 않는다 — 엔진이 통째로 워커에서 돈다(engine.js)
+const WEBGPU = { executionProviders: ["webgpu"] }; // WebGPU 세션의 기본 옵션
 
 // ── WebNN 전용 ORT (고급 옵션 'WebNN'일 때만 로드) ──
 // 위 ort와 **다른 인스턴스**로 둔다. ORT Web 1.26은 브라우저가 WebNN 그래프 build()를 거부하면 세션 생성이
 // 영원히 대기하는데, 같은 인스턴스(jspi 번들도 WebNN EP가 있음)에서 그 일이 나면 이미 만든 WebGPU 세션의 run()까지
 // "WebGPU validation failed"로 깨진다. 인스턴스를 나누면 영향이 없다(2026-11-13 실측).
 // 다른 인스턴스가 만든 Tensor를 그대로 feed로 받는 것도 확인했다 — 호출부는 위 ort.Tensor를 계속 쓴다.
-const HAS_WEBNN = typeof navigator !== "undefined" && "ml" in navigator; // Chrome 157 기준 플래그 뒤
 // tag가 다르면 인스턴스도 따로다(같은 번들을 다른 URL로 import). DiT와 VAE를 나눠 올려, 한쪽 세션 생성이 멈춰도 다른 쪽이 살아 있게 한다.
 const ortWebnnPromises = {};
 function loadOrtWebnn(tag = "") {
@@ -37,7 +37,6 @@ function loadOrtWebnn(tag = "") {
 // ───────── fp16 ↔ fp32 ─────────
 // 최신 ORT Web은 브라우저가 네이티브 Float16Array를 지원하면 fp16 텐서 .data를
 // 비트패턴(Uint16Array)이 아닌 Float16Array(실제 float)로 반환한다. 양쪽 모두 대응.
-const HAS_F16 = typeof Float16Array !== "undefined";
 
 function toF32(data) {
   if (HAS_F16 && data instanceof Float16Array)
@@ -59,6 +58,26 @@ function disposeRun(out) {
   for (const k in out) disposeTensor(out[k]);
 }
 
+// 함께 쓰고 함께 놓을 텐서들: t(형, 값, 모양)로 만들고, keep(텐서)로 맡기고, 다 쓰면 dispose()
+function tensorPool() {
+  const own = [];
+  const keep = (x) => (own.push(x), x);
+  return { keep, t: (type, data, dims) => keep(new ort.Tensor(type, data, dims)), dispose: () => own.splice(0).forEach(disposeTensor) };
+}
+// WebGPU 세션을 올려 한 번만 돌리고 내린다. read(출력) = 텐서를 놓기 전에 값을 꺼내는 함수
+async function runOnce(graph, feed, read) {
+  const s = await ort.InferenceSession.create(graph, WEBGPU);
+  let out;
+  try {
+    out = await s.run(feed);
+    return read(out);
+  } finally {
+    Object.values(feed).forEach(disposeTensor);
+    disposeRun(out);
+    await s.release();
+  }
+}
+
 function makeF16Tensor(f32, dims) {
   const payload = HAS_F16 ? new Float16Array(f32) : f32ToF16(f32);
   return new ort.Tensor("float16", payload, dims);
@@ -69,4 +88,4 @@ function makeF16Tensor(f32, dims) {
 const f16ToF32 = f16ArrayToF32,
   f32ToF16 = f32ArrayToF16;
 
-export { HAS_F16, HAS_JSPI, HAS_WEBNN, disposeRun, disposeTensor, f16ToF32, f32ToF16, loadOrtWebnn, makeF16Tensor, ort, toF32 };
+export { WEBGPU, disposeRun, disposeTensor, f16ToF32, f32ToF16, loadOrtWebnn, makeF16Tensor, ort, runOnce, tensorPool, toF32 };

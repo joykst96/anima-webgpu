@@ -1,9 +1,10 @@
 // 프롬프트 가중치 파싱 + 텍스트 인코딩(TE → 어댑터)
 import { $t } from "./i18n.js";
-import { log } from "./dom.js";
+import { log } from "./host.js";
 import { CTX_DIM, CTX_LEN } from "./constants.js";
-import { HAS_F16, disposeRun, disposeTensor, f16ToF32, f32ToF16, ort } from "./ort.js";
-import { sess, tok } from "./loader.js";
+import { HAS_F16 } from "./caps.js";
+import { disposeRun, disposeTensor, f16ToF32, f32ToF16, ort } from "./ort.js";
+import { sess, tok } from "./sessions.js";
 import { FLOAT_RE } from "./prompt-weight.js";
 
 const QWEN_PAD_ID = 151643n; // Qwen3 패딩 토큰 (ComfyUI text_encoders/anima.py Qwen3Tokenizer의 pad_token)

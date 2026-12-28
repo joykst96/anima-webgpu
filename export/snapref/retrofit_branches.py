@@ -4,7 +4,7 @@ build_snapref.py의 '어댑터의 모드 전용 가지' 단계와 같은 순서�
   ref 쪽 가지(duo_ref · style)  레퍼런스 패스용  <…>_srR → <…>_srR<접미>                     (표준 · WebNN fp16 · WebNN int8 전부)
   tgt 쪽 가지(duo_tgt)          타깃용          표준 <…>_srT → _srTd → fp16_zones --fast → _srTd_f16
                                                WebNN fp16 <…>_wnnd*_srT · _srTb → …d → webnn_q8 --like 원본의 int8 짝(int8 …_wnndr*_…d) → spectrum_split(_sp)
-고르는 원본은 페이지가 고르는 것과 같다(loader.js): 표준은 별명 _k(NegPip 새 꼴)가 있으면 그것, WebNN NegPip은 k → n.
+고르는 원본은 페이지가 고르는 것과 같다(model-files.js · webnn-dit.js): 표준은 별명 _k(NegPip 새 꼴)가 있으면 그것, WebNN NegPip은 k → n.
 NegPip 입력이 없는 WebNN 그래프(<…>_wnnd_ · _wnndr_)도 빌드와 같이 만든다. 일부 블록만 읽는 변형(_b14-20)은 만들지 않는다.
 산출물은 원본 옆(--dit)에 쓴다 — 외부 가중치(샤드 · <어댑터>.*.bin)를 이름으로 부르므로 같은 폴더여야 돈다.
 

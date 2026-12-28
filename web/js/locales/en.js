@@ -181,8 +181,6 @@ export default {
   "loader.cacheCleared": { by: "n", one: "Deleted {n} cached file", other: "Deleted {n} cached files" },
   "loader.releaseFailed": "release failed:",
   "loader.oneModelOnly": "select the files of only one model ({v})",
-  "loader.noOnnxFile": "no .onnx file selected",
-  "loader.loraMergeProgress": "Merging LoRA {v}%",
   "loader.loraMergeWorker": { by: "n", one: "Merging LoRA (Worker, {n} file)...", other: "Merging LoRA (Worker, {n} files)..." },
   "loader.loraReportApplied": { by: "n", one: "{n} LoRA — applied to {applied}/{total} slots{x}", other: "{n} LoRAs — applied to {applied}/{total} slots{x}" },
   "loader.onServer": "on the server",
@@ -219,12 +217,9 @@ export default {
   "loader.noSnaprefGraphInFolder": "no reference-image graphs in the chosen folder",
   "loader.loadingUserFile": "{name} (your file: {onnxFile})...",
   "loader.shardMissing": "missing shard: {sName} (check that it is among the chosen files)",
-  "loader.loraReport": { by: "n", one: "{n} LoRA — {applied}/{total} slots", other: "{n} LoRAs — {applied}/{total} slots" },
   "loader.snaprefSideFileMissing": "missing reference-image side file: {smName}",
   "loader.readingSnaprefAdapter": "Reading reference adapter",
-  "loader.snaprefAdapterName": "{name} reference adapter",
   "loader.readingLlliteShort": "Reading composition control",
-  "loader.compilingName": "Compiling {name}...",
   "loader.precisionGraphMissingInFiles": "The chosen files have no '{v}' graph — loading as {v2}",
   "loader.readingGraph": "Reading the {name} graph...",
   "loader.fastGraphMissing": "No '{fast}' graph on the server — loading as {standard}",
@@ -425,6 +420,8 @@ export default {
   "prompt.negpipNoInput": "This model has no NegPip input — treating negative weights as 0",
 
   // queueState
+  "engine.startFailed": "The engine files could not be loaded",
+  "engine.startFailedLog": "Could not start the engine: {error} — reload the page.",
   "queueState.busyNoLoad": "You cannot load a model or apply LoRA while generating — try again after the queue finishes or you cancel it",
 
   // queue

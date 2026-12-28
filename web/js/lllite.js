@@ -1,11 +1,13 @@
 // LLLite: 조건 그림을 인코더에 통과시켜 DiT의 늘어난 입력(lllite_<칸>_cond · _s)을 만든다. 상태는 lllite-state.js, 그래프에 끼우는 일은 onnx-lllite.js.
 // 인코더(1~4MB)는 필요할 때 WebGPU 세션으로 올려 한 번 돌리고 바로 내린다. 결과(토큰별 벡터 — 832×1216에서 1MB 이하)는 그림·전처리·크기별로 들고 있다.
 import { $t } from "./i18n.js";
-import { log } from "./dom.js";
+import { log } from "./host.js";
 import { PATHS } from "./config.js";
+import { conditionMap } from "./control-map.js";
 import { condName, strengthName } from "./onnx-lllite.js";
-import { disposeRun, disposeTensor, ort } from "./ort.js";
-import { cachedFetch, sess } from "./loader.js";
+import { ort, runOnce, tensorPool } from "./ort.js";
+import { sess } from "./sessions.js";
+import { cachedFetch } from "./weights.js";
 import { SLOT_LABEL, llliteLabel, stepRange, tokensOf } from "./lllite-state.js";
 
 const conds = new Map(); // "모델|전처리|그림|h×w" → Float32Array
@@ -18,23 +20,14 @@ function toChw(rgb, n) {
   return out;
 }
 async function encode(model, rgb, W, H) {
-  const s = await ort.InferenceSession.create(await cachedFetch(`${PATHS.lllite}${model}.enc.onnx`, () => {}, true), { executionProviders: ["webgpu"] });
-  let image, out;
-  try {
-    image = new ort.Tensor("float32", toChw(rgb, W * H), [1, 3, H, W]);
-    out = await s.run({ image });
-    return Float32Array.from(out.cond.data);
-  } finally {
-    disposeTensor(image);
-    disposeRun(out);
-    await s.release();
-  }
+  const graph = await cachedFetch(`${PATHS.lllite}${model}.enc.onnx`, () => {}, true);
+  return runOnce(graph, { image: new ort.Tensor("float32", toChw(rgb, W * H), [1, 3, H, W]) }, (out) => Float32Array.from(out.cond.data));
 }
 // 칸의 조건 벡터 (latent h×w용)
 async function condFor(s, h, w) {
   const key = `${s.model}|${s.kind}|${s.source.seq}|${h}x${w}`;
   let c = conds.get(key);
-  if (!c) c = await encode(s.model, await s.source.map(s.kind, w * 8, h * 8), w * 8, h * 8);
+  if (!c) c = await encode(s.model, await conditionMap(s.source.seq, s.kind, w * 8, h * 8), w * 8, h * 8);
   conds.delete(key); // 최근에 쓴 것을 뒤로
   conds.set(key, c);
   if (conds.size > CONDS_MAX) conds.delete(conds.keys().next().value);
@@ -53,12 +46,13 @@ async function llliteForJob(job, H, W, steps) {
     const { from, to } = stepRange(s, steps);
     return step >= from && step < to;
   };
-  const tensors = new Map();
+  const { t, dispose } = tensorPool();
+  const tensors = new Map(); // 같은 값의 텐서는 스텝끼리 나눠 쓴다
   const tensor = (key, make) => {
     if (!tensors.has(key)) tensors.set(key, make());
     return tensors.get(key);
   };
-  const scalar = (v) => tensor("s" + v, () => new ort.Tensor("float32", Float32Array.of(v), [1]));
+  const scalar = (v) => tensor("s" + v, () => t("float32", Float32Array.of(v), [1]));
   const bySize = new Map();
   const prepare = async (h, w) => {
     const c = {};
@@ -80,15 +74,12 @@ async function llliteForJob(job, H, W, steps) {
         out = {};
       for (const m of mods) {
         const s = want.find((x) => x.id === m.id);
-        out[condName(m.id)] = tensor(`${m.id}|${n}|${h}`, () => new ort.Tensor("float32", s ? c[m.id] : new Float32Array(n * m.cond), [1, n, m.cond]));
+        out[condName(m.id)] = tensor(`${m.id}|${n}|${h}`, () => t("float32", s ? c[m.id] : new Float32Array(n * m.cond), [1, n, m.cond]));
         out[strengthName(m.id)] = scalar(s && active(s, step) ? s.strength : 0);
       }
       return out;
     },
-    dispose: () => {
-      for (const t of tensors.values()) disposeTensor(t);
-      tensors.clear();
-    },
+    dispose,
   };
 }
 

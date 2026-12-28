@@ -1,8 +1,8 @@
 // Follows the SnapRef node (https://github.com/ArcAnima/SnapRef, Apache-2.0); modified and rewritten for this project. See LICENSE-snapref.
 // SnapRef(참조 이미지): 전처리 → VAE 인코딩 → 레퍼런스 패스 → K/V 보관 → 생성 호출의 입력. 상태·그래프 설명은 snapref-state.js.
 //
-// 한 장을 만들 때의 흐름 (queue.js runJob이 snaprefForJob을 부른다):
-//   1) 참조 이미지를 원본 노드와 같은 규칙으로 줄인다(1MP 이하, 각 변 16의 배수, lanczos) — 고를 때 한 번 (setSnaprefImage)
+// 한 장을 만들 때의 흐름 (generate.js run이 snaprefForJob을 부른다):
+//   1) 참조 이미지를 원본 노드와 같은 규칙으로 줄인다(1MP 이하, 각 변 16의 배수, lanczos) — 고를 때 한 번 (prepareReference)
 //   2) VAE 인코더로 잠재를 만든다 — 이미지마다 한 번
 //   3) 레퍼런스 패스: 그 잠재를 σ = 0, 위치 오프셋·모드 벡터·ref 전용 LoRA와 함께 레퍼런스용 그래프에 한 번 통과시켜
 //      블록마다 self-attention K/V를 받는다 — (이미지, 모드, 출력 해상도, 모델·LoRA)가 바뀔 때만. 출력 해상도는 최근 두 가지 것을 들고 있다("K/V 보관" 절)
@@ -17,16 +17,22 @@
 //   (lora_scale3[2] = 1 — 무조건 호출은 0. tgt LoRA 자체는 종전대로 모든 호출). style 칸은 그대로 style. '캐릭터' 블록 줄이기(READ_BLOCKS)는 char_duo에 쓰지 않는다.
 // WebNN으로 올린 모델은 3)·4)가 다르다 — 이 파일의 "WebNN 경로" 절.
 import { $t } from "./i18n.js";
-import { log } from "./dom.js";
+import { HAS_F16 } from "./caps.js";
 import { PATHS } from "./config.js";
-import { CTX_LEN, LAT_C } from "./constants.js";
-import { HAS_F16, disposeRun, disposeTensor, f32ToF16, loadOrtWebnn, ort } from "./ort.js";
+import { LAT_C } from "./constants.js";
+import { contextFeed, hasSnaprefInputs, idleSnaprefFeed, loraFeed } from "./dit-feed.js";
+import { log, on } from "./host.js";
+import { disposeRun, disposeTensor, loadOrtWebnn, ort, tensorPool } from "./ort.js";
 import { llliteMissing } from "./lllite-state.js";
-import { cachedFetch, cacheTally, createSession, createWebnnRefSession, loadSnaprefRefSession, loadState, logTally, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseWebnnGen, resizeWebnnDit, restoreWebgpuShared, sess, webnnSnaprefAvailable } from "./loader.js";
+import { loadSnaprefRefSession } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
 import { encodePrompt } from "./prompt.js";
+import { resizeLanczos } from "./resize.js";
+import { createSession, loadState, lowVramRestore, parkForSnapref, parkWebgpuShared, restoreWebgpuShared, sess } from "./sessions.js";
 import { beginPrep, endPrep, prepProgress, prepStep } from "./snapref-prep.js";
-import { DUO_MAX, adapterInfo, branchFor, duoActive, duoCount, duoMode, hasSnaprefInputs, idleSnaprefFeed, inBlocks, rowMode, snap } from "./snapref-state.js";
+import { adapterInfo, branchFor, inBlocks, rowMode, snap } from "./snapref-state.js";
+import { createWebnnRefSession, releaseWebnnGen, resizeWebnnDit, webnnSnaprefAvailable } from "./webnn-dit.js";
+import { baseName, cacheTally, cachedFetch, logTally } from "./weights.js";
 
 const REF_MEGAPIXELS = 1.0; // 원본 노드의 기본값 (참조를 이 넓이 이하로 줄인다 — 키우지는 않는다)
 const ENC_HALO = 16; // 인코더 앞부분을 띠로 나눌 때의 겹침(latent 줄). 수용영역이 위 11 / 아래 10줄이라 11 이상이면 한 번에 돌린 것과 같다
@@ -35,101 +41,6 @@ const ENC_FEAT = 384; // 인코더 앞부분 출력의 채널 수
 const HIDDEN = 2048;
 
 // ───────── 1) 전처리 ─────────
-// PIL(Pillow)의 LANCZOS 리사이즈를 그대로 옮긴 것 — 원본 노드가 comfy.utils.common_upscale(…, "lanczos")로 PIL을 부른다.
-// 가로 → 세로 두 번, 8비트 고정소수점(22비트) 계수, 중간 결과도 8비트로 반올림한다(Pillow src/libImaging/Resample.c).
-const PRECISION_BITS = 22;
-function lanczosCoeffs(inSize, outSize) {
-  const scale = inSize / outSize,
-    fscale = Math.max(scale, 1),
-    support = 3 * fscale,
-    ksize = Math.ceil(support) * 2 + 1;
-  const bounds = new Int32Array(outSize * 2),
-    kk = new Float64Array(outSize * ksize);
-  const sinc = (x) => (x === 0 ? 1 : Math.sin(x * Math.PI) / (x * Math.PI));
-  const lanczos = (x) => (x >= -3 && x < 3 ? sinc(x) * sinc(x / 3) : 0);
-  for (let xx = 0; xx < outSize; xx++) {
-    const center = (xx + 0.5) * scale,
-      ss = 1 / fscale;
-    let xmin = Math.trunc(center - support + 0.5);
-    if (xmin < 0) xmin = 0;
-    let xmax = Math.trunc(center + support + 0.5);
-    if (xmax > inSize) xmax = inSize;
-    xmax -= xmin;
-    let ww = 0;
-    for (let x = 0; x < xmax; x++) {
-      const w = lanczos((x + xmin - center + 0.5) * ss);
-      kk[xx * ksize + x] = w;
-      ww += w;
-    }
-    for (let x = 0; x < xmax; x++) {
-      const k = ww !== 0 ? kk[xx * ksize + x] / ww : kk[xx * ksize + x];
-      kk[xx * ksize + x] = Math.trunc(k < 0 ? -0.5 + k * (1 << PRECISION_BITS) : 0.5 + k * (1 << PRECISION_BITS));
-    }
-    bounds[xx * 2] = xmin;
-    bounds[xx * 2 + 1] = xmax;
-  }
-  return { bounds, kk, ksize };
-}
-const clip8 = (v) => {
-  const x = Math.floor(v / (1 << PRECISION_BITS));
-  return x < 0 ? 0 : x > 255 ? 255 : x;
-};
-// src: Uint8 RGB 묶음(채널 3), w×h → dw×dh
-function resizeLanczos(src, w, h, dw, dh) {
-  let cur = src,
-    cw = w;
-  if (dw !== w) {
-    const { bounds, kk, ksize } = lanczosCoeffs(w, dw),
-      out = new Uint8Array(dw * h * 3);
-    for (let y = 0; y < h; y++)
-      for (let xx = 0; xx < dw; xx++) {
-        const xmin = bounds[xx * 2],
-          n = bounds[xx * 2 + 1];
-        let s0 = 1 << (PRECISION_BITS - 1),
-          s1 = s0,
-          s2 = s0;
-        for (let x = 0; x < n; x++) {
-          const k = kk[xx * ksize + x],
-            p = (y * w + xmin + x) * 3;
-          s0 += cur[p] * k;
-          s1 += cur[p + 1] * k;
-          s2 += cur[p + 2] * k;
-        }
-        const q = (y * dw + xx) * 3;
-        out[q] = clip8(s0);
-        out[q + 1] = clip8(s1);
-        out[q + 2] = clip8(s2);
-      }
-    cur = out;
-    cw = dw;
-  }
-  if (dh !== h) {
-    const { bounds, kk, ksize } = lanczosCoeffs(h, dh),
-      out = new Uint8Array(cw * dh * 3);
-    for (let yy = 0; yy < dh; yy++) {
-      const ymin = bounds[yy * 2],
-        n = bounds[yy * 2 + 1];
-      for (let x = 0; x < cw; x++) {
-        let s0 = 1 << (PRECISION_BITS - 1),
-          s1 = s0,
-          s2 = s0;
-        for (let y = 0; y < n; y++) {
-          const k = kk[yy * ksize + y],
-            p = ((ymin + y) * cw + x) * 3;
-          s0 += cur[p] * k;
-          s1 += cur[p + 1] * k;
-          s2 += cur[p + 2] * k;
-        }
-        const q = (yy * cw + x) * 3;
-        out[q] = clip8(s0);
-        out[q + 1] = clip8(s1);
-        out[q + 2] = clip8(s2);
-      }
-    }
-    cur = out;
-  }
-  return cur;
-}
 // 원본 노드 _encode_image의 크기 규칙: 넓이를 megapixels 이하로(키우지 않음), 각 변을 16의 배수로 내림
 function refSize(w, h, megapixels = REF_MEGAPIXELS) {
   const s = Math.min(1, Math.sqrt((megapixels * 1024 * 1024) / (w * h)));
@@ -138,9 +49,9 @@ function refSize(w, h, megapixels = REF_MEGAPIXELS) {
 // ComfyUI는 이미지를 float32(값/255)로 들고 있다가 리사이즈 직전에 255를 곱해 uint8로 '버림'한다 — 몇몇 값은 1 내려간다. 그대로 따른다.
 const U8_ROUNDTRIP = Uint8Array.from({ length: 256 }, (_, v) => Math.trunc(Math.fround(255 * Math.fround(v / 255))));
 
-// 이미지 파일(또는 Blob) → 참조 { seq, name, width, height, data: Float32Array CHW [-1, 1] }. 알파는 흰 배경에 합성한다.
+// 이미지 파일(또는 Blob) → 참조 { seq, name, 원래 크기, 줄인 크기, tokens: { all, kept(단색 배경을 뺀 수) } }. 화소는 pixels에 둔다. 알파는 흰 배경에 합성한다.
 let imageSeq = 0;
-async function prepareReference(file, megapixels = snap.megapixels) {
+async function prepareReference(file, megapixels) {
   const bmp = await createImageBitmap(file, { colorSpaceConversion: "none" });
   const w = bmp.width,
     h = bmp.height;
@@ -162,15 +73,13 @@ async function prepareReference(file, megapixels = snap.megapixels) {
     n = dw * dh,
     data = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) data[c * n + i] = Math.fround(out[i * 3 + c] / 255) * 2 - 1;
-  return { seq: ++imageSeq, name: file.name ?? "", srcWidth: w, srcHeight: h, width: dw, height: dh, data };
+  const img = { seq: ++imageSeq, name: file.name ?? "", srcWidth: w, srcHeight: h, width: dw, height: dh };
+  pixels.set(img.seq, { data });
+  const all = (dw / 16) * (dh / 16);
+  return { ...img, tokens: { all, kept: foregroundTokens(img)?.reduce((a, b) => a + b, 0) ?? all } };
 }
-// slot번 칸의 참조 이미지를 바꾼다(null이면 지움). 받아 둔 잠재·K/V는 다음 생성 때 새로 만든다.
-async function setSnaprefImage(file, slot = 0) {
-  const img = file ? await prepareReference(file) : null;
-  snap.slots[slot].image = img;
-  snap.enabled = snap.slots.some((s) => s.image);
-  return img;
-}
+const pixels = new Map(); // 참조의 seq → { data: Float32Array CHW [-1, 1], fg: 남길 조각(foregroundTokens) }
+const dropReference = (seq) => pixels.delete(seq); // 화면이 그 참조를 더 쓰지 않는다 (engine.js)
 
 // ───────── 비용 줄이기: 단색 배경의 토큰 빼기 ─────────
 // 참조를 읽는 비용은 참조 토큰 수에 비례한다(self-attention의 key가 그만큼 늘어난다). 캐릭터 설정화처럼 배경이 단색이면 토큰의 절반 넘게가 배경이다 —
@@ -178,13 +87,14 @@ async function setSnaprefImage(file, slot = 0) {
 // 돌려주는 값: 조각마다 1(남김) / 0(뺌)인 Uint8Array. 배경이 단색이 아니거나 뺄 것이 적으면 null(그대로 쓴다).
 const BG_TOL = 0.1; // 배경색에서 이만큼([-1, 1] 눈금, 약 13/255) 안이면 배경으로 본다
 function foregroundTokens(img) {
-  if (img.fg !== undefined) return img.fg;
+  const px = pixels.get(img.seq);
+  if (px.fg !== undefined) return px.fg;
   const W = img.width,
     H = img.height,
     wp = W / 16,
     hp = H / 16,
     n = W * H,
-    d = img.data;
+    d = px.data;
   // 조각의 채널별 평균 [r, g, b]
   const mean = (py, px) => {
     const s = [0, 0, 0];
@@ -204,7 +114,7 @@ function foregroundTokens(img) {
     [hp - 1, wp - 1],
   ];
   const bg = corners.map(([y, x]) => mean(y, x)).reduce((a, m) => a.map((v, c) => v + m[c] / 4), [0, 0, 0]);
-  img.fg = null;
+  px.fg = null;
   if (!corners.every(([y, x]) => flat(y, x, bg))) return null;
   // 배경 = 배경색 단색인 조각 가운데 그림 가장자리에서 이어진 것만(4방향). 인물 안쪽의 같은 색 면(흰 배경 위의 흰 옷 등)은 윤곽에 막혀 남는다
   const fgRaw = new Uint8Array(hp * wp).fill(1),
@@ -240,18 +150,13 @@ function foregroundTokens(img) {
     keep[i] = 1;
     kept++;
   }
-  img.fg = keep;
+  px.fg = keep;
   return keep;
 }
 // WebNN(DirectML)은 참조 토큰 수가 8의 배수가 아니면 느린 경로를 탄다 — 2026-12-01 실측(Turbo fp16 1024², 한 장): 토큰 1760개 4.5초 · 4056개 5.6초인데
 // 1980개(4의 배수)와 939개(홀수)는 6.0초였다. 그래서 토큰 수를 8의 배수로 맞춘다: 배경을 뺄 때는 배경 조각을 몇 개 더 남기고(위),
 // 빼지 않는 WebNN 참조는 끝의 몇 개(7개 이하, 그림의 오른쪽 아래 구석)를 뺀다(referencePass).
 const TOKEN_ALIGN = 8;
-// 이 참조에서 읽게 될 토큰 수(화면 안내용 — snapref-ui.js). WebNN이 끝에서 몇 개 더 빼는 것은 세지 않는다.
-function referenceTokens(img, trim = snap.trimBg) {
-  const keep = trim ? foregroundTokens(img) : null;
-  return keep ? keep.reduce((a, b) => a + b, 0) : (img.width / 16) * (img.height / 16);
-}
 // K/V 하나에서 keep인 토큰만 남긴다. 표준 (1, T, 2048) — 행을 고른다 / WebNN K (1,16,128,T) — 열을 고른다 · V (1,16,T,128) — 헤드마다 행을 고른다
 function pickTokens({ data, dims }, keep, kept) {
   const T = keep.length,
@@ -282,18 +187,18 @@ function pickTokens({ data, dims }, keep, kept) {
 // onProgress: (비율, 하는 일)
 async function encodeReference(img, onProgress = () => {}) {
   const base = PATHS.snapref.encoder,
-    dataUrl = base + ".onnx.data",
-    opts = { executionProviders: ["webgpu"] };
+    dataUrl = base + ".onnx.data";
   const hits = cacheTally();
   const data = await cachedFetch(dataUrl, (f) => onProgress(f * 0.3), hits);
-  const ext = () => [{ path: dataUrl.split("/").pop(), data, get: () => cachedFetch(dataUrl, () => {}, true) }];
-  const front = await createSession(await cachedFetch(base + "_front.onnx", () => {}, hits), opts, ext());
+  const ext = [{ path: baseName(dataUrl), data, get: () => cachedFetch(dataUrl, () => {}, true) }];
+  const front = await createSession(await cachedFetch(base + "_front.onnx", () => {}, hits), ext);
   let back = null;
   try {
-    back = await createSession(await cachedFetch(base + "_back.onnx", () => {}, hits), opts, ext());
+    back = await createSession(await cachedFetch(base + "_back.onnx", () => {}, hits), ext);
     logTally($t("snapref.encoderName"), hits);
     const IH = img.height,
       IW = img.width,
+      { data: src } = pixels.get(img.seq),
       H = IH / 8,
       W = IW / 8,
       fOut = front.outputNames[0],
@@ -306,7 +211,7 @@ async function encodeReference(img, onProgress = () => {}) {
         ph = (i1 - i0) * 8,
         fh = i1 - i0;
       const strip = new Float32Array(3 * ph * IW);
-      for (let c = 0; c < 3; c++) strip.set(img.data.subarray(c * IH * IW + i0 * 8 * IW, c * IH * IW + i1 * 8 * IW), c * ph * IW);
+      for (let c = 0; c < 3; c++) strip.set(src.subarray(c * IH * IW + i0 * 8 * IW, c * IH * IW + i1 * 8 * IW), c * ph * IW);
       const st = new ort.Tensor("float32", strip, [1, 3, ph, IW]);
       const o = await front.run({ image: st });
       const f = o[fOut].data; // (1, 384, 1, fh, W)
@@ -339,7 +244,6 @@ function refOffsets(info, latH, latW, refH, refW) {
     wp = Math.floor(refW / 2);
   return [info.ref_t, roundHalfEven(Math.floor(latH / 2) / 2 - hp / 2), roundHalfEven(Math.floor(latW / 2) / 2 - wp / 2)];
 }
-const f16 = (f32) => (HAS_F16 ? new Float16Array(f32) : f32ToF16(f32));
 // 그 모드의 레퍼런스 패스가 타는 가지의 접미("s" = style, "d" = duo_ref, "" = 가지 없음). 가지를 타는 모드는 가지가 붙은 레퍼런스 패스용 그래프(<그래프>_srR<접미>.onnx)로 돈다.
 const refSfx = (info, mode) => branchFor(info, mode, "ref")?.suffix ?? "";
 // 이 참조들의 타깃 호출이 duo_tgt 가지를 타는가(캐릭터 칸이 두 캐릭터 모드) — 원본 mix: 읽는 그림 가운데 하나라도 그 모드면 켠다
@@ -437,27 +341,23 @@ async function referencePasses(latH, latW, todo, info, ctx, openRef, groups) {
 // 참조 하나를 레퍼런스용 세션에 한 번 통과시킨다. K/V는 그래프가 낸 레이아웃 그대로 받아 둔다: 표준 (1, 토큰, 2048) / WebNN K (1,16,128,토큰) · V (1,16,토큰,128).
 async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW, info, ctx) {
   const lat = snap.latents.get(img.seq),
-    mi = info.modes.indexOf(rowMode(mode)), // char_duo는 char 행(원본 row_mode)
-    own = [];
-  const t = (type, data, dims) => {
-    const x = new ort.Tensor(type, data, dims);
-    own.push(x);
-    return x;
-  };
+    mi = info.modes.indexOf(rowMode(mode)); // char_duo는 char 행(원본 row_mode)
+  const { t, dispose } = tensorPool();
+  // 참조 쪽 문맥에는 음수 가중치가 없다(value용도 같은 텐서). 사용자 LoRA는 레퍼런스 패스에도 같은 강도로
+  const cross = contextFeed(ref, ctx.ctx),
+    lf = loraFeed(ref, loraGraphScale());
   let out = null;
   const t0 = performance.now();
   try {
     const feed = {
       latent: t("float16", lat.data, [1, LAT_C, 1, lat.h, lat.w]),
       timesteps: t("float32", new Float32Array(1), [1]), // σ = 0
-      context: ctx.ctx,
+      ...cross.feed,
+      ...lf.feed,
       pos_off: t("float32", Float32Array.from(refOffsets(info, latH, latW, lat.h, lat.w)), [3]),
       mode_vec: t("float32", Float32Array.from(info.mode_embed[mi]), [1, 1, HIDDEN]),
       lora_scale3: t("float32", Float32Array.of(1, 0, refSfx(info, mode) ? 1 : 0), [3]), // (ref, tgt, 가지 — style · duo_ref)
     };
-    if (ref.inputNames.includes("context_v")) feed.context_v = ctx.ctx; // 참조 쪽 문맥에는 음수 가중치가 없다 — value용도 같은 텐서
-    if (ref.inputNames.includes("negpip_mask")) feed.negpip_mask = t("float16", f16(new Float32Array(CTX_LEN).fill(1)), [1, CTX_LEN, 1]); // 옛 형태의 그래프
-    if (ref.inputNames.includes("lora_scale")) feed.lora_scale = t("float32", Float32Array.of(loraGraphScale()), [1]); // 사용자 LoRA는 레퍼런스 패스에도 같은 강도로
     const names = ref.outputNames.filter((n) => n.startsWith("kv_") && inBlocks(blocks, n)); // 읽을 블록의 K/V만 받는다(snapref-state.js READ_BLOCKS)
     sayRef($t("snapref.refPass"));
     out = await ref.run(feed, names);
@@ -483,7 +383,9 @@ async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW
     return { tokens, cpu, blocks: blocks ?? null };
   } finally {
     disposeRun(out);
-    own.forEach(disposeTensor);
+    cross.dispose();
+    lf.dispose();
+    dispose();
   }
 }
 
@@ -599,14 +501,6 @@ function clearSnaprefCache() {
 }
 
 // ───────── 생성 한 장의 입력 ─────────
-// 큐에 넣을 때의 참조 상태 (queue.js enqueueGenerate): { refs: [{ image, mode, trim }, …] } — 칸 순서대로, 채운 칸만. 참조를 쓰지 않으면 null.
-// '두 캐릭터'를 켰으면(어댑터에 duo가 있고 캐릭터 칸이 두 장 이하일 때만 켜진다) 캐릭터 칸의 모드를 두 캐릭터 모드로 적는다(cs → duo, char → char_duo).
-function snapshotSnapref() {
-  const duo = duoActive();
-  if (snap.duo && !duo && duoCount() > DUO_MAX) log($t("snapref.duoTooMany", { duoMax: DUO_MAX, duoCount: duoCount() }), "err");
-  const refs = snap.slots.filter((s) => s.image).map((s) => ({ image: s.image, mode: duoMode(s.mode, duo), trim: !!snap.trimBg }));
-  return snap.enabled && refs.length ? { refs } : null;
-}
 // 생성 정보에 적을 말: "cs" / "char+style" / "duo+duo"
 const snaprefLabel = (sr) => sr.refs.map((r) => r.mode).join("+");
 
@@ -673,7 +567,7 @@ async function snaprefForJob(job, latH, latW) {
 //   스텝 시간은 같고 GPU를 약 2.4GB 더 쓴다(2026-11-29 실측) — 그래서 CFG 1인 장은 가림 없는 그래프를 쓴다.
 // 일부 블록만 읽기(READ_BLOCKS): 참조 토큰 수(ref_n)가 모든 블록 공용이라 블록별로 길이를 달리 줄 수 없다 → 참조가 전부 같은 범위만 읽는 장에서만,
 //   그 밖의 블록의 이어 붙이기를 걷어낸 변형(<그래프>_srT_b14-20 · _srTb_b14-20)으로 세션을 만든다(s.refTag). 변형이 없거나 범위가 섞이면 전부 읽는다.
-// queue.js runJob이 장을 시작할 때 부른다(동적 WebNN 세션일 때): 이 장의 해상도·참조에 맞는 세션으로 만들어 둔다.
+// generate.js prepareSession이 장을 시작할 때 부른다(동적 WebNN 세션일 때): 이 장의 해상도·참조에 맞는 세션으로 만들어 둔다.
 async function webnnSessionForJob(job) {
   const key = job.modelKey,
     H = job.pxH / 8,
@@ -685,14 +579,14 @@ async function webnnSessionForJob(job) {
     (!refN || (!!sess.dit.refPad === mask && (sess.dit.refTag || "") === tag && !!sess.dit.refDuo === duo)) &&
     sess.dit.staticLat.h === H &&
     sess.dit.staticLat.w === W &&
-    !(job.lllite && llliteMissing(sess.dit)); // 구도 제어 모듈은 세션을 만들 때 끼운다(loader.js withLllite)
+    !(job.lllite && llliteMissing(sess.dit)); // 구도 제어 모듈은 세션을 만들 때 끼운다(graph-parts.js withLllite)
   // 해상도가 바뀌었거나 참조를 지운 장 — 세션을 다시 만드는 10초 안팎도 준비로 보인다
   const plain = async () => {
     if (fits(0)) return;
     beginPrep(["restore"], "model");
     try {
       await prepStep("restore");
-      await resizeWebnnDit(key, H, W, 0, false, "", prepProgress);
+      await resizeWebnnDit(key, H, W, { onProgress: prepProgress });
     } finally {
       endPrep();
     }
@@ -725,7 +619,7 @@ async function webnnSessionForJob(job) {
     if (!fits(kv.tokens, tag, duo)) {
       beginPrep(["restore"]); // 받아 둔 K/V를 쓰는 장은 여기서 시작한다
       await prepStep("restore");
-      if (!(await resizeWebnnDit(key, H, W, kv.tokens, mask, tag, prepProgress, duo))) throw new Error($t("snapref.targetSessionFailed"));
+      if (!(await resizeWebnnDit(key, H, W, { refTokens: kv.tokens, mask, tag, duo, onProgress: prepProgress }))) throw new Error($t("snapref.targetSessionFailed"));
     }
   } catch (e) {
     console.error(e);
@@ -754,7 +648,7 @@ async function runReferencePassesWebnn(job, latH, latW, todo) {
         if (parked) await restoreWebgpuShared(parked);
       }
     }
-    const open = (lat, sfx) => createWebnnRefSession(job.modelKey, lat.h, lat.w, sfx, prepProgress);
+    const open = (lat, sfx) => createWebnnRefSession(job.modelKey, { h: lat.h, w: lat.w }, sfx, prepProgress);
     return await referencePasses(latH, latW, todo, info, ctx, open, groups);
   } finally {
     disposeTensor(ctx.ctx);
@@ -837,10 +731,9 @@ async function snaprefFeedWebnn(job, none) {
 }
 // 모델을 다시 로드하면(다른 모델·LoRA 반영·옵션 변경) WebNN 컨텍스트가 바뀐다 — 옛 컨텍스트에 올려 둔 K/V를 놓는다(GPU 약 1GB).
 // CPU 사본은 남지만 다시 로드하면 가중치 세대(loadState.ditGen)가 달라져, 다음에 참조를 쓰는 장에서 전부 버리고 새로 만든다.
-if (typeof document !== "undefined")
-  document.addEventListener("anima:load-done", () => {
-    const g = snap.kv && snap.kv.gpu;
-    if (g && "mls" in g && !(sess.dit && sess.dit.wnnDyn && sess.dit.wnnDyn.ctx === g.ctx)) dropGpu(snap.kv);
-  });
+on("anima:load-done", () => {
+  const g = snap.kv?.gpu;
+  if (g && "mls" in g && sess.dit?.wnnDyn?.ctx !== g.ctx) dropGpu(snap.kv);
+});
 
-export { adapterInfo, clearSnaprefCache, prepareReference, referenceTokens, refOffsets, refSize, resizeLanczos, setSnaprefImage, snaprefForJob, snaprefLabel, snapshotSnapref, webnnSessionForJob };
+export { clearSnaprefCache, dropReference, prepareReference, snaprefForJob, snaprefLabel, webnnSessionForJob };

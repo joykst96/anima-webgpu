@@ -2,7 +2,7 @@
 import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { MODELS } from "./config.js";
-import { ditSessions, sess } from "./loader.js";
+import { ditSessions } from "./engine.js";
 import { lora, LORA_DIRTY_MSG } from "./lora.js";
 import { swapPromptDefaults } from "./site.js";
 
@@ -56,7 +56,6 @@ function onModelChange() {
   updateModelUI();
   const key = $("modelSel").value;
   if (ditSessions[key]) {
-    sess.dit = ditSessions[key];
     $("btnGen").disabled = false;
     $("loadStat").textContent = $t("modelUi.ready", { label: MODELS[key].label });
   } else {

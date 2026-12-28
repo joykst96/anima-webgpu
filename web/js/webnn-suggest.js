@@ -12,8 +12,8 @@
 // 먼저 권하지 않는 것(webnn-support.js gpuOk)은 그대로 둔다.
 import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
-import { ditSessions, loadState } from "./loader.js";
-import { HAS_WEBNN } from "./ort.js";
+import { ditSessions, loadState } from "./engine.js";
+import { HAS_WEBNN } from "./caps.js";
 import { PRECISION_LABEL, saveSettings, settings } from "./settings.js";
 import { HIDE_KEY, gpuOk, hasWebnnGraph, isGuidedChrome, isHidden, isSmallGpu, isWindowsDesktop, webglRenderer } from "./webnn-support.js";
 import { shortcutBrowser, shortcutLine, webnnIsDirectml } from "./webnn-provider.js";

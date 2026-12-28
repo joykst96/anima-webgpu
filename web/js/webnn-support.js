@@ -9,7 +9,7 @@ const headOk = async (u) => {
   const r = await fetch(u, { method: "HEAD" }).catch(() => null);
   return !!(r && r.ok);
 };
-// 이 모델에 WebNN 그래프가 있는가 — 없으면 권할 것이 없다 (loader.js loadWebnnDit가 찾는 이름: NegPip판 먼저)
+// 이 모델에 WebNN 그래프가 있는가 — 없으면 권할 것이 없다 (webnn-dit.js pickWebnnGraph가 찾는 이름: NegPip판 먼저)
 const hasWebnnGraph = async (key) => {
   const dit = MODELS[key]?.dit;
   if (!dit) return false;

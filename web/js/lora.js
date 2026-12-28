@@ -3,7 +3,7 @@
 // ───────── LoRA (런타임 슬롯 주입) ─────────
 import { $t, workerUrl } from "./i18n.js";
 
-const lora = { items: [], lastReport: "", dirty: false }; // items: [{file, fileName, src, weight, id}]
+const lora = { items: [], lastReport: "", dirty: false }; // items: [{ id, fileName, weight, src }] — src = { seq }: 파일 바이트(files)의 번호, 아직 안 골랐으면 null
 const LORA_DIRTY_MSG = $t("lora.dirty");
 // 슬롯 그래프의 lora_scale 입력에 줄 값. LoRA가 하나면 그 강도(슬라이더가 재컴파일 없이 바로 반영된다),
 // 여러 개면 강도가 병합 단계(SVD)에 이미 들어가 있으므로 1.
@@ -11,6 +11,15 @@ function loraGraphScale() {
   const active = lora.items.filter((i) => i.src);
   return active.length === 1 ? Math.max(0, active[0].weight) : 1;
 }
+// 고른 LoRA 파일의 바이트. 엔진 쪽에만 둔다(화면은 번호만 갖는다)
+const files = new Map();
+let fileSeq = 0;
+async function addLoraFile(file) {
+  const bytes = await file.arrayBuffer();
+  files.set(++fileSeq, bytes);
+  return { seq: fileSeq };
+}
+const dropLoraFile = (seq) => files.delete(seq);
 // 워커 소스: web/workers/lora-worker.js
 
 // ───────── LoRA 변환 Worker (svd-js, 메인 비차단) ─────────
@@ -40,10 +49,10 @@ function buildLoraBinAsync(manifest, active, onProg) {
     const loras = active.map((i) => ({
       fileName: i.fileName,
       weight: i.weight,
-      buffer: i.src.buffer,
+      buffer: files.get(i.src.seq),
     }));
     wk.postMessage({ manifest, loras });
   });
 }
 
-export { buildLoraBinAsync, lora, loraGraphScale, LORA_DIRTY_MSG };
+export { addLoraFile, buildLoraBinAsync, dropLoraFile, lora, loraGraphScale, LORA_DIRTY_MSG };

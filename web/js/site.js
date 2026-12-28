@@ -1,5 +1,6 @@
 // 배포 구성(config.js)을 화면에 반영: 모델 드롭다운, 프롬프트 기본값, 출처 링크, 태그 도우미 링크.
 // 예전엔 gen_models.py가 이 내용을 index.html에 직접 써 넣었다 — 이제 HTML은 배포와 무관하다.
+import "./model-labels.js";
 import { $ } from "./dom.js";
 import { $t, locale, localText } from "./i18n.js";
 import { CONVERT_URL, MODELS, MODEL_SOURCES, MODEL_SOURCES_TITLE, PROMPT_DEFAULTS, SELECTED_MODEL, TAG_HELPER_URL } from "./config.js";
@@ -29,10 +30,6 @@ export function swapPromptDefaults(prevKey, key) {
 
 // 다른 모듈이 modelSel.value를 읽기 전에 호출해야 한다 (main.js 맨 앞).
 export function renderSiteDefaults() {
-  // 모델 이름을 화면 언어의 문자열로 바꿔 둔다 — 다른 모듈은 MODELS[key].label을 그대로 쓴다
-  for (const m of Object.values(MODELS)) m.label = localText(m.label);
-  MODELS.custom.label = $t("site.customModel");
-
   // 드롭다운: MODELS 순서대로, HTML에 남아 있는 '사용자 설정'(custom) 옵션 앞에 삽입
   const sel = $("modelSel");
   const customOpt = sel.querySelector('option[value="custom"]');

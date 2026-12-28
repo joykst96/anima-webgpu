@@ -1,12 +1,12 @@
 // 화면 틀의 동작: 모델 고르기(계열 + 베이스/Turbo), 접힌 묶음의 요약, 시드 버튼, 로그·진행·남은 시간 표시,
 // 받은 모델 자동 로드, 기기 정보, 자동완성 목록 자리, LoRA·참조 이미지 끌어다 놓기, 단축키.
 // 생성·로드·LoRA·갤러리 자체는 다른 모듈이 하고, 여기서는 화면 요소의 값·이벤트만 읽고 쓴다
-// (loader.js·queue.js·snapref-prep.js와는 anima:load-progress / anima:load-reason / anima:gen-step / anima:snapref-prep 이벤트로 이어진다).
+// (엔진과는 host.js가 알리는 anima:load-progress / anima:load-reason / anima:gen-step / anima:snapref-prep 이벤트로 이어진다 — 바 · 상태 문구 자체는 engine-view.js).
 // main.js가 다른 초기화를 모두 끝낸 뒤 initPageUI()를 부른다 — 모델 목록·기본값이 채워진 뒤여야 한다.
 import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { MODELS } from "./config.js";
-import { ditSessions, isDitCached } from "./loader.js";
+import { ditSessions, isDitCached } from "./engine.js";
 import { settings } from "./settings.js";
 import { loraReadsDone } from "./lora-ui.js";
 import { isRefImage, pickSnaprefFile } from "./snapref-ui.js";
@@ -291,7 +291,7 @@ function initLoadText() {
   }).observe($("btnLoad"), { attributes: true, attributeFilter: ["disabled"] });
 }
 
-// ── 10. 남은 시간: 스텝 사이 시간의 중앙값 × 남은 스텝 + 마무리(지난 그림에서 잰 값) (queue.js의 anima:gen-step) ──
+// ── 10. 남은 시간: 스텝 사이 시간의 중앙값 × 남은 스텝 + 마무리(지난 그림에서 잰 값) (generate.js의 anima:gen-step) ──
 function initEta() {
   const out = $("nxGenText");
   const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
@@ -325,7 +325,7 @@ function initEta() {
   let prep = null,
     timer = 0;
   const drawTail = () => {
-    const sec = Math.floor((performance.now() - prep.startedAt) / 1000),
+    const sec = Math.floor((performance.timeOrigin + performance.now() - prep.startedAt) / 1000),
       doing = prep.note || (prep.sub > 0 && prep.sub < 1 ? `${Math.floor(prep.sub * 100)}%` : "");
     tailOut.textContent = [doing, $t("pageUi.elapsed", { sec }), prep.kind === "ref" ? $t("pageUi.mayFreezeRef") : $t("pageUi.mayFreeze")].filter(Boolean).map((s) => ` · ${s}`).join("");
   };
@@ -363,7 +363,7 @@ function initEta() {
 
 // ── 11. 모델을 바꾸면 바로 로드 — 이미 내려받은 모델만 (고급 옵션 › 모델 파일에서 끌 수 있다) ──
 // 조건: 이 페이지에서 이미 모델을 하나 올려 둔 상태(첫 로드는 사용자가 누른다), 사용자 설정·WebNN이 아님,
-// 그 모델의 가중치가 전부 브라우저 캐시에 있음(loader.js isDitCached). 로드·생성 중이면 끝난 뒤에 다시 본다.
+// 그 모델의 가중치가 전부 브라우저 캐시에 있음(weights.js isDitCached). 로드·생성 중이면 끝난 뒤에 다시 본다.
 function initAutoLoad() {
   const KEY = "anima.ui.autoload";
   const chk = $("nxAutoLoad"),

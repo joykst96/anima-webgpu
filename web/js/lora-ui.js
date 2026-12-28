@@ -2,7 +2,7 @@
 import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { lora, LORA_DIRTY_MSG } from "./lora.js";
-import { ditSessions, reloadDit } from "./loader.js";
+import { ditSessions, readLora, reloadDit } from "./engine.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
 
 let loraSeq = 0;
@@ -33,9 +33,8 @@ function createLoraRow(item) {
         $t("loraUi.reading", { name: f.name, mb: (f.size / 2 ** 20).toFixed(0) }),
         "dim",
       );
-      // 파싱은 Worker가 수행 — 메인은 ArrayBuffer만 보관 (메인 스레드 비차단)
-      const buffer = await f.arrayBuffer();
-      item.src = { buffer };
+      // 읽기 · 파싱 · 병합은 엔진 쪽에서 한다 — 화면은 번호만 갖는다
+      item.src = await readLora(f);
       item.fileName = f.name;
       markLoraDirty(); // 즉시 컴파일 안 함 — 대기
     } catch (err) {

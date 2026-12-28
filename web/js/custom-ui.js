@@ -5,7 +5,7 @@
 import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
 import { VARIANT_DEFAULTS } from "./config.js";
-import { setCustomFiles } from "./loader.js";
+import { setCustomFiles } from "./engine.js";
 import { initCustomConvert } from "./custom-convert.js";
 
 const HAS_PICKER = typeof window.showDirectoryPicker === "function";
@@ -67,7 +67,7 @@ function findModels(entries, rootName) {
   }
   const found = [];
   for (const [dir, list] of byDir) {
-    const stems = [...new Set(list.map((e) => /^(.*)_q8a4fns(?:_k)?\.onnx$/.exec(e.name)?.[1]).filter(Boolean))]; // _k = 새 형태 그래프의 별칭(loader.js ditGraphNames)
+    const stems = [...new Set(list.map((e) => /^(.*)_q8a4fns(?:_k)?\.onnx$/.exec(e.name)?.[1]).filter(Boolean))]; // _k = 새 형태 그래프의 별칭(model-files.js ditGraphNames)
     const taken = new Set();
     for (const stem of stems) {
       const files = list.filter((e) => e.name.startsWith(stem + "_"));
@@ -104,7 +104,7 @@ async function selectModel(id) {
     log($t("customUi.readFailed", { label: m.label, error: e.message }), "err");
     return;
   }
-  setCustomFiles(files);
+  await setCustomFiles(files);
   current = m;
   try {
     localStorage.setItem(LAST_KEY, id);

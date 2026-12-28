@@ -15,9 +15,10 @@
   try {
     if (document.documentElement.lang !== "ko") throw new Error("시험 도구는 한국어 화면에서만 돕니다 — 주소에 ?lang=ko를 붙이세요"); // 로그 문구로 상태를 읽는다
     await waitFor(() => $("btnLoad") && !$("btnLoad").disabled, 60000, "페이지 준비");
-    const loader = await import("/js/loader.js"), { settings } = await import("/js/settings.js");
-    const st = await import("/js/lllite-state.js").catch(() => null); // 기능이 없는 이전 판과도 비교할 수 있게
-    const cm = await import("/js/control-map.js").catch(() => null);
+    const engine = await import("/js/engine.js"), { ditNeedsReload } = await import("/js/reload.js"), { settings } = await import("/js/settings.js");
+    const st = await import("/js/lllite-state.js");
+    const dit = () => engine.ditSessions[$("modelSel").value]; // 올라온 DiT의 설명(세션은 워커에 있다)
+    const warm = () => waitFor(() => count(/셰이더 워밍업 (끝|건너뜀)/g) >= count(/로드 완료/g), 120000, "워밍업");
     Object.assign(settings, { precision: CFG.precision, webnnWeights: CFG.weights, spectrum: CFG.spectrum, pixelHead: CFG.pixelHead, lowVram: !!CFG.lowVram });
     if ($("modelSel").value !== CFG.model) setVal("modelSel", CFG.model);
     const inFile = (id, f) => { const dt = new DataTransfer(); dt.items.add(f); id.files = dt.files; id.dispatchEvent(new Event("change", { bubbles: true })); };
@@ -28,7 +29,7 @@
       for (const n of [base, base.replace(".onnx", "_f16.onnx"), base.replace(".onnx", "_k.onnx"), base.replace(".onnx", "_k_f16.onnx")]) await add(n);
       await add(base + ".manifest.json", true);
       for (const n of (await (await fetch(dir + base + ".manifest.json")).json()).shards) await add(n.split("/").pop(), true);
-      loader.setCustomFiles(list);
+      await engine.setCustomFiles(list);
     }
     if (CFG.lora) { // LoRA 한 줄 — 첫 로드 때 함께 병합된다
       inFile(document.querySelector(".lora-row input[type=file]"), await getFile("/out/loras/" + CFG.lora));
@@ -37,17 +38,12 @@
     }
     if (CFG.snapref) { inFile($("snaprefFile0"), await getFile("/out/lllite-test/" + CFG.snapref)); await sleep(3000); }
     const srcs = {};
-    let seq = 1000;
-    const plain = async (url) => { // control-map.js가 없을 때: 크기만 맞춘다
-      const bm = await createImageBitmap(await (await fetch(url)).blob());
-      return { seq: ++seq, name: url, map: async (kind, W, H) => { const c = new OffscreenCanvas(W, H), x = c.getContext("2d"); x.drawImage(bm, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H * 3); for (let i = 0; i < W * H; i++) o.set(d.subarray(i * 4, i * 4 + 3), i * 3); return o; } };
-    };
-    const source = async (img) => (srcs[img] ??= cm ? await cm.imageSource(new File([await (await fetch("/out/lllite-test/" + img)).blob()], img)) : await plain("/out/lllite-test/" + img));
+    const source = async (img) => (srcs[img] ??= await engine.imageSource(await getFile("/out/lllite-test/" + img)));
     const load = async () => {
       const n = count(/로드 완료/g), t0 = performance.now();
-      await loader.loadAll();
+      await engine.loadAll();
       if (count(/로드 완료/g) <= n) throw new Error("로드 실패");
-      await loader.loadState.warmup;
+      await warm();
       return +((performance.now() - t0) / 1000).toFixed(1);
     };
     for (const c of CFG.seq) {
@@ -59,19 +55,19 @@
         if (c.queue) { setVal("prompt", c.prompt); $("btnGen").click(); } // 미리보기를 만드는 도중에 생성을 누른다
         const { queueBusy } = await import("/js/queue-state.js");
         await sleep(500);
-        await waitFor(() => !queueBusy() && !loader.loadState.loading && Object.entries(c.ui).every(([id, img]) => !img || ($("lllCanvas_" + id).width > 1 && !loader.ditNeedsReload(loader.sess.dit))), 120000, "화면 반영 " + c.label);
-        await loader.loadState.warmup;
-      } else if (st) for (const id of st.LLLITE_SLOTS) {
+        await waitFor(() => !queueBusy() && !engine.loadState.loading && Object.entries(c.ui).every(([id, img]) => !img || ($("lllCanvas_" + id).width > 1 && !ditNeedsReload(dit()))), 120000, "화면 반영 " + c.label);
+        await warm();
+      } else for (const id of st.LLLITE_SLOTS) {
         const s = c.slots?.[id];
-        if (s?.scene) Object.assign(st.ll[id], { on: true, source: (await import("/js/pose3d-source.js")).sceneSource(s.scene), kind: "body", model: "pose", strength: s.strength ?? 1, start: s.start ?? 0, end: s.end ?? 1 });
+        if (s?.scene) Object.assign(st.ll[id], { on: true, source: await engine.sceneSource(s.scene), kind: "body", model: "pose", strength: s.strength ?? 1, start: s.start ?? 0, end: s.end ?? 1 });
         else if (s) Object.assign(st.ll[id], { on: true, source: await source(s.img), kind: s.kind ?? "as", model: s.model ?? (id === "pose" ? "pose" : "any"), strength: s.strength ?? 1, start: s.start ?? 0, end: s.end ?? 1 });
         else st.ll[id].source = null;
       }
       const vals = { width: c.w ?? CFG.w, height: c.h ?? CFG.h, seed: c.seed ?? 11, batch: 1 };
       const { queueBusy } = await import("/js/queue-state.js"); // 저VRAM 모드는 장이 끝난 뒤 큐가 잠긴 채로 세션을 다시 올린다
-      await waitFor(() => !queueBusy() && !loader.loadState.loading, 120000, "앞 장 정리");
+      await waitFor(() => !queueBusy() && !engine.loadState.loading, 120000, "앞 장 정리");
       let reload = null;
-      if (!loader.sess.dit || loader.ditNeedsReload(loader.sess.dit)) reload = await load();
+      if (!dit() || ditNeedsReload(dit())) reload = await load();
       if (c.steps) Object.assign(vals, { steps: c.steps });
       if (c.cfg) Object.assign(vals, { cfg: c.cfg });
       if (c.sampler) Object.assign(vals, { sampler: c.sampler });
@@ -86,7 +82,7 @@
       const s = +((performance.now() - t0) / 1000).toFixed(1);
       await sleep(400);
       const cv = $("canvas"), d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
-      out.runs.push({ label: c.label, s, reload, mods: (loader.sess.dit?.lllite ?? []).map((m) => m.id + ":" + m.model).join(","), precision: loader.sess.dit?.precision, hash: await sha(d.buffer), stat: $("genStat").textContent, png: cv.toDataURL("image/png"),
+      out.runs.push({ label: c.label, s, reload, mods: (dit()?.requestedLllite ?? []).join(","), precision: dit()?.precision, hash: await sha(d.buffer), stat: $("genStat").textContent, png: cv.toDataURL("image/png"),
         log: logText().slice(l0).split("\n").filter((l) => /구도|실패|오류|건너뜀|WebNN|못/.test(l)).slice(0, 8) });
     }
   } catch (e) { out.errors.push(String((e && e.stack) || e).slice(0, 900)); }

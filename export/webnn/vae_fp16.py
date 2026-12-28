@@ -1,7 +1,7 @@
 # VAE 디코더 그래프를 fp16 계산으로 바꾼다 — 그래프만 바꾸고 가중치는 그대로(fp32 initializer에 Cast를 걸면 ORT가 세션 생성 때 접는다).
 #   python -I export/webnn/vae_fp16.py <src.onnx> <dst.onnx> <conv|all|nonorm> <데이터 입력 이름,...>
 #
-# WebNN 빌드 단계 (build_webnn.bat이 부른다, 2026-11-13): 전체 동적 그래프를 all로 바꾼 <vae>_wnn16.onnx를 loader.js loadWebnnVae가 올린다.
+# WebNN 빌드 단계 (build_webnn.bat이 부른다, 2026-11-13): 전체 동적 그래프를 all로 바꾼 <vae>_wnn16.onnx를 webnn-dit.js loadWebnnVae가 올린다.
 #   python -I export/webnn/vae_fp16.py out/vae/<vae>.onnx out/vae/<vae>_wnn16.onnx all latent
 #   DirectML(=Chrome WebNN)에서는 fp16이 빠르다: 1024² WebGPU fp32 742ms → WebNN fp16 111ms, fp32 대비 PSNR 67.7dB, 넘침 없음.
 #

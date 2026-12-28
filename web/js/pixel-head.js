@@ -11,8 +11,8 @@
 // 레이스·망사·스크린톤 같은 가는 무늬가 뭉개진다(원본 해상도에서 선을 다듬는 층이 없는 구조).
 // 헤드가 학습한 마지막 스텝 σ는 베이스 0.058~0.136과 0.5뿐이지만, Turbo 8스텝(σ 0.30)에서도 같은 수준으로 나온다.
 import { LAT_C } from "./constants.js";
-import { sess } from "./loader.js";
 import { disposeRun, disposeTensor, makeF16Tensor, ort } from "./ort.js";
+import { sess } from "./sessions.js";
 
 // pix: { fc, fu|null, dims, x } — 마지막 스텝의 조건·무조건 특징(Float32Array), 특징 dims, 그 스텝의 입력 latent(Float32Array, [C,H,W]).
 // 반환은 vae.js decodeLatent와 같은 모양: { img: Float32Array(3·8H·8W) [-1,1], release() }. fc는 합친 값으로 덮어쓴다.

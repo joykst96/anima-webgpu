@@ -4,9 +4,9 @@
 import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { MODELS, PATHS } from "./config.js";
-import { ditSessions, sess } from "./loader.js";
+import { ditSessions, sess } from "./engine.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
-import { HAS_JSPI, HAS_WEBNN } from "./ort.js";
+import { HAS_JSPI, HAS_WEBNN } from "./caps.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
 import { hasWebnnGraph } from "./webnn-support.js";
 
@@ -17,7 +17,7 @@ const SIZE = {
   fp16: { first: 5.24, more: "3.7" },
   int8: { first: 3.62, more: "2.1" },
 };
-// 압축본(PATHS.packed — loader.js fetchPacked)으로 받으면 줄어드는 양(GB, 2026-12-22 운영 파일). 셋 다면 0.48 — 실측 3.6 → 3.1, WebNN fp16 5.2 → 4.8
+// 압축본(PATHS.packed — weights.js fetchPacked)으로 받으면 줄어드는 양(GB, 2026-12-22 운영 파일). 셋 다면 0.48 — 실측 3.6 → 3.1, WebNN fp16 5.2 → 4.8
 const PACK_SAVES = { te: 0.34, adapter: 0.08, vae: 0.06 };
 const saved = Object.entries(PACK_SAVES).reduce((sum, [k, gb]) => sum + (PATHS.packed?.includes(PATHS[k]) ? gb : 0), 0);
 const downNote = (kind) => $t("gpuInfo.downloadNote", { gb: (SIZE[kind].first - saved).toFixed(1), more: SIZE[kind].more });

@@ -112,7 +112,7 @@ if a.assets:
     print(f"[assets] {a.assets}: {bin_name} · {a.adapter_name}.json (모드 {ad['modes']}, 가지 {list(br)})")
 
 F32, F16 = TensorProto.FLOAT, TensorProto.FLOAT16
-# 배포한 표준 그래프의 NegPip 새 꼴은 별명 <…>_srT_k.onnx · _srR_k.onnx이고 곁파일은 원래 이름(<…>_srT.onnx.*.json)에 있다(loader.js ditGraphNames).
+# 배포한 표준 그래프의 NegPip 새 꼴은 별명 <…>_srT_k.onnx · _srR_k.onnx이고 곁파일은 원래 이름(<…>_srT.onnx.*.json)에 있다(model-files.js ditGraphNames).
 # 거기서 붙이면 별명을 떼어 <…>_srTd.onnx · _srRd.onnx로 낸다 — 처음 생기는 이름이라 원래 이름이 곧 새 꼴이다. WebNN(<…>_wnndk_srT.onnx)은 k가 이름 가운데라 그대로.
 SRC_RE = re.compile(r"_srR(_k)?\.onnx$" if ST == "ref" else r"_srTb?(_k)?\.onnx$")
 for src in a.graphs:

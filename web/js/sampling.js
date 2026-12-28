@@ -133,7 +133,7 @@ function betaSchedule(steps, alpha = 0.6, beta = 0.6) {
 const SCHEDULES = { simple: simpleSchedule, normal: normalSchedule, beta: betaSchedule };
 
 // ───────── 샘플러 (run_pipeline.py 포팅) ─────────
-// denoise(x, σ, curH, curW, last): last = 이번이 마지막 모델 호출(다음 σ가 0) — 픽셀 헤드가 그 호출의 특징을 읽는다(queue.js). 해상도는 기본값(전체).
+// denoise(x, σ, curH, curW, last): last = 이번이 마지막 모델 호출(다음 σ가 0) — 픽셀 헤드가 그 호출의 특징을 읽는다(generate.js). 해상도는 기본값(전체).
 async function sampleEuler(denoise, x, sigmas, rand, onStep) {
   for (let i = 0; i < sigmas.length - 1; i++) {
     const s = sigmas[i],

@@ -1,5 +1,4 @@
 // latent → RGB 근사 프리뷰 (VAE 미사용)
-import { $ } from "./dom.js";
 
 // ───────── latent → RGB 프리뷰 (Wan2.1 16채널 근사, VAE 미사용) ─────────
 // 계수 출처: ComfyUI latent_formats.py (Wan/Qwen 16ch). denoised latent를 latent 해상도로
@@ -25,8 +24,8 @@ const LATENT_RGB = [
 ];
 const LATENT_RGB_BIAS = [-0.1835, -0.0868, -0.336];
 
-// latentF32: (1,16,1,H,W) 평면 packed. latent 해상도(H×W) RGB 근사를 캔버스에 표시.
-function previewLatent(latentF32, H, W) {
+// latentF32: (1,16,1,H,W) 평면 packed. latent 해상도(H×W) RGB 근사 → ImageData
+function latentPreview(latentF32, H, W) {
   const plane = H * W;
   const im = new ImageData(W, H);
   for (let p = 0; p < plane; p++) {
@@ -51,10 +50,7 @@ function previewLatent(latentF32, H, W) {
     );
     im.data[p * 4 + 3] = 255;
   }
-  const cv = $("canvas");
-  cv.width = W;
-  cv.height = H;
-  cv.getContext("2d").putImageData(im, 0, 0);
+  return im;
 }
 
-export { previewLatent };
+export { latentPreview };

@@ -5,12 +5,21 @@
 //   depth 깊이 — Depth Anything V2 Small(Apache-2.0, 46MB). 가까울수록 밝다
 // 비율이 다르면 가운데를 기준으로 자른 뒤(ComfyUI의 crop="center") Lanczos로 맞춘다.
 import { PATHS } from "./config.js";
-import { cachedFetch } from "./loader.js";
-import { disposeRun, disposeTensor, f16ToF32, ort } from "./ort.js";
-import { resizeLanczos } from "./snapref.js";
+import { cachedFetch } from "./weights.js";
+import { f16ToF32, ort, runOnce } from "./ort.js";
+import { renderScene } from "./pose3d.js";
+import { loadRigs } from "./pose3d-source.js";
+import { resizeLanczos } from "./resize.js";
 
+// 조건 그림의 재료: 번호 → map(kind, W, H, onProgress) → RGB 바이트. 화면은 번호만 갖는다(engine.js). 번호는 인코딩 결과를 다시 쓸지 가리는 열쇠이기도 하다(lllite.js)
+const sources = new Map();
 let seq = 0;
-const nextSeq = () => ++seq; // 조건 그림의 재료마다 하나 — 인코딩 결과를 다시 쓸지 가리는 열쇠(lllite.js)
+const add = (map) => (sources.set(++seq, map), seq);
+const dropSource = (n) => sources.delete(n);
+const sourceMap = (n) => sources.get(n);
+const conditionMap = (n, kind, W, H) => sourceMap(n)(kind, W, H, () => {});
+// 3D 포즈 장면(pose3d.js) → 재료 번호
+const addScene = (scene) => add(async (kind, W, H) => renderScene(scene, W, H, await loadRigs()));
 
 // w×h 그림에서 W:H 비율로 자를 가운데 부분
 function cropBox(w, h, W, H) {
@@ -110,17 +119,8 @@ async function depthRaw(crop, onProgress) {
   const base = PATHS.lllite + "depth_anything_v2_small";
   const [graph, posBytes] = [await cachedFetch(base + ".onnx", onProgress, true), await cachedFetch(base + ".pos.bin", () => {}, true)];
   const pos = depthPos(f16ToF32(new Uint16Array(posBytes.buffer, posBytes.byteOffset, posBytes.byteLength / 2)), h / 14, w / 14);
-  const sess = await ort.InferenceSession.create(graph, { executionProviders: ["webgpu"] });
   const feed = { image: new ort.Tensor("float32", chw, [1, 3, h, w]), pos: new ort.Tensor("float32", pos, [1, pos.length / POS_DIM, POS_DIM]) };
-  let out, d;
-  try {
-    out = await sess.run(feed);
-    d = Float32Array.from(out.depth.data);
-  } finally {
-    Object.values(feed).forEach(disposeTensor);
-    disposeRun(out);
-    await sess.release();
-  }
+  const d = await runOnce(graph, feed, (out) => Float32Array.from(out.depth.data));
   let lo = Infinity,
     hi = -Infinity;
   for (const v of d) {
@@ -147,8 +147,8 @@ function depthFit({ d, w, h }, { width, height, x0: cx, y0: cy, cw, ch }, W, H) 
   return spread(g, W * H, Math.floor);
 }
 
-// 파일 → 조건 그림의 재료 { seq, name, width, height, map(kind, W, H, onProgress) → RGB 바이트 }. 투명한 곳은 흰색으로 본다.
-async function imageSource(file) {
+// 그림 파일 → 재료 { seq, width, height }. 투명한 곳은 흰색으로 본다.
+async function addImage(file) {
   const bm = await createImageBitmap(file),
     { width, height } = bm,
     cv = new OffscreenCanvas(width, height),
@@ -180,36 +180,16 @@ async function imageSource(file) {
     if (kind === "line") return lineArt(fit, W, H);
     return fit;
   };
-  return {
-    seq: nextSeq(),
-    name: file.name,
-    width,
-    height,
-    map: (kind, W, H, onProgress = () => {}) => {
-      const key = `${kind}|${W}x${H}`;
-      if (!made.has(key)) {
-        const p = make(kind, W, H, onProgress);
-        made.set(key, p);
-        p.catch(() => made.delete(key));
-        if (made.size > 4) made.delete(made.keys().next().value);
-      }
-      return made.get(key);
-    },
-  };
+  const n = add((kind, W, H, onProgress) => {
+    const key = `${kind}|${W}x${H}`;
+    if (!made.has(key)) {
+      const p = make(kind, W, H, onProgress);
+      made.set(key, p);
+      p.catch(() => made.delete(key));
+      if (made.size > 4) made.delete(made.keys().next().value);
+    }
+    return made.get(key);
+  });
+  return { seq: n, width, height };
 }
-// 조건 그림을 캔버스에 (미리보기)
-function drawRgb(canvas, rgb, W, H) {
-  canvas.width = W;
-  canvas.height = H;
-  const cx = canvas.getContext("2d"),
-    im = cx.createImageData(W, H);
-  for (let i = 0; i < W * H; i++) {
-    im.data[i * 4] = rgb[i * 3];
-    im.data[i * 4 + 1] = rgb[i * 3 + 1];
-    im.data[i * 4 + 2] = rgb[i * 3 + 2];
-    im.data[i * 4 + 3] = 255;
-  }
-  cx.putImageData(im, 0, 0);
-}
-
-export { drawRgb, imageSource, nextSeq };
+export { addImage, addScene, conditionMap, dropSource, sourceMap };

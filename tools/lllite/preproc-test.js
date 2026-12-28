@@ -3,15 +3,18 @@
   const CFG = Object.assign({ files: [], w: 832, h: 1216 }, /*CFG*/{});
   const out = { runs: [], errors: [] };
   try {
-    const cm = await import("/js/control-map.js"), { ort } = await import("/js/ort.js"), { cachedFetch } = await import("/js/loader.js");
+    const cm = await import("/js/control-map.js"), { ort } = await import("/js/ort.js"), { cachedFetch } = await import("/js/weights.js"); // 엔진 모듈을 이 페이지에 바로 불러온다(모델은 올리지 않는다)
     const cv = document.createElement("canvas");
     let last;
     for (const f of CFG.files) {
-      const src = await cm.imageSource(new File([await (await fetch("/out/lllite-test/" + f)).blob()], f));
+      const { seq } = await cm.addImage(new File([await (await fetch("/out/lllite-test/" + f)).blob()], f));
       for (const kind of ["gray", "line", "depth"]) {
-        const t0 = performance.now(), rgb = await src.map(kind, CFG.w, CFG.h);
+        const t0 = performance.now(), rgb = await cm.conditionMap(seq, kind, CFG.w, CFG.h);
         const s = +((performance.now() - t0) / 1000).toFixed(2);
-        cm.drawRgb(cv, rgb, CFG.w, CFG.h);
+        cv.width = CFG.w; cv.height = CFG.h;
+        const im = new ImageData(CFG.w, CFG.h);
+        for (let i = 0; i < CFG.w * CFG.h; i++) im.data.set([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255], i * 4);
+        cv.getContext("2d").putImageData(im, 0, 0);
         last = rgb;
         out.runs.push({ label: f.replace(/\..*/, "") + "_" + kind, s, reload: null, stat: "", log: [], png: cv.toDataURL("image/png") });
       }

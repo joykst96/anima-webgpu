@@ -5,15 +5,15 @@
 // WebNN으로 올린 모델은 다시 올릴 것이 없다 — 참조를 쓰는 장을 시작할 때 세션을 맞춰 만든다(snapref.js webnnSessionForJob).
 import { $t } from "./i18n.js";
 import { $, log } from "./dom.js";
-import { ditNeedsReload, ditSessions, loadAll } from "./loader.js";
+import { clearSnaprefCache, ditSessions, loadAll, readReference, syncEngine } from "./engine.js";
 import { queueBusy } from "./queue-state.js";
+import { ditNeedsReload } from "./reload.js";
 import { saveSettings, settings } from "./settings.js";
-import { adapterInfo, clearSnaprefCache, referenceTokens, setSnaprefImage } from "./snapref.js";
-import { DUO_MAX, SNAPREF_SLOTS, duoCount, snap, snaprefAvailable } from "./snapref-state.js";
+import { DUO_MAX, SNAPREF_SLOTS, adapterInfo, duoCount, referenceTokens, setReference, snap, snaprefAvailable } from "./snapref-state.js";
 
 const SLOTS = Array.from({ length: SNAPREF_SLOTS }, (_, i) => i);
 // 모드의 화면 이름. style은 가지가 있는 어댑터(v2s · v3)에만 있다 — 어댑터 정보를 읽은 뒤 선택지에 더한다.
-// duo는 칸의 선택지가 아니라 '두 캐릭터' 체크로 고른다(v3) — 켜면 캐릭터 칸의 모드가 두 캐릭터 모드로 바뀐다(snapref.js snapshotSnapref).
+// duo는 칸의 선택지가 아니라 '두 캐릭터' 체크로 고른다(v3) — 켜면 캐릭터 칸의 모드가 두 캐릭터 모드로 바뀐다(snapref-state.js snapshotSnapref).
 const MODE_LABEL = { cs: $t("snaprefUi.modeCharStyle"), char: $t("snaprefUi.modeChar"), style: $t("snaprefUi.modeStyle") };
 const NOT_A_CHOICE = new Set(["duo"]);
 const thumbUrls = SLOTS.map(() => null);
@@ -26,6 +26,7 @@ const needsReload = () => {
 };
 
 function refresh() {
+  syncEngine(); // 바뀐 칸을 엔진에 알린다
   const used = snap.slots.filter((s) => s.image),
     pending = needsReload();
   for (const i of SLOTS) $(`btnSnaprefClear${i}`).hidden = !snap.slots[i].image;
@@ -61,7 +62,8 @@ async function applyIfIdle() {
 // i번 칸에 파일을 넣는다(전처리 + 미리보기). 모델 반영은 부르는 쪽이 한다. 못 읽으면 false.
 async function setSlotFile(i, f) {
   try {
-    const img = await setSnaprefImage(f, i);
+    const img = await readReference(f, snap.megapixels);
+    setReference(i, img);
     files[i] = f;
     clearSnaprefCache(); // 바뀌기 전 그림의 잠재·K/V를 놓는다
     if (thumbUrls[i]) URL.revokeObjectURL(thumbUrls[i]);
@@ -113,7 +115,7 @@ function onPaste(e) {
 }
 
 async function onClear(i) {
-  await setSnaprefImage(null, i);
+  setReference(i, null);
   files[i] = null;
   clearSnaprefCache();
   $(`snaprefFile${i}`).value = "";

@@ -5,8 +5,8 @@
 import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { MODELS } from "./config.js";
-import { ditSessions, loadAll } from "./loader.js";
-import { HAS_WEBNN } from "./ort.js";
+import { ditSessions, loadAll } from "./engine.js";
+import { HAS_WEBNN } from "./caps.js";
 import { saveSettings, settings } from "./settings.js";
 import { int8Default, switchToWebnn, webnnSuggestMuted, weightsNote } from "./webnn-suggest.js";
 import { hasWebnnGraph } from "./webnn-support.js";

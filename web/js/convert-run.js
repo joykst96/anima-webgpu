@@ -27,7 +27,7 @@ async function snaprefConvertible(templateDir) {
 // 사용자가 LoRA 파일을 따로 구해 고르지 않아도 Turbo 변형을 만들 수 있게 한다. 이 사이트는 파일을 재배포하지 않는다 — 사용자의 브라우저가 Hugging Face에서 직접 받는다.
 // 주소는 저장소의 커밋으로 고정하고, 받은 파일은 SHA-256을 확인한다(관리자의 Turbo 빌드가 쓰는 파일과 같다 → 변환 결과가 파이프라인 산출물과 같은 바이트).
 // 새 Turbo LoRA로 바꾸려면 url(커밋) · size · sha256 · name을 함께 바꾼다.
-// 보관 위치는 OPFS의 TURBO_LORA_DIR — 페이지 캐시(anima-cache/)에 두면 옛 캐시 정리(loader.js pruneOldCache)가 지운다. 생성 페이지의 '캐시 비우기'가 이 폴더도 지운다(main.js).
+// 보관 위치는 OPFS의 TURBO_LORA_DIR — 페이지 캐시(anima-cache/)에 두면 옛 캐시 정리(weights.js pruneOldCache)가 지운다. 생성 페이지의 '캐시 비우기'가 이 폴더도 지운다(main.js).
 const TURBO_LORA = {
   label: "Anima Turbo LoRA v0.2",
   name: "anima-turbo-lora-v0.2.safetensors",

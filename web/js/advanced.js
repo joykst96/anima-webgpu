@@ -2,10 +2,11 @@
 // 설정은 settings.js에 저장되고, 실제 반영은 모델 로드 시점(loader.js loadAll — 상주 DiT의 요청 모드와 다르면 다시 올림).
 import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
-import { ditNeedsReload, ditSessions, loadAll, loadState, sess } from "./loader.js";
+import { ditSessions, loadAll, loadState, sess } from "./engine.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
-import { HAS_WEBNN } from "./ort.js";
+import { HAS_WEBNN } from "./caps.js";
 import { queueBusy } from "./queue-state.js";
+import { ditNeedsReload } from "./reload.js";
 import { PRECISION_LABEL, saveSettings, settings } from "./settings.js";
 
 function refresh() {
@@ -49,13 +50,13 @@ function refresh() {
   $("advSpectrum").checked = settings.spectrum;
   if (settings.spectrum && dit && !dit.spectrum && !(dit.spHead && dit.outputNames.includes("spectrum_feat")))
     status += $t("advanced.spectrumUnavailable");
-  // 픽셀 헤드는 특징 출력을 붙여 올린 세션(WebGPU, WebNN 동적 그래프) + 헤드 파일이 있을 때만 동작 (loader.js withPixelTap·loadPixelHead)
+  // 픽셀 헤드는 특징 출력을 붙여 올린 세션(WebGPU, WebNN 동적 그래프) + 헤드 파일이 있을 때만 동작 (graph-parts.js withPixelTap · loader.js loadPixelHead)
   $("advPixelHead").checked = settings.pixelHead;
   if (settings.pixelHead && dit && dit.requestedPixel) {
     if (dit.staticLat && !dit.wnnDyn) status += $t("advanced.pixelHeadStatic");
     else if (!(dit.outputNames.includes(PIXEL_FEAT) && sess.pixelHead)) status += $t("advanced.pixelHeadFallback");
   }
-  // 저VRAM 모드는 WebGPU 세션(표준·빠르게)에만 적용된다 (loader.js lowVramBeforeVae)
+  // 저VRAM 모드는 WebGPU 세션(표준·빠르게)에만 적용된다 (sessions.js lowVramBeforeVae)
   $("advLowVram").checked = settings.lowVram;
   if (settings.lowVram && dit && dit.staticLat) status += $t("advanced.lowVramWebnn");
   $("advStatus").textContent = status;

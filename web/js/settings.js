@@ -11,8 +11,8 @@ const KEY = "anima.settings.v1";
 // spectrum: 건너뛰는 스텝의 특징을 예측해 머리만 돌리기 (다음 생성부터, 기본 켬 — spectrum.js). 건너뛸 스텝이 있는 스텝 수(베이스 30스텝 등)와
 //   euler·er_sde 샘플러(euler_ancestral은 simple 스케줄러일 때만)에서만 듣고, 아니면 조용히 그냥 계산한다. 표준 커널(로드할 때 특징 출력을 붙인다)과 WebNN(<그래프>_sp) 모두.
 // webnnWeights: "fp16" | "int8" — WebNN 가중치 (다음 로드부터). int8은 ConvRot(회전 후 int8) 가중치의 동적 그래프(<dit>_wnndr*.onnx,
-//   export/webnn/webnn_q8.py --rot)로 자기 샤드(약 2.1GB)를 따로 받는다. 그 그래프가 없으면 fp16으로 로드한다(loader.js loadWebnnDit).
-// lowVram: VAE 직전에 세션을 전부 내렸다가 장이 끝나면 다시 올린다(VRAM 8GB급용, 다음 생성부터. 표준·빠르게에서만 — loader.js lowVramBeforeVae).
+//   export/webnn/webnn_q8.py --rot)로 자기 샤드(약 2.1GB)를 따로 받는다. 그 그래프가 없으면 fp16으로 로드한다(webnn-dit.js pickWebnnGraph).
+// lowVram: VAE 직전에 세션을 전부 내렸다가 장이 끝나면 다시 올린다(VRAM 8GB급용, 다음 생성부터. 표준·빠르게에서만 — sessions.js lowVramBeforeVae).
 //   LoRA를 쓴 모델은 켠 뒤 다시 로드해야 적용된다(병합한 LoRA 가중치를 켰을 때만 보관).
 // pixelHead: VAE 대신 픽셀 헤드로 디코드한다(다음 로드부터 — DiT 그래프에 특징 출력을 붙여 올려야 한다. 표준·빠르게·WebNN(동적 그래프) — pixel-head.js).
 //   헤드 파일(PATHS.pixelHead)이 없거나 특징을 받지 못한 장은 VAE로 디코드한다.

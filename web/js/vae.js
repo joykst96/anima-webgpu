@@ -6,9 +6,10 @@
 // 잘라 붙이면 단일 호출과 비트 동일하다(1280²·1536² 실측). 분할 그래프는 export/split_vae.py 산출물.
 import { $t } from "./i18n.js";
 import { LAT_C } from "./constants.js";
-import { log } from "./dom.js";
-import { sess } from "./loader.js";
-import { HAS_F16, disposeRun, disposeTensor, makeF16Tensor, ort } from "./ort.js";
+import { log } from "./host.js";
+import { HAS_F16 } from "./caps.js";
+import { disposeRun, disposeTensor, makeF16Tensor, ort } from "./ort.js";
+import { sess } from "./sessions.js";
 
 const VAE_HALO = 16; // latent 단위, 수용영역 반경 117.5px(14.7 latent)보다 크게
 const VAE_STRIP_AREA = 128 * 128; // 띠 하나의 입력 latent 면적 상한 (띠 2개 이상일 때)
@@ -70,7 +71,7 @@ function planStrips(H, W) {
 // xf: fp32 latent (LAT_C·H·W). 반환 img는 fp32 (1,3,8H,8W) [-1,1]. 판독 후 release()로 텐서를 반환한다.
 async function decodeLatent(xf, H, W) {
   const vaeIn = makeF16Tensor(xf, [1, LAT_C, 1, H, W]);
-  // WebNN VAE(loader.js loadWebnnVae): 그 크기 전용 fp16 그래프를 한 번에 돌린다. 실행이 실패하면 내리고 아래 WebGPU 경로로 디코드한다.
+  // WebNN VAE(webnn-dit.js loadWebnnVae): 그 크기 전용 fp16 그래프를 한 번에 돌린다. 실행이 실패하면 내리고 아래 WebGPU 경로로 디코드한다.
   const wn = sess.vaeWebnn;
   if (wn && wn.lat.h === H && wn.lat.w === W) {
     try {

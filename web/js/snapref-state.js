@@ -13,10 +13,11 @@
 // (참조 토큰 수까지 고정), pos_off·mode_vec·lora_scale3은 그래프에 상수로 굳혀 있다. K/V 레이아웃도 다르다(snapref.js의 WebNN 절).
 import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";
-import { HAS_F16, ort } from "./ort.js";
+import { log } from "./host.js";
+import { siteUrl } from "./site-url.js";
 
 // duo: '두 캐릭터' 체크(어댑터에 duo 모드가 있을 때만 보인다) — 켜면 칸마다 캐릭터를 하나씩 맡고, 모드가 cs → duo · char → char_duo로 바뀐다(style은 그대로).
-// slots: 참조 칸 셋 — { image, mode }. image = { seq, name, width, height, data(Float32Array, [-1,1], CHW) } — 전처리가 끝난 참조 (snapref.js setSnaprefImage), 비었으면 null
+// slots: 참조 칸 셋 — { image, mode }. image = { seq, name, width, height, tokens, … } — 전처리가 끝난 참조의 번호와 크기 (engine.js readReference), 비었으면 null. 화소는 엔진(snapref.js)이 들고 있다
 // enabled: 채운 칸이 있다 · info: 어댑터 정보(<adapter>.json — 모드 · mode_embed · 가지) · latents: 인코딩한 잠재(image.seq → 잠재)
 // kv: 지금 GPU에 올려 쓰는 K/V 묶음 · kvCache: 받아 둔 K/V 조각(참조·모드·출력 해상도별) — snapref.js의 "K/V 보관" 절
 const SNAPREF_SLOTS = 3;
@@ -61,7 +62,7 @@ const snap = {
 // 어댑터 정보(<PATHS.snapref.adapter>.json — 모드 · ref_t · mode_embed · 가지 · 가중치 배치표). 한 번 받아 둔다.
 async function adapterInfo() {
   if (!snap.info) {
-    const res = await fetch(PATHS.snapref.adapter + ".json");
+    const res = await fetch(siteUrl(PATHS.snapref.adapter + ".json"));
     if (!res.ok) throw new Error($t("snaprefState.adapterInfoFailed", { adapter: PATHS.snapref.adapter, status: res.status }));
     snap.info = await res.json();
   }
@@ -95,7 +96,7 @@ async function snaprefBins(sm) {
 // 이 배포에 SnapRef 파일이 있는가 (config의 PATHS.snapref = { adapter, encoder })
 const snaprefAvailable = () => !!(PATHS.snapref && PATHS.snapref.adapter && PATHS.snapref.encoder);
 // 타깃용 그래프로 올려야 하는가(표준 커널 — '표준'은 <dit>_srT.onnx, '빠르게'는 <dit>_srT_f16.onnx. 레퍼런스 패스는 둘 다 <dit>_srR.onnx로 돈다).
-// WebNN은 여기에 걸리지 않는다 — 원래 그래프로 올리고, 참조를 쓰는 장에서 세션을 타깃용 그래프로 고쳐 만든다(loader.js resizeWebnnDit).
+// WebNN은 여기에 걸리지 않는다 — 원래 그래프로 올리고, 참조를 쓰는 장에서 세션을 타깃용 그래프로 고쳐 만든다(webnn-dit.js resizeWebnnDit).
 // WebNN을 골랐지만 못 올려 표준 커널로 내려간 경우에는 이 값대로 표준 커널의 타깃용 그래프를 쓴다.
 const snaprefWanted = () => snaprefAvailable() && snap.enabled;
 // 올릴 타깃용 그래프의 접미: "" = 참조 안 씀 · "T" = <dit>_srT · "Td" = <dit>_srTd('두 캐릭터' — 캐릭터 칸이 duo 가지를 쓴다). 모델을 다시 올릴지 가리는 데 쓴다(loader.js)
@@ -106,27 +107,20 @@ const snaprefTargetKind = () => {
 };
 // '두 캐릭터'가 실제로 켜지는가: 체크했고, 어댑터에 duo가 있고, 캐릭터 칸이 DUO_MAX 이하
 const duoActive = () => snap.duo && !!snap.info?.modes?.includes("duo") && duoCount() <= DUO_MAX;
-// 세션이 타깃용 그래프인가
-const hasSnaprefInputs = (s) => !!(s && s.inputNames && s.inputNames.includes("ref_k_0"));
-
-const emptyF16 = () => (HAS_F16 ? new Float16Array(0) : new Uint16Array(0));
-// 참조를 쓰지 않는 호출의 입력(전부 0, 참조 길이 0 — 원래 그래프와 같은 값). scale3 = 전용 LoRA 스케일 (ref, tgt, style).
-// 반환 { feed, own } — own은 호출한 쪽이 다 쓴 뒤 놓는다.
-function idleSnaprefFeed(s, scale3 = [0, 0, 0]) {
-  const feed = {},
-    own = [];
-  if (!hasSnaprefInputs(s)) return { feed, own };
-  const t = (type, data, dims) => {
-    const x = new ort.Tensor(type, data, dims);
-    own.push(x);
-    return x;
-  };
-  feed.pos_off = t("float32", new Float32Array(3), [3]);
-  feed.mode_vec = t("float32", new Float32Array(2048), [1, 1, 2048]);
-  feed.lora_scale3 = t("float32", Float32Array.from(scale3), [3]);
-  const empty = t("float16", emptyF16(), [1, 0, 2048]);
-  for (const n of s.inputNames) if (n.startsWith("ref_k_") || n.startsWith("ref_v_")) feed[n] = empty;
-  return { feed, own };
+// 이 참조에서 읽게 될 토큰 수(화면 안내용). image.tokens는 참조를 읽을 때 엔진이 센 것이다(snapref.js prepareReference). WebNN이 끝에서 몇 개 더 빼는 것은 세지 않는다.
+const referenceTokens = (image, trim = snap.trimBg) => (trim ? image.tokens.kept : image.tokens.all);
+// slot번 칸의 참조를 바꾼다(null이면 지움). 받아 둔 잠재·K/V는 다음 생성 때 새로 만든다.
+function setReference(slot, image) {
+  snap.slots[slot].image = image;
+  snap.enabled = snap.slots.some((s) => s.image);
+}
+// 큐에 넣을 때의 참조 상태 (queue.js enqueueGenerate): { refs: [{ image, mode, trim }, …] } — 칸 순서대로, 채운 칸만. 참조를 쓰지 않으면 null.
+// '두 캐릭터'를 켰으면(어댑터에 duo가 있고 캐릭터 칸이 두 장 이하일 때만 켜진다) 캐릭터 칸의 모드를 두 캐릭터 모드로 적는다(cs → duo, char → char_duo).
+function snapshotSnapref() {
+  const duo = duoActive();
+  if (snap.duo && !duo && duoCount() > DUO_MAX) log($t("snapref.duoTooMany", { duoMax: DUO_MAX, duoCount: duoCount() }), "err");
+  const refs = snap.slots.filter((s) => s.image).map((s) => ({ image: s.image, mode: duoMode(s.mode, duo), trim: !!snap.trimBg }));
+  return snap.enabled && refs.length ? { refs } : null;
 }
 
-export { DUO_MAX, SNAPREF_SLOTS, adapterInfo, branchFor, duoActive, duoCount, duoMode, hasSnaprefInputs, inBlocks, idleSnaprefFeed, rowMode, snap, snaprefAvailable, snaprefBins, snaprefTargetKind, snaprefWanted };
+export { DUO_MAX, SNAPREF_SLOTS, adapterInfo, branchFor, duoActive, duoCount, duoMode, inBlocks, referenceTokens, rowMode, setReference, snap, snapshotSnapref, snaprefAvailable, snaprefBins, snaprefTargetKind, snaprefWanted };

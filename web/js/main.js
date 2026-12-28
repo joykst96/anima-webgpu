@@ -1,10 +1,9 @@
 // 진입점: 모듈 로드 후 원래 순서대로 초기화
 import { $t } from "./i18n.js";
 import "./i18n-page.js"; // HTML 문구를 화면 언어로 — 아래 초기화가 요소를 읽기 전에 끝난다
-// transformers.js(tokenizer.js)를 ORT보다 먼저 평가 — 원본의 정적 import → ORT 동적 import 순서 유지
-import "./tokenizer.js";
+import "./engine-view.js"; // 엔진의 알림을 그린다 — 같은 알림을 듣는 다른 화면 모듈보다 먼저
 import { $, askDialog, log } from "./dom.js";
-import { clearCache } from "./loader.js";
+import { clearCache } from "./engine.js";
 import { applyModelSettings, initModelUI, onModelChange } from "./model-ui.js";
 import { initCustomUI } from "./custom-ui.js";
 import { clearOfficialTurboLora } from "./convert-run.js";
