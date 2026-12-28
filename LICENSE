@@ -98,3 +98,13 @@ ONNX export wrapper, graph surgery scripts and browser JavaScript. Any portion
 derived from SnapRef remains under the Apache License, Version 2.0. This covers
 the code only; the adapter weights are a derivative of the CircleStone Model
 under the CircleStone Labs Non-Commercial License and are not in this repository.
+
+--------------------------------------------------------------------------------
+WebGPU logo — https://www.w3.org/2023/02/webgpu-logos.html
+
+Creative Commons Attribution 4.0 International
+(https://creativecommons.org/licenses/by/4.0/)
+
+The site icon (web/css/icon.svg) is adapted from the WebGPU logo by W3C. It has
+been modified: flipped vertically, recolored, and the largest triangle cut into
+a letter A.

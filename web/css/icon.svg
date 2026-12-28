@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Adapted from the WebGPU logo by W3C (https://www.w3.org/2023/02/webgpu-logos.html), CC BY 4.0: flipped, recolored, largest triangle cut into a letter A -->
+  <path fill="#7aa2f7" fill-rule="evenodd" d="M11.63 6L23.26 26.14L16.76 26.14L14.96 23.04L8.3 23.04L6.5 26.14L0 26.14ZM11.63 13.5L14.53 18.5L8.73 18.5Z"/>
+  <g stroke-width=".3" stroke-linejoin="round">
+    <path fill="#5e8eee" stroke="#5e8eee" d="M23.27 26.15L17.45 16.07L29.08 16.07Z"/>
+    <path fill="#4a7be0" stroke="#4a7be0" d="M23.27 6L17.45 16.07L29.08 16.07Z"/>
+    <path fill="#93b5fb" stroke="#93b5fb" d="M29.08 16.07L26.17 21.11L32 21.11Z"/>
+    <path fill="#bb8aef" stroke="#bb8aef" d="M29.08 26.15L26.17 21.11L32 21.11Z"/>
+  </g>
+</svg>
