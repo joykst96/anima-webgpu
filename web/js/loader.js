@@ -33,8 +33,8 @@ const SHARD_PARALLEL = 3; // 샤드 동시 다운로드 수
 // 이번 로드의 캐시 통계 (로드 끝에 요약 로그 — 캐시가 비워졌는지 사용자가 알 수 있게)
 const cacheStats = { hit: 0, miss: 0, downloaded: 0 };
 
-async function fetchWithProgress(url, onProgress) {
-  const res = await fetch(url);
+async function fetchWithProgress(url, onProgress, opts, onData = () => {}) {
+  const res = await fetch(url, opts);
   if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
   const total = +res.headers.get("Content-Length") || 0;
   const reader = res.body.getReader();
@@ -46,6 +46,7 @@ async function fetchWithProgress(url, onProgress) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    onData();
     if (buf && got + value.length <= buf.length) buf.set(value, got);
     else {
       if (buf) {
@@ -73,15 +74,23 @@ const PACK_SUFFIX = ".pack.bin";
 const isPacked = (url) => !!PATHS.packed?.some((p) => url.startsWith(p + "."));
 
 // 압축본을 받아 원본 바이트로 푼다(workers/unpack-worker.js). expected = 원본 크기(모르면 -1), 다르면 오류.
-function fetchPacked(url, expected, onProgress) {
+// src = 받을 주소(기본: 사이트의 것) · stall > 0이면 그 시간(ms) 동안 아무것도 오지 않을 때 그만둔다
+function fetchPacked(url, expected, onProgress, src = url, stall = 0) {
   return new Promise((resolve, reject) => {
+    let timer = 0;
+    const alive = () => {
+      clearTimeout(timer);
+      if (stall) timer = setTimeout(() => end(reject, new Error(STALL_MSG)), stall);
+    };
     const wk = new Worker(new URL("../workers/unpack-worker.js", import.meta.url), { type: "module" });
     const end = (fn, v) => {
+      clearTimeout(timer);
       wk.terminate();
       fn(v);
     };
     let got = 0;
     wk.onmessage = ({ data }) => {
+      alive();
       if (data.buf) return end(resolve, new Uint8Array(data.buf));
       if (data.error) return end(reject, new Error(data.error));
       got += data.bytes;
@@ -89,12 +98,52 @@ function fetchPacked(url, expected, onProgress) {
       if (data.total) onProgress(Math.min(1, got / data.total));
     };
     wk.onerror = (e) => end(reject, new Error(e.message || "압축 해제 워커 오류"));
-    wk.postMessage({ url: new URL(url + PACK_SUFFIX, document.baseURI).href, expected });
+    alive();
+    wk.postMessage({ url: new URL(src + PACK_SUFFIX, document.baseURI).href, expected });
   });
+}
+
+// 가중치를 먼저 받아 볼 다른 곳(PATHS.mirror — Hugging Face 저장소의 resolve 주소). 사이트와 같은 경로에 같은 바이트가 있어야 한다.
+// 큰 가중치만 받는다. 그래프 · manifest · 크기 확인(HEAD) · 캐시 이름은 늘 사이트 것이라, 받아 둔 캐시는 어디서 받았든 그대로 쓴다.
+// 그쪽에 없는 파일(404)은 그 파일만, 연결이 안 되거나 멈추거나 크기가 다르면 페이지를 닫을 때까지 전부 사이트에서 받는다.
+const STALL_MSG = "응답이 멈춤";
+const MIRROR_STALL_MS = 15000;
+let mirrorOff = false;
+const mirrorStems = [PATHS.te, PATHS.adapter, PATHS.vae, ...Object.values(MODELS).map((m) => m.dit)].filter(Boolean).map((p) => p.replace(/\.onnx$/, ""));
+const isMirrored = (url) => !!PATHS.mirror && !mirrorOff && /\.(bin|data)$/.test(url) && mirrorStems.some((s) => url.startsWith(s + ".") || url.startsWith(s + "_"));
+async function fetchMirror(url, expected, onProgress) {
+  const src = PATHS.mirror + url;
+  if (isPacked(url)) return fetchPacked(url, expected, onProgress, src, MIRROR_STALL_MS);
+  const ac = new AbortController();
+  let timer = 0;
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ac.abort(new Error(STALL_MSG)), MIRROR_STALL_MS);
+  };
+  alive();
+  try {
+    // no-store: 서명이 붙은 일회용 주소로 넘겨져 HTTP 캐시에 남아도 다시 쓰이지 않는다(디스크만 두 배로 든다)
+    const buf = await fetchWithProgress(src, onProgress, { signal: ac.signal, cache: "no-store" }, alive);
+    if (expected > 0 && buf.length !== expected) throw new Error(`원본과 크기가 다름 (${buf.length} ≠ ${expected})`);
+    return buf;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // 가중치 하나를 내려받는다. 압축본을 못 쓰면(없음 · 손상 · 크기 불일치) 원본을 받는다.
 async function download(url, expected, onProgress) {
+  if (isMirrored(url)) {
+    try {
+      return await fetchMirror(url, expected, onProgress);
+    } catch (e) {
+      if (!/HTTP 404/.test(e.message) && !mirrorOff) {
+        mirrorOff = true;
+        log(`  ${new URL(PATHS.mirror).host}에서 받지 못해 이 사이트에서 받습니다 — ${e.message}`, "dim");
+      }
+      onProgress(0);
+    }
+  }
   if (isPacked(url)) {
     try {
       return await fetchPacked(url, expected, onProgress);

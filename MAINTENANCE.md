@@ -46,7 +46,7 @@ This repo ships code only. The following are left out on purpose; the page still
 
 | What | Where it goes | How to fill it in |
 |---|---|---|
-| Model weights and graphs | `out/dit/`, `out/text_encoder/`, `out/adapter/`, `out/vae/` | Build them from the official releases with the steps under "Converting the models" (license terms apply). |
+| Model weights and graphs | `out/dit/`, `out/text_encoder/`, `out/adapter/`, `out/vae/` | Build them from the official releases with the steps under "Converting the models", or download the converted official models from [Hugging Face](https://huggingface.co/joykst96/anima-2b-webgpu-onnx) (license terms apply). |
 | Tokenizers (optional) | `tokenizers/{qwen3,t5}/` | `export/prepare_tokenizers.py`. Without them the page loads the tokenizers from the Hugging Face Hub. |
 | Tag autocomplete data (optional) | `out/danbooru_tags_kr.csv` | Not in the repo. Download `danbooru-tags-backslash-kr-<date>.csv` from [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr) (CC BY-SA 4.0) and run `uv run tools/convert-tags-kr.py <that.csv> out/danbooru_tags_kr.csv`. After replacing the file, bump `AC_DB_VER` in `web/js/autocomplete.js` so browsers drop the IndexedDB index built from the old file, and upload the CSV before the page JS. Format: optional header `name,category,post_count,description`, then one tag per line; Korean aliases go after `키워드:` inside the quoted description, comma-separated. Without the file, autocomplete is just off. |
 | Your model list | `web/js/config.js` | The committed file lists only Anima. Generate it from your own list (`export/model-list.yml`, or a separate deployment list) with `gen_models.py`. |
@@ -139,6 +139,13 @@ uv run --no-project --with numpy python export/pack_weights.py out/text_encoder/
 - **Keep the originals on the server.** The page validates its cache against the original's size, and downloads the original when the packed file is missing or damaged.
 - The page unpacks in a worker (`web/workers/unpack-worker.js`) while downloading and caches the unpacked bytes under the original name, so returning users download nothing again.
 - Do not use the server's gzip transfer (`Content-Encoding`) instead: the compressed length no longer matches the cached file, and every visit would download it again.
+
+**Downloading the weights from somewhere else first (optional).** `paths.mirror: https://huggingface.co/<account>/<repo>/resolve/<commit>/` makes the page fetch the large weights (`.bin`, `.data`, packed or not, of `te`, `adapter`, `vae` and the DiTs) from that address first. The `out/…` path is appended as is.
+
+- Graphs, manifests, the size check and the cache names still come from your server, so keep every file there. Visitors who already have the weights download nothing again.
+- A file missing on the mirror (404) is fetched from your server. If the mirror cannot be reached, sends nothing for 15 s, or sends a different size, the page uses your server until it is closed, and says so in the log.
+- The files must be the same bytes as on your server; only the size is compared. Pin a commit in the address so that a change in the repository cannot change your deployment.
+- [joykst96/anima-2b-webgpu-onnx](https://huggingface.co/joykst96/anima-2b-webgpu-onnx) holds the converted official models in this layout.
 
 ### Pixel head (optional)
 

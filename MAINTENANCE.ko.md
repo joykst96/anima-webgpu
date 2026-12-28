@@ -46,7 +46,7 @@ torch가 잡음을 만드는 방식(2.14.1, 헤더 `ATen/core/MT19937RNGEngine.h
 
 | 무엇 | 위치 | 채우는 법 |
 |---|---|---|
-| 모델 가중치·그래프 | `out/dit/`, `out/text_encoder/`, `out/adapter/`, `out/vae/` | 공식 배포본에서 '모델 변환'의 절차로 만듭니다(라이선스 조건 적용). |
+| 모델 가중치·그래프 | `out/dit/`, `out/text_encoder/`, `out/adapter/`, `out/vae/` | 공식 배포본에서 '모델 변환'의 절차로 만들거나, 변환해 둔 공식 모델을 [Hugging Face](https://huggingface.co/joykst96/anima-2b-webgpu-onnx)에서 받습니다(라이선스 조건 적용). |
 | 토크나이저 (선택) | `tokenizers/{qwen3,t5}/` | `export/prepare_tokenizers.py`. 없으면 Hugging Face Hub에서 받습니다. |
 | 태그 자동완성 데이터 (선택) | `out/danbooru_tags_kr.csv` | 레포에 없습니다. [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)(CC BY-SA 4.0)에서 `danbooru-tags-backslash-kr-<날짜>.csv`를 받아 `uv run tools/convert-tags-kr.py <받은.csv> out/danbooru_tags_kr.csv`로 만듭니다. 파일을 바꾸면 `web/js/autocomplete.js`의 `AC_DB_VER`를 올려 브라우저가 옛 파일로 만든 IndexedDB 인덱스를 버리게 하고, CSV를 페이지 JS보다 먼저 올립니다. 형식: (선택) 헤더 `name,category,post_count,description` 다음 한 줄에 태그 하나, 한글 별칭은 따옴표 친 설명 안의 `키워드:` 뒤에 콤마로 구분. 없으면 자동완성만 꺼집니다. |
 | 내 모델 목록 | `web/js/config.js` | 들어 있는 파일은 Anima만 담고 있습니다. 자기 목록(`export/model-list.yml` 또는 따로 둔 배포 목록)으로 `gen_models.py`를 돌려 만드세요. |
@@ -139,6 +139,13 @@ uv run --no-project --with numpy python export/pack_weights.py out/text_encoder/
 - **원본도 그대로 두세요.** 페이지가 원본의 크기로 캐시를 검증하고, 압축본이 없거나 손상됐으면 원본을 받습니다.
 - 페이지는 받으면서 워커(`web/workers/unpack-worker.js`)에서 풀고, 캐시에는 푼 내용을 원본 이름으로 넣습니다. 이미 받은 사용자는 다시 받지 않습니다.
 - 서버의 gzip 전송(`Content-Encoding`)으로 대신하지 마세요. 압축된 길이가 캐시 파일 크기와 달라 방문할 때마다 다시 받게 됩니다.
+
+**가중치를 다른 곳에서 먼저 받기(선택).** 모델 목록에 `paths.mirror: https://huggingface.co/<계정>/<저장소>/resolve/<커밋>/`을 적으면 큰 가중치(`te` · `adapter` · `vae` · DiT의 `.bin` · `.data`, 압축본 포함)를 그 주소에서 먼저 받습니다. `out/…` 경로가 주소 뒤에 그대로 붙습니다.
+
+- 그래프, manifest, 크기 확인, 캐시 이름은 그대로 자기 서버 것을 씁니다. 그래서 서버의 파일은 모두 남겨 두어야 하고, 이미 받은 방문자는 다시 받지 않습니다.
+- 그쪽에 없는 파일(404)은 그 파일만 서버에서 받습니다. 연결이 안 되거나, 15초 동안 아무것도 오지 않거나, 크기가 다르면 페이지를 닫을 때까지 서버에서 받고 로그에 남깁니다.
+- 서버와 바이트까지 같은 파일이어야 합니다(크기만 비교합니다). 저장소를 고쳐도 배포가 바뀌지 않게 주소를 커밋 해시로 고정하세요.
+- [joykst96/anima-2b-webgpu-onnx](https://huggingface.co/joykst96/anima-2b-webgpu-onnx)에 변환한 공식 모델이 이 구조로 있습니다.
 
 ### 픽셀 헤드 (선택)
 
