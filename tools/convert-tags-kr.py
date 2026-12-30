@@ -1,11 +1,11 @@
 # /// script
 # requires-python = ">=3.10"
 # ///
-"""태그 자동완성 데이터 변환: mengod-hf/danbooru-tags-kr → out/danbooru_tags_kr.csv 형식.
+"""태그 자동완성 데이터 변환: mengod-hf/danbooru-tags-kr → out/danbooru_tags_kr_<날짜>.csv 형식.
 
 원본: https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr
       (danbooru-tags-backslash-kr-<날짜>.csv — 소괄호 앞에 역슬래시가 붙은 변형. 지금 페이지 태그 표기와 같다)
-라이선스: 한글화 기여분은 CC BY-SA 4.0 (데이터셋의 LICENSE 파일). 변환본을 배포할 때도 같은 라이선스·출처를 따른다.
+라이선스: CC BY 4.0 (2026-12-25판, 데이터셋의 LICENSE 파일). 변환본을 배포할 때는 출처와 바꾼 내용을 밝히고, LICENSE에 적힌 상위 자료 고지를 함께 둔다.
 
 원본 한 줄:  tag,category,post_count,"[분류 > 하위] 설명. <키워드> 별칭1, 별칭2."
 변환 결과:   tag,category,post_count,"[분류 > 하위] 설명. 키워드: 별칭1, 별칭2"

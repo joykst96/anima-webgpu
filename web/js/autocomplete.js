@@ -6,16 +6,16 @@ import { handleWeightKey } from "./prompt-weight.js";
 import { escapeText, isComment, openRefBefore, tokenize } from "./vendor/wakaaka-text.js";
 
 // ═════════ 태그 자동완성 (Danbooru + 한글 alias, 전부 로컬) ═════════
-// 데이터: out/danbooru_tags_kr.csv (15.3만 행, mengod-hf/danbooru-tags-kr를 tools/convert-tags-kr.py로 변환). 프롬프트는 서버로 안 나감 — 검색은
+// 데이터: out/danbooru_tags_kr_<판 날짜>.csv (18.6만 행, mengod-hf/danbooru-tags-kr 2026-12-25판을 tools/convert-tags-kr.py로 변환). 프롬프트는 서버로 안 나감 — 검색은
 // 전부 브라우저 메모리에서 수행(이 페이지의 프롬프트 미전송 원칙 유지).
 // 파싱/인덱스 빌드는 Worker에서 1회 → IndexedDB 직렬화 → 재방문 시 즉시 로드.
 //   CSV 컬럼: [0]tag [1]카테고리 번호(무시) [2]post_count [3]"[분류] 설명… 키워드: 한글alias, …"
 //   영어: prefix 매칭. 한글: 2글자↑ bigram 역인덱스 → desc substring. pc 내림차순.
 // CSV 내용을 바꿀 때는 새 이름으로 올린다 — 서버가 CSV에 캐시 지정을 하지 않아 브라우저·Cloudflare가 옛 파일을 들고 있을 수 있고,
-// 그 사이 AC_DB_VER를 올린 페이지가 옛 데이터를 새 버전 캐시에 넣으면 계속 남는다. (v4 = mengod-hf 데이터, 이전 이름 danbooru_ko.csv)
-const AC_CSV_URL = "out/danbooru_tags_kr.csv";
+// 그 사이 AC_DB_VER를 올린 페이지가 옛 데이터를 새 버전 캐시에 넣으면 계속 남는다. 그래서 이름에 판 날짜를 붙인다.
+const AC_CSV_URL = "out/danbooru_tags_kr_20261225.csv";
 const AC_DB_NAME = "anima-tagac";
-const AC_DB_VER = 5; // 스키마·CSV 변경 시 올려서 캐시 무효화 (v3: type2 제거, tagNorm 추가, 신규 CSV / v4: mengod-hf/danbooru-tags-kr로 교체 / v5: 워커가 CSV 따옴표를 풂, CSV는 그대로)
+const AC_DB_VER = 6; // 스키마·CSV 변경 시 올려서 캐시 무효화 (v3: type2 제거, tagNorm 추가, 신규 CSV / v4: mengod-hf/danbooru-tags-kr로 교체 / v5: 워커가 CSV 따옴표를 풂, CSV는 그대로 / v6: 2026-12-25판)
 const AC_STORE = "index";
 
 // ── Worker: CSV 파싱 + 인덱스 빌드 (메인 비차단) ──

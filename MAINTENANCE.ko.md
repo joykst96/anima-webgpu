@@ -50,7 +50,7 @@ torch가 잡음을 만드는 방식(2.14.1, 헤더 `ATen/core/MT19937RNGEngine.h
 |---|---|---|
 | 모델 가중치·그래프 | `out/dit/`, `out/text_encoder/`, `out/adapter/`, `out/vae/` | 공식 배포본에서 '모델 변환'의 절차로 만들거나, 변환해 둔 공식 모델을 [Hugging Face](https://huggingface.co/joykst96/anima-2b-webgpu-onnx)에서 받습니다(라이선스 조건 적용). |
 | 토크나이저 (선택) | `tokenizers/{qwen3,t5}/` | `export/prepare_tokenizers.py`. 없으면 Hugging Face Hub에서 받습니다. |
-| 태그 자동완성 데이터 (선택) | `out/danbooru_tags_kr.csv` | 레포에 없습니다. [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)(CC BY-SA 4.0)에서 `danbooru-tags-backslash-kr-<날짜>.csv`를 받아 `uv run tools/convert-tags-kr.py <받은.csv> out/danbooru_tags_kr.csv`로 만듭니다. 파일을 바꾸면 `web/js/autocomplete.js`의 `AC_DB_VER`를 올려 브라우저가 옛 파일로 만든 IndexedDB 인덱스를 버리게 하고, CSV를 페이지 JS보다 먼저 올립니다. 형식: (선택) 헤더 `name,category,post_count,description` 다음 한 줄에 태그 하나, 한글 별칭은 따옴표 친 설명 안의 `키워드:` 뒤에 콤마로 구분. 없으면 자동완성만 꺼집니다. |
+| 태그 자동완성 데이터 (선택) | `out/danbooru_tags_kr_20261225.csv` | 레포에 없습니다. [mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr)(CC BY 4.0)에서 `danbooru-tags-backslash-kr-2026-12-25.csv`를 받아 `uv run tools/convert-tags-kr.py <받은.csv> out/danbooru_tags_kr_20261225.csv`로 만들고, 데이터셋의 `LICENSE`를 `out/danbooru_tags_kr.LICENSE.txt`로 함께 둡니다. 다른 판으로 바꿀 때는 **이름의 날짜도 바꿔** 새 파일로 올립니다(CSV에는 캐시 지정이 없어, 같은 이름으로 덮어쓰면 브라우저나 CDN에 남은 옛 파일로 인덱스를 만들 수 있습니다). 그리고 `web/js/autocomplete.js`의 `AC_CSV_URL`을 새 이름으로 고치고 `AC_DB_VER`를 올려 옛 파일로 만든 IndexedDB 인덱스를 버리게 합니다. CSV를 페이지 JS보다 먼저 올립니다. 형식: (선택) 헤더 `name,category,post_count,description` 다음 한 줄에 태그 하나, 한글 별칭은 따옴표 친 설명 안의 `키워드:` 뒤에 콤마로 구분. 없으면 자동완성만 꺼집니다. |
 | 내 모델 목록 | `web/js/config.js` | 들어 있는 파일은 Anima만 담고 있습니다. 자기 목록(`export/model-list.yml` 또는 따로 둔 배포 목록)으로 `gen_models.py`를 돌려 만드세요. |
 | 변환 매핑표 | `web/convert/anima2b.map.json`, `anima2b.wnn.map.json`(WebNN용) | 들어 있는 매핑표는 관리자의 템플릿 빌드에 맞춰져 있고, 변환기가 템플릿 해시를 확인합니다. 자기 빌드로 `export/make_convert_map.py`를 돌려 다시 만들고(WebNN용은 `--webnn`), 그 그래프를 템플릿으로 올리세요. |
 | 골든 기준 | `tools/golden.json` | 픽셀 해시는 빌드·ORT 버전·GPU·드라이버마다 다릅니다. 처음 실행할 때 직접 만드세요('개발·검증 도구' 참고). |
@@ -272,7 +272,7 @@ out/
 │                  (선택) SnapRef: qwen_image_vae_encoder_dyn32_2d_front.onnx + _back.onnx + .onnx.data
 ├── snapref-assets/ (선택) SnapRef: <어댑터 이름>.tgt.bin + .ref.bin + .json — out/dit/에는 그래프별 _srT·_srR 등과 .snapref_manifest.json
 ├── lllite/        (선택) 구도 제어: {any,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
-└── danbooru_tags_kr.csv  태그 자동완성 데이터
+└── danbooru_tags_kr_20261225.csv, danbooru_tags_kr.LICENSE.txt  (선택) 태그 자동완성 데이터와 그 라이선스
 ```
 
 - `deploy/`에 바로 쓸 수 있는 nginx 설정이 있습니다(`docker compose up -d`). 가중치·그래프는 1년 `immutable`, 페이지와 `js/`·`css/`·`workers/`는 `no-cache`입니다.
@@ -289,7 +289,7 @@ out/
 - `node tools/check.mjs` — 모델과 GPU 없이 도는 검사를 한 번에: JS 문법, 가리키는 파일(import · 워커 · HTML)이 있는지, 엔진 모듈이 화면을 직접 만지거나 화면 모듈이 엔진을 메인 스레드로 끌어오지 않는지, 아래의 `i18n-check`와 `spectrum-check`. 배포 전에 돌립니다. 그림이 맞는지는 보지 않습니다.
 - `node tools/i18n-check.mjs` — 화면 문구 검사([화면 언어](#화면-언어)). 생성 시험 도구는 한국어 로그를 읽으므로 `?lang=ko`로 연 페이지에서 돌립니다.
 - `tools/ui-snapshot.mjs` — 화면 스냅샷. 스타일·마크업을 정리한 전후로 화면이 같은지 봅니다: 요소마다 계산 스타일 전부와 위치를 저장해 두고(`u.save("before")`), 고친 뒤 `u.diff("before")`로 바뀐 요소와 속성을 받습니다. `u.fixtures()`가 평소 비어 있는 요소(큐·썸네일·자동완성·대화상자)를 채워 그 규칙들도 비교에 들어가게 합니다. 화면 폭마다(넓은 화면, 900px 이하) 따로 잽니다. `css/app.css`는 변환 페이지도 쓰므로 그쪽도 함께 봅니다.
-- `tools/convert-tags-kr.py` — 한글 Danbooru 태그 CSV([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))를 자동완성 형식(`out/danbooru_tags_kr.csv`)으로 바꿉니다. 표준 라이브러리만 씁니다: `uv run tools/convert-tags-kr.py <원본.csv> <출력.csv>`.
+- `tools/convert-tags-kr.py` — 한글 Danbooru 태그 CSV([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))를 자동완성 형식(`out/danbooru_tags_kr_<날짜>.csv`)으로 바꿉니다. 표준 라이브러리만 씁니다: `uv run tools/convert-tags-kr.py <원본.csv> <출력.csv>`.
 - `tools/profile.mjs` — 세션 프로파일링으로 커널별 GPU 시간.
 - `tools/graph/` — 그래프 분석·실험 스크립트(`info.py`, 실험용 `batch2.py`·`fuse_matmulnbits.py`·`split_context.py` 등, 각 파일 머리에 결과 기록). 페이지용 후처리(`xattn_compact.py`, `fp16_zones.py`)를 포함한 빌드 단계는 `export/`에 있습니다.
 - `tools/webnn/` — WebNN 경로 측정 도구(벤치 페이지, WebNN 플래그를 켠 Chrome 실행기)와, 페이지 안 WebNN 안내의 사진(`web/webnn-guide/img/`)을 다시 찍는 `webnn-guide-shots.mjs`.
