@@ -70,6 +70,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 - Paint directly on the picture. Paint a **region** and only that part is redrawn; use the **pen** to lay down colour and show the shape you want. Besides generated images, you can drop or paste a picture of your own.
 - **Object** tool: click an object to select it as the region (SAM 2.1). Clicking the same spot again switches to a candidate of another size, and the region can be grown by 0–64 px. It runs on the CPU by default, so it takes no GPU memory and works during generation. Advanced options can move it to the GPU.
 - **Sketch**: the model turns a rough drawing on a blank canvas into a picture.
+- **Compare** with the original: move the mouse across the result to wipe between the two, or hold "Original" to see only the original.
 - Denoise sets how much is redrawn. Shown only when the deployment includes the files (`export/lllite/`, `export/sam/`). The inpainting LLLite weights are under a non-commercial licence.
 
 **LoRA**

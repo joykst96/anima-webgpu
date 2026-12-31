@@ -9,6 +9,7 @@ import { initCustomUI } from "./custom-ui.js";
 import { clearOfficialTurboLora } from "./convert-run.js";
 import { downloadAllZip, initFolderMode, initLightbox } from "./gallery.js";
 import { cancelCurrent, runBatch } from "./queue.js";
+import { initCompare } from "./compare.js";
 import { initPresets } from "./presets.js";
 import { initLoraUI } from "./lora-ui.js";
 import { initSnaprefUI } from "./snapref-ui.js";
@@ -30,6 +31,7 @@ let gpuPreference = "high-performance"; // 고정 (GPU 선호도 UI 제거 — �
 renderSiteDefaults();
 
 initLightbox();
+initCompare();
 
 // ───────── 초기화 ─────────
 (async () => {

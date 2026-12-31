@@ -1,10 +1,11 @@
 // 생성 큐: 설정을 스냅샷해 넣고, 한 장씩 만들어(engine.js → generate.js) 캔버스 · 갤러리 · 폴더에 남긴다
 import { $t } from "./i18n.js";
+import { setBefore } from "./compare.js";
 import { $, log } from "./dom.js";
 import { cancelGenerate, finishJob, generate, loadState } from "./engine.js";
 import { drawImage } from "./engine-view.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
-import { applyInpaint } from "./inpaint-link.js";
+import { applyInpaint, inpaintBefore } from "./inpaint-link.js";
 import { inpaintSize, snapshotLllite } from "./lllite-state.js";
 import { lora } from "./lora.js";
 import { prepKey } from "./prep-gate.js";
@@ -103,6 +104,7 @@ function enqueueGenerate(expandFor = null) {
     pixelHead: settings.pixelHead,
     pixelDetile: settings.pixelDetile,
     snapref: snapshotSnapref(), // 참조 이미지(SnapRef): { refs: [{ image, mode }, …] } 또는 null
+    before: edit ? inpaintBefore() : null, // 인페인트 · 스케치: 결과와 견줄 원본
     lllite: snapshotLllite(), // 구도 제어(LLLite): [{ id, model, kind, source, strength, start, end }] 또는 null
     // LoRA는 현재 반영 상태를 그대로 씀(스냅샷 시점 lora.bin) — 별도 복사 불필요.
   };
@@ -199,25 +201,26 @@ async function runJob(job) {
   const made = await generate(job);
   if (!made) return;
   const { image, meta } = made,
-    { pxW, pxH, expanded } = job;
+    { pxW, pxH, expanded, before } = job;
   drawImage(image);
+  setBefore(before).catch(console.error);
   const cv = $("canvas");
   $("genStat").textContent = meta;
   if (!folderMode.active) {
     $("btnSave").disabled = false;
-    pushToGallery(cv, meta, expanded); // 스택에 썸네일 추가 (최신이 앞)
+    pushToGallery(cv, meta, expanded, before); // 스택에 썸네일 추가 (최신이 앞)
     return;
   }
   // 폴더 자동저장: 디스크에 쓰고 objectURL 썸네일. dataURL 미보관. 수동 저장 버튼은 계속 비활성(자동저장 안내 유지)
   try {
     const blob = await canvasToBlob(cv);
     const name = await saveBlobToFolder(blob);
-    pushToGalleryFromBlob(blob, pxW, pxH, `${meta} · ${name}`, name, expanded);
+    pushToGalleryFromBlob(blob, pxW, pxH, `${meta} · ${name}`, name, expanded, before);
     log($t("queue.saved", { name }), "ok");
   } catch (e) {
     // 쓰기 실패(권한 회수/용량 등): 세션 메모리로 폴백해 결과 유실 방지
     log($t("queue.folderSaveFailed", { error: e.message }), "err");
-    pushToGallery(cv, meta, expanded);
+    pushToGallery(cv, meta, expanded, before);
   }
 }
 // 생성 버튼 = 배치. 클릭 시점(사용자 의도 지점)에서 장수를 읽어 enqueueGenerate를

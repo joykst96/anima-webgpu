@@ -12,7 +12,7 @@ import { queueBusy } from "./queue-state.js";
 import { ditNeedsReload } from "./reload.js";
 import { settings } from "./settings.js";
 
-let given = null; // 엔진에 넘긴 것 { image, mask, grow }. 그림이 그대로면 편집 화면이 같은 Blob을 준다 → 재료를 다시 쓴다
+let given = null; // 엔진에 넘긴 것 { image, mask, grow, before }. 그림이 그대로면 편집 화면이 같은 Blob을 준다 → 재료를 다시 쓴다
 function clear() {
   if (!ll.inpaint.source) return;
   given = ll.inpaint.source = null;
@@ -48,6 +48,9 @@ async function applyInpaint() {
   return inpaintActive() && !!ditSessions[$("modelSel").value];
 }
 
+// 지금 놓은 인페인트의 원본(PNG Blob) — 결과와 견줄 때 쓴다. 없으면 null
+const inpaintBefore = () => given?.before ?? null;
+
 // 물건 선택(고급 옵션에서 CPU · GPU를 고른다). GPU면 생성 · 로드가 도는 동안 기다린다. 찾는 모델은 처음 클릭할 때 받는다
 const pickObject = (req, onProgress) => (settings.finder === "gpu" ? findOnGpu : findOnCpu)(req, onProgress);
 async function findOnGpu({ signal, ...req }, onProgress) {
@@ -80,4 +83,4 @@ function initInpaintLink() {
   document.addEventListener("anima:settings", () => kind !== settings.finder && ((kind = settings.finder), closeFinders()));
 }
 
-export { applyInpaint, initInpaintLink };
+export { applyInpaint, inpaintBefore, initInpaintLink };

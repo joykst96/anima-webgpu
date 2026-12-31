@@ -552,6 +552,15 @@
               <span class="wc-send-note" hidden>와카아카 와일드카드(<code>${이름}</code>)를 쓸 때만, 그 내용을 받아 오느라 유저 아이디와 와일드카드 ID가 와카아카로 나갑니다(펼치기는 이 브라우저에서 합니다).</span>
             </p>
           </div>
+          <!-- 원본과 비교: 인페인트 · 스케치로 만든 그림을 볼 때만 (js/compare.js) -->
+          <div id="cmpBox" class="cmp" hidden>
+            <canvas id="cmpBefore" aria-hidden="true"></canvas>
+            <div data-i18n-aria-label="compare.line" id="cmpLine" class="cmp-line" role="slider" tabindex="0" aria-label="원본과 결과의 경계" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span data-i18n="compare.before">원본</span><span data-i18n="compare.after">결과</span></div>
+          </div>
+          <div id="cmpTools" class="ip-zoom" hidden>
+            <button data-i18n="compare.hold" data-i18n-title="compare.holdTitle" id="btnBefore" class="btn-mini secondary" type="button" title="누르고 있는 동안 원본을 보여 줍니다">원본 보기</button>
+            <button data-i18n="compare.toggle" data-i18n-title="compare.toggleTitle" id="btnCompare" class="btn-mini secondary" type="button" aria-pressed="false" title="그림 위에서 마우스를 좌우로 움직이면 원본과 결과를 나눠 보여 줍니다">원본과 비교</button>
+          </div>
         </div>
         <!-- 인페인트 편집 화면: 켜지면 위의 그림 자리를 대신한다 (js/inpaint-editor.js) -->
         <div id="ipBox" class="ip">

@@ -1,12 +1,13 @@
 // 결과 갤러리·라이트박스·ZIP 저장·폴더 자동저장
 import { $t } from "./i18n.js";
+import { setBefore } from "./compare.js";
 import { $, askDialog, log } from "./dom.js";
 import { genQueue, jobState } from "./queue-state.js";
 import { acEscape } from "./autocomplete.js";
 import { showExpanded } from "./wildcard-ui.js";
 
 // ───────── 생성 결과 갤러리 (세션 메모리 — 새로고침 시 소멸) ─────────
-// 각 항목: { id, url(dataURL), w, h, meta, expanded(와일드카드를 펼친 프롬프트 또는 null) }. localStorage 미사용(아티팩트/프라이버시).
+// 각 항목: { id, url(dataURL), w, h, meta, expanded(와일드카드를 펼친 프롬프트 또는 null), before(인페인트 · 스케치의 원본 PNG Blob 또는 null) }. localStorage 미사용(아티팩트/프라이버시).
 const gallery = [];
 let galleryId = 0;
 
@@ -204,6 +205,7 @@ function showFromGallery(item) {
     if (!folderMode.active) $("btnSave").disabled = false;
     $("genStat").textContent = item.meta;
     showExpanded(item.expanded);
+    setBefore(item.before).catch(console.error);
     markActiveThumb(item.id);
   };
   const im2 = new Image();
@@ -350,7 +352,7 @@ function pushGalleryItem(item) {
 }
 
 // 일반 모드: 캔버스 내용을 dataURL로 세션 메모리에 보관.
-function pushToGallery(canvas, meta, expanded = null) {
+function pushToGallery(canvas, meta, expanded = null, before = null) {
   pushGalleryItem({
     id: ++galleryId,
     url: canvas.toDataURL("image/png"),
@@ -358,12 +360,13 @@ function pushToGallery(canvas, meta, expanded = null) {
     h: canvas.height,
     meta,
     expanded,
+    before,
   });
 }
 
 // 폴더 모드: 디스크에 쓴 blob의 objectURL을 썸네일 소스로 사용(dataURL 미보관).
 // fileName을 보관해 개별 삭제 시 디스크에서 제거한다.
-function pushToGalleryFromBlob(blob, w, h, meta, fileName, expanded = null) {
+function pushToGalleryFromBlob(blob, w, h, meta, fileName, expanded = null, before = null) {
   const objectUrl = URL.createObjectURL(blob);
   pushGalleryItem({
     id: ++galleryId,
@@ -374,6 +377,7 @@ function pushToGalleryFromBlob(blob, w, h, meta, fileName, expanded = null) {
     h,
     meta,
     expanded,
+    before,
   });
 }
 

@@ -4,6 +4,7 @@
 //   mask   PNG Blob — 같은 크기. 흰색 = 다시 그릴 곳(영역 + 펜으로 그린 곳), 검정 = 그대로 둘 곳. 스케치는 전부 흰색
 //   denoise 0보다 크고 1 이하
 //   grow   0~64 정수 — 엔진이 마스크를 이만큼(화소) 넓힌다. mask는 넓히지 않은 그대로다. 스케치는 0
+//   before PNG Blob — 결과와 견줄 원본(compare.js). 펜으로 그리기 전 그림이고, 스케치는 그린 것 자체다
 // 상태 둘: 편집 중인가(body.ip-on — 생성이 인페인트가 된다) · 편집 화면이 보이는가(.nx-stage.ip-editing — 아니면 결과 그림이 보인다)
 import { $t } from "./i18n.js";
 import { $, askDialog, log } from "./dom.js";
@@ -416,17 +417,22 @@ const toPng = (data) =>
     ctx(c).putImageData(data, 0, 0);
     c.toBlob((b) => (b ? ok(b) : no(new Error($t("gallery.toBlobFailed")))), "image/png");
   });
+const beforePng = new WeakMap(); // 원본 캔버스 → PNG Blob의 Promise. 펜으로 그린 것을 고쳐 가며 여러 번 만들어도 원본은 하나다
+function originalPng(src) {
+  if (!beforePng.has(src)) beforePng.set(src, toPng(pixels(src)));
+  return beforePng.get(src);
+}
 let made = null; // { rev, blobs } — 그림이 그대로면 같은 Blob을 다시 준다(엔진이 인코딩을 다시 하지 않게)
-// 지금 편집한 것 { image, mask, denoise, grow }. 편집 중이 아니거나 칠한 것이 없으면 null. 부른 순간의 그림을 쓴다
+// 지금 편집한 것 { image, mask, denoise, grow, before }. 편집 중이 아니거나 칠한 것이 없으면 null. 부른 순간의 그림을 쓴다
 async function inpaintValue() {
   if (!isPainted()) return null;
   const { denoise, rev } = ed,
     grow = ed.sketch ? 0 : ed.grow;
-  if (made?.rev !== rev) made = { rev, blobs: Promise.all(compose().map(toPng)) };
+  if (made?.rev !== rev) made = { rev, blobs: Promise.all([...compose().map(toPng), !ed.sketch && ed.hasPen ? originalPng(ed.src) : null]) };
   const mine = made;
   try {
-    const [image, mask] = await mine.blobs;
-    return { image, mask, denoise, grow };
+    const [image, mask, before] = await mine.blobs;
+    return { image, mask, denoise, grow, before: before ?? image };
   } catch (e) {
     if (made === mine) made = null;
     throw e;

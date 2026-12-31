@@ -2422,7 +2422,7 @@ body:not(.ip-on) :is(.ip-state, .ip-size-note, .ip-on-only),
 #ipPick {
   flex: 1 1 0;
 }
-:is(#ipPick, #ipMarks button)[aria-pressed="true"] {
+:is(#ipPick, #ipMarks button, #btnCompare)[aria-pressed="true"] {
   --_bg: var(--color-accent-subtle);
   --_bg-hover: var(--color-accent-subtle-hover);
   --_bg-press: var(--color-accent-subtle-hover);
@@ -2536,6 +2536,66 @@ body:not(.ip-on) :is(.ip-state, .ip-size-note, .ip-on-only),
   .ip-stage {
     height: 60dvh;
   }
+}
+
+/* ───────── 원본과 비교 (js/compare.js) ─────────
+   결과 그림(#canvas)과 같은 자리에 원본을 겹치고 경계선 왼쪽만 보인다. --cmp-ratio(가로 / 세로) · --cmp-at(0~1)은 compare.js가 넣는다 */
+.cmp {
+  --cmp-ratio: 1;
+  --cmp-at: 0.5;
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  cursor: ew-resize;
+}
+:is(.cmp, #cmpTools)[hidden] {
+  display: none;
+}
+.cmp > * {
+  --cmp-w: min(100cqw, 100cqh * var(--cmp-ratio)); /* 틀 가운데에 비율대로 들어간 그림의 폭 */
+  --cmp-x: calc(50cqw + (var(--cmp-at) - 0.5) * var(--cmp-w));
+  position: absolute;
+}
+.cmp > canvas {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  clip-path: inset(0 calc(100% - var(--cmp-x)) 0 0);
+}
+.cmp-line {
+  --cmp-h: calc(var(--cmp-w) / var(--cmp-ratio));
+  top: calc(50cqh - var(--cmp-h) / 2);
+  left: var(--cmp-x);
+  width: var(--border-width-thick);
+  height: var(--cmp-h);
+  translate: -50% 0;
+  background: var(--color-on-media);
+  box-shadow: 0 0 0 var(--border-width-thin) var(--color-scrim-media); /* 밝은 그림 위에서도 보이게 */
+}
+.cmp-line > span {
+  position: absolute;
+  top: var(--space-2);
+  padding: var(--space-0_5) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-scrim-media);
+  color: var(--color-on-media);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  user-select: none;
+}
+.cmp-line > :first-child {
+  right: calc(100% + var(--space-2));
+}
+.cmp-line > :last-child {
+  left: calc(100% + var(--space-2));
+}
+/* '원본 보기'를 누르고 있는 동안 */
+.cmp-whole > canvas {
+  clip-path: none;
+}
+.cmp-whole > .cmp-line {
+  display: none;
 }
 
 /* ───────── 넓은 화면: 왼쪽 열이 안에서 스크롤한다 ───────── */
