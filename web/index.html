@@ -1056,10 +1056,10 @@
           <input type="checkbox" id="advPixelHead" />
           <span>
             <b data-i18n="adv.pixelHead">픽셀 헤드 디코드</b> <span data-i18n="adv.fromNextLoad" class="adv-tag">다음 모델 로드부터</span>
-            <small data-i18n="adv.pixelHeadNote" id="advPixelHeadNote">이미지 변환을 VAE 대신 픽셀 헤드로 합니다(기본 켬). 끄면 VAE로 변환해 가는 무늬가 더 선명해지고, 생성 중 GPU 메모리가 약 4~5GB 더 듭니다(표준 커널 약 6GB → 10GB, WebNN 약 8.5GB → 13GB).</small>
+            <small data-i18n="adv.pixelHeadNote" id="advPixelHeadNote">이미지 변환을 VAE 대신 픽셀 헤드로 합니다(기본 켬). 끄면 VAE로 변환해 가는 무늬가 더 선명해지고, 생성 중 GPU 메모리가 더 듭니다(표준 커널 약 6GB → 10GB, WebNN 약 8.5GB → 10.5GB).</small>
             <details class="adv-more">
               <summary data-i18n="adv.details">자세히</summary>
-              <small data-i18n="adv.pixelHeadDetail">이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 이 페이지의 메모리 안내는 픽셀 헤드를 켠 상태가 기준입니다 — 1024² 생성 중 GPU 메모리 최대치가 표준 커널 '빠르게' 약 6GB · '표준' 약 7GB, WebNN fp16 약 8.5~9GB · int8 약 7GB입니다(RTX 5070 Ti에서 잰 값, 다른 프로그램이 쓰는 약 0.8GB 포함). 끄고 VAE로 변환하면 각각 약 10GB · 10.5GB · 13GB · 11.5GB로 올라가고, 표준 커널에서는 변환이 0.1초에서 1초 가까이로 늘어납니다. 대신 레이스·망사·스크린톤 같은 가는 무늬는 VAE가 더 선명합니다. 헤드 파일(약 90MB)을 한 번 내려받고, 다음 모델 로드부터 적용됩니다.</small>
+              <small data-i18n="adv.pixelHeadDetail">이미지 변환을 VAE 대신 작은 픽셀 헤드로 합니다. 이 페이지의 메모리 안내는 픽셀 헤드를 켠 상태가 기준입니다 — 1024² 생성 중 GPU 메모리 최대치가 표준 커널 '빠르게' 약 6GB · '표준' 약 7GB, WebNN fp16 약 8.5~9GB · int8 약 7GB입니다(RTX 5070 Ti에서 잰 값, 다른 프로그램이 쓰는 약 0.8GB 포함). 끄고 VAE로 변환하면 각각 약 10GB · 10.5GB · 10.5GB · 8.5GB로 올라가고, 표준 커널에서는 변환이 0.1초에서 1초 가까이로 늘어납니다. 대신 레이스·망사·스크린톤 같은 가는 무늬는 VAE가 더 선명합니다. 헤드 파일(약 90MB)을 한 번 내려받고, 다음 모델 로드부터 적용됩니다.</small>
             </details>
           </span>
         </label>

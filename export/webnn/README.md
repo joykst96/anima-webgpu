@@ -30,7 +30,8 @@ ComfyUI portable 루트에서(운영 빌드와 같은 환경):
 | `…_{wnnd,wnndr}n.onnx`(일반·슬롯, `.manifest.json`, 슬롯은 `.lora_manifest.json`) | 위 그래프에 NegPip 입력(`context_v` — value용 context, `add_negpip.py`)을 넣은 것. 있으면 페이지가 이쪽을 먼저 쓴다. 샤드는 공유 |
 | `…_sp.onnx`(위 여덟 그래프 모두) | Spectrum 특징 출력을 더한 본체. 있으면 페이지가 이쪽을 올린다(샤드·manifest는 원래 그래프 것) |
 | `…_q8a4fns_wnnd_head.onnx` + `.data`, `…_headk.onnx` | Spectrum 머리와 가중합 머리(fp16, 변형마다 하나, LoRA와 무관). fp16·int8 본체가 같이 쓴다 |
-| `out\vae\<vae>_wnn16.onnx` | `<운영 VAE 그래프>_wnn16.onnx` (`loader.js loadWebnnVae`) — 원래 동적 그래프라 해상도마다 다시 만든다 |
+| `out\vae\<vae>_{head,tail}_wnn16.onnx` | `<운영 VAE 그래프>_{head,tail}_wnn16.onnx` (`webnn-dit.js loadWebnnVae`) — head 한 번 + tail 띠. `split_vae.py`의 `_head`·`_tail`이 있을 때 만든다. 해상도마다 세션을 다시 만든다 |
+| `out\vae\<vae>_wnn16.onnx` | `<운영 VAE 그래프>_wnn16.onnx` — 위 둘이 없을 때 한 번에 돌리는 그래프(1024²에서 GPU 메모리 약 2GB 더) |
 
 - 베이스와 Turbo를 둘 다 만든다(변형당 샤드 fp16 약 3.6GB + int8 약 2.0GB). 네 번째 인자 `base` / `turbo`로 하나만 고를 수 있다.
 - 해상도 전환: 페이지가 세션을 내린 뒤 가중치를 OPFS 캐시에서 다시 읽어 새 크기로 만든다(약 12초, 다운로드 없음 — `loader.js resizeWebnnDit`).

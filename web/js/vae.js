@@ -68,13 +68,69 @@ function planStrips(H, W) {
   }
 }
 
+// WebNN VAE의 띠: 세션이 크기 고정이라 모든 띠의 입력 높이(hin)를 같게 잡고, 양 끝 띠는 바깥쪽 halo가 없는 만큼 코어를 넓힌다.
+// DirectML은 tail이 쓰는 메모리를 계단식으로 잡는다(입력 면적 7,168 이하 +1.2GB · 12,288 이하 +2.2GB · 1024² 통째 +4.3GB, 2027-01-01 RTX 5070 Ti 실측).
+// 그래서 작은 칸에 맞추되, 폭이 넓어 띠가 너무 얇아지면(halo만 계산하게 된다) 다음 칸을 쓴다. 1024² = 56행 띠 4개.
+const WEBNN_STRIP_AREAS = [56 * 128, 96 * 128];
+const WEBNN_MIN_ROWS = 47; // 1216×832(폭 152)가 작은 칸에 들어가는 높이
+function planWebnnStrips(H, W) {
+  let rows = Math.floor(WEBNN_STRIP_AREAS[0] / W);
+  if (rows < WEBNN_MIN_ROWS) rows = Math.max(WEBNN_MIN_ROWS, Math.floor(WEBNN_STRIP_AREAS[1] / W));
+  if (H <= rows) return [[0, H, 0, H]];
+  const over = 2 * VAE_HALO,
+    n = Math.ceil((H - over) / (rows - over)),
+    hin = Math.ceil((H + over * (n - 1)) / n),
+    strips = [];
+  for (let k = 0, y0 = 0; k < n; k++) {
+    const i0 = Math.min(k * (hin - over), H - hin),
+      y1 = k === n - 1 ? H : i0 + hin - VAE_HALO;
+    strips.push([y0, y1, i0, i0 + hin]);
+    y0 = y1;
+  }
+  return strips;
+}
+
+// mid(head 출력, 1·C·1·H·W)를 띠마다 잘라 tail로 돌리고 코어만 이어 붙인다. 반환 fp32 (1,3,8H,8W).
+async function runTail(tail, mid, H, W, strips) {
+  const A = mid.data,
+    C = mid.dims[1];
+  const midName = tail.inputNames.find((n) => n !== "latent");
+  const Wp = W * 8,
+    img = new Float32Array(3 * H * 8 * Wp);
+  for (const [y0, y1, i0, i1] of strips) {
+    const hin = i1 - i0;
+    const crop = new Float32Array(C * hin * W);
+    for (let c = 0; c < C; c++) crop.set(A.subarray(c * H * W + i0 * W, c * H * W + i1 * W), c * hin * W);
+    const midT = new ort.Tensor("float32", crop, [1, C, 1, hin, W]);
+    const zeros = HAS_F16 ? new Float16Array(LAT_C * hin * W) : new Uint16Array(LAT_C * hin * W);
+    const shapeT = new ort.Tensor("float16", zeros, [1, LAT_C, 1, hin, W]); // tail은 latent를 Shape로만 읽음
+    const to = await tail.run({ [midName]: midT, latent: shapeT });
+    const part = to[Object.keys(to)[0]].data,
+      skip = (y0 - i0) * 8,
+      rows = (y1 - y0) * 8;
+    for (let ch = 0; ch < 3; ch++)
+      img.set(part.subarray((ch * hin * 8 + skip) * Wp, (ch * hin * 8 + skip + rows) * Wp), (ch * H * 8 + y0 * 8) * Wp);
+    disposeTensor(midT);
+    disposeTensor(shapeT);
+    disposeRun(to);
+  }
+  return img;
+}
+
 // xf: fp32 latent (LAT_C·H·W). 반환 img는 fp32 (1,3,8H,8W) [-1,1]. 판독 후 release()로 텐서를 반환한다.
 async function decodeLatent(xf, H, W) {
   const vaeIn = makeF16Tensor(xf, [1, LAT_C, 1, H, W]);
-  // WebNN VAE(webnn-dit.js loadWebnnVae): 그 크기 전용 fp16 그래프를 한 번에 돌린다. 실행이 실패하면 내리고 아래 WebGPU 경로로 디코드한다.
+  // WebNN VAE(webnn-dit.js loadWebnnVae): 그 크기 전용 fp16 세션. 분할 그래프로 올렸으면(wn.strips) head 한 번 + tail 띠, 아니면 한 번에 돌린다. 실행이 실패하면 내리고 아래 WebGPU 경로로 디코드한다.
   const wn = sess.vaeWebnn;
   if (wn && wn.lat.h === H && wn.lat.w === W) {
     try {
+      if (wn.strips) {
+        const ho = await wn.head.run({ latent: vaeIn });
+        const img = await runTail(wn.tail, ho[wn.head.outputNames[0]], H, W, wn.strips);
+        disposeRun(ho);
+        disposeTensor(vaeIn);
+        return { img, release() {} };
+      }
       const vo = await wn.run({ latent: vaeIn });
       return {
         img: vo[wn.outputNames[0]].data,
@@ -101,32 +157,10 @@ async function decodeLatent(xf, H, W) {
     };
   }
   const head = await runHead(vaeIn, H, W);
-  const mid = head.mid;
-  const A = mid.data,
-    C = mid.dims[1];
-  const midName = sess.vaeTail.inputNames.find((n) => n !== "latent");
-  const Wp = W * 8,
-    img = new Float32Array(3 * H * 8 * Wp);
-  for (const [y0, y1, i0, i1] of planStrips(H, W)) {
-    const hin = i1 - i0;
-    const crop = new Float32Array(C * hin * W);
-    for (let c = 0; c < C; c++) crop.set(A.subarray(c * H * W + i0 * W, c * H * W + i1 * W), c * hin * W);
-    const midT = new ort.Tensor("float32", crop, [1, C, 1, hin, W]);
-    const zeros = HAS_F16 ? new Float16Array(LAT_C * hin * W) : new Uint16Array(LAT_C * hin * W);
-    const shapeT = new ort.Tensor("float16", zeros, [1, LAT_C, 1, hin, W]); // tail은 latent를 Shape로만 읽음
-    const to = await sess.vaeTail.run({ [midName]: midT, latent: shapeT });
-    const part = to[Object.keys(to)[0]].data,
-      skip = (y0 - i0) * 8,
-      rows = (y1 - y0) * 8;
-    for (let ch = 0; ch < 3; ch++)
-      img.set(part.subarray((ch * hin * 8 + skip) * Wp, (ch * hin * 8 + skip + rows) * Wp), (ch * H * 8 + y0 * 8) * Wp);
-    disposeTensor(midT);
-    disposeTensor(shapeT);
-    disposeRun(to);
-  }
+  const img = await runTail(sess.vaeTail, head.mid, H, W, planStrips(H, W));
   disposeTensor(vaeIn);
   head.release();
   return { img, release() {} };
 }
 
-export { decodeLatent, planStrips };
+export { decodeLatent, planStrips, planWebnnStrips };

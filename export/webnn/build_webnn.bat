@@ -16,6 +16,8 @@ REM                                     slot graphs are rewritten graph-only wit
 REM    -> ..._sp.onnx (all eight)                    same graphs + the Spectrum feature output
 REM  VAE  : vae_fp16 (all) on the existing dynamic decoder graph
 REM         -> <vae>_wnn16.onnx (graph only, shares the original <vae>.onnx.data)
+REM         -> <vae>_head_wnn16.onnx, <vae>_tail_wnn16.onnx from the split_vae.py graphs: the page
+REM            runs the tail in strips with these (about 2 GB less GPU memory at 1024x1024)
 REM
 REM  There is no WebNN-specific exporter. The DiT step runs the same
 REM  export\export_dit.py as the WebGPU build (build_dit.bat) with different
@@ -88,6 +90,14 @@ if exist "%VAE%" (
   echo --- [VAE] vae_fp16 all ^(graph only^) ---
   %PY% -I "%WN%vae_fp16.py" "%VAE%" "%VAE:~0,-5%_wnn16.onnx" all latent
   if errorlevel 1 exit /b 1
+  for %%G in (head tail) do (
+    if exist "%VAE:~0,-5%_%%G.onnx" (
+      %PY% -I "%WN%vae_fp16.py" "%VAE:~0,-5%_%%G.onnx" "%VAE:~0,-5%_%%G_wnn16.onnx" all "*"
+      if errorlevel 1 exit /b 1
+    ) else (
+      echo [SKIP] %VAE:~0,-5%_%%G.onnx not found - run export\split_vae.py first, then rerun
+    )
+  )
 ) else (
   echo [SKIP] VAE graph not found: %VAE%
   echo        Build it with the WebGPU pipeline first, then rerun or run vae_fp16.py by hand.
@@ -102,7 +112,7 @@ echo    ..._wnndn, ..._wnndrn       the same with the NegPip input ^(+ manifests
 echo    ..._q8a4fnLs_wnnd*.onnx     LoRA slot graphs ^(+ .manifest.json + .lora_manifest.json^)
 echo    ..._sp.onnx ^(all^)           Spectrum main graphs ^(use the manifests of the graphs above^)
 echo    ..._q8a4fns_wnnd_head.onnx  + .data, ..._headk.onnx   Spectrum heads
-echo    %VAE:~0,-5%_wnn16.onnx  ^(shares %VAE%.data^)
+echo    %VAE:~0,-5%_wnn16.onnx, _head_wnn16.onnx, _tail_wnn16.onnx  ^(share %VAE%.data^)
 echo  The zero .lora.bin files are not deployed ^(the page builds them^).
 echo  The intermediate export in %WORKDIR%\ ^(about 8GB per variant^) can be deleted.
 echo ============================================================

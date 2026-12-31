@@ -13,6 +13,7 @@ import { checkPrep } from "./prep-gate.js";
 import { ditMeta, ditSessions, sess } from "./sessions.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
 import { snaprefBins, snaprefWanted } from "./snapref-state.js";
+import { planWebnnStrips } from "./vae.js";
 import { baseName, cacheTally, logTally } from "./weights.js";
 
 // ── 세션 만들기 (공통) ──
@@ -98,30 +99,48 @@ async function loadSpectrumHead(headUrl, ctx, io, dims) {
 // ORT가 세션 생성 때 fp16으로 접는다 → 추가 다운로드는 그래프 0.8MB뿐. WebNN은 정적 shape만 받아 freeDimensionOverrides로 크기를 고정한다.
 // 1024² 실측(2026-11-13, RTX 5070 Ti, Chrome 157 플래그): WebGPU fp32 742ms·일시 VRAM +7~8GB → WebNN fp16 111ms. fp32 대비 PSNR 67.7dB.
 // 실패하면 null → vae.js가 기존 WebGPU 경로로 디코드한다. DiT와 다른 ORT 인스턴스("vae")에 올린다(ort.js loadOrtWebnn 주석).
+//
+// 분할 그래프(<vae>_head_wnn16.onnx · <vae>_tail_wnn16.onnx = split_vae.py 산출물을 같은 방법으로 바꾼 것)가 있으면 head 한 번 + tail 띠로 돌린다.
+// DirectML은 첫 실행 때 잡은 버퍼를 세션이 살아 있는 동안 놓지 않아, 통째로 돌리면 1024²에서 4.3GB가 계속 잡혀 있다.
+// 띠 4개면 2.3GB, 시간은 0.11 → 약 0.25초, fp32 대비 오차는 같다(2027-01-01 실측). 분할 그래프가 없으면 종전대로 _wnn16 하나로 한 번에.
 async function loadWebnnVae(url, lat) {
-  const gUrl = url.replace(/\.onnx$/, "_wnn16.onnx");
+  const file = (sfx) => url.replace(/\.onnx$/, sfx + "_wnn16.onnx"),
+    split = [file("_head"), file("_tail")];
+  const made = [];
   try {
-    if (!(await serverIO.has(gUrl))) {
+    const strips = (await Promise.all(split.map(serverIO.has))).every(Boolean) ? planWebnnStrips(lat.h, lat.w) : null;
+    if (!strips && !(await serverIO.has(file("")))) {
       log($t("loader.vaeWebnnNoGraph"), "dim");
       return null;
     }
     const hits = cacheTally();
-    const [graph, data] = await Promise.all([gUrl, url + ".data"].map((u) => serverIO.bytes(u, undefined, hits)));
+    const [data, ...graphs] = await Promise.all([url + ".data", ...(strips ? split : [file("")])].map((u) => serverIO.bytes(u, undefined, hits)));
     logTally("vae (WebNN)", hits);
     const ortW = await loadOrtWebnn("vae");
-    const s = await withTimeout(
-      ortW.InferenceSession.create(graph, {
-        executionProviders: [webnnEp()],
-        externalData: [{ path: baseName(url) + ".data", data }],
-        freeDimensionOverrides: { lat_h: lat.h, lat_w: lat.w },
-      }),
-      SMALL_TIMEOUT_MS,
-      $t("loader.sessionTimeout"),
-    );
+    const create = async (graph, h) => {
+      const s = await withTimeout(
+        ortW.InferenceSession.create(graph, {
+          executionProviders: [webnnEp()],
+          externalData: [{ path: baseName(url) + ".data", data }],
+          freeDimensionOverrides: { lat_h: h, lat_w: lat.w },
+        }),
+        SMALL_TIMEOUT_MS,
+        $t("loader.sessionTimeout"),
+      );
+      made.push(s);
+      return s;
+    };
+    let s = await create(graphs[0], lat.h);
+    if (strips) {
+      const head = s,
+        tail = await create(graphs[1], strips[0][3] - strips[0][2]); // 띠 높이는 모두 같다
+      s = { head, tail, strips, release: () => Promise.all([head.release(), tail.release()]) };
+    }
     s.lat = { ...lat };
-    log($t("loader.vaeWebnnOk", { v: lat.w * 8, v2: lat.h * 8 }), "ok");
+    log($t("loader.vaeWebnnOk", { v: lat.w * 8, v2: lat.h * 8 }) + (strips?.length > 1 ? $t("loader.vaeWebnnStrips", { n: strips.length }) : ""), "ok");
     return s;
   } catch (e) {
+    made.forEach((s) => s.release().catch(() => {}));
     console.error(e);
     log($t("loader.vaeWebnnUnavailable", { error: e.message }), "err");
     return null;

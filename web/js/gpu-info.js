@@ -23,12 +23,13 @@ const saved = Object.entries(PACK_SAVES).reduce((sum, [k, gb]) => sum + (PATHS.p
 const downNote = (kind) => $t("gpuInfo.downloadNote", { gb: (SIZE[kind].first - saved).toFixed(1), more: SIZE[kind].more });
 // 생성 중 GPU 메모리 최대치(GB). 2026-12-01 RTX 5070 Ti(16GB) · 1024² · nvidia-smi 전체 사용량(다른 프로그램 약 0.8GB 포함)으로 잰 값을 반올림했다.
 // pixel = 픽셀 헤드 디코드(기본값), vae = 픽셀 헤드를 끄고 VAE로 디코드. webnn-guide · 고급 옵션 · README의 값과 같다.
-//   표준 커널 '빠르게' 6.1 / 10.2 · '표준' 6.9 / 10.4 · WebNN fp16 Turbo 8.5(베이스 CFG 5는 9.0) / 13.2 · WebNN int8 6.9 / 11.5
+//   표준 커널 '빠르게' 6.1 / 10.2 · '표준' 6.9 / 10.4 · WebNN fp16 Turbo 8.5(베이스 CFG 5는 9.0) / 10.2 · WebNN int8 6.9 / 8.6
+//   (WebNN의 vae는 VAE를 띠로 돌리는 값, 2027-01-01. 분할 그래프가 없는 서버에서 한 번에 돌리면 13.2 / 11.5)
 const VRAM = {
   fast: { pixel: "6", vae: "10" },
   standard: { pixel: "7", vae: "10.5" },
-  fp16: { pixel: "8.5~9", vae: "13" },
-  int8: { pixel: "7", vae: "11.5" },
+  fp16: { pixel: "8.5~9", vae: "10.5" },
+  int8: { pixel: "7", vae: "8.5" },
 };
 // 디코드 방식: 모델이 올라와 있으면 실제로 쓰는 쪽(특징 출력을 붙여 올렸고 헤드가 있는가 — advanced.js와 같은 판단), 아니면 설정
 const pixelOn = (dit) => (dit ? !!(dit.outputNames?.includes(PIXEL_FEAT) && sess.pixelHead) : settings.pixelHead);

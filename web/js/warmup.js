@@ -10,6 +10,7 @@ import { emit, log } from "./host.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { disposeRun, makeF16Tensor, tensorPool } from "./ort.js";
 import { sess } from "./sessions.js";
+import { decodeLatent } from "./vae.js";
 
 const WARMUP = { h: 32, w: 32 }; // latent 32×32 = 256px
 async function warmup(label) {
@@ -50,7 +51,10 @@ async function warmup(label) {
       // lat을 넘기면 헤드의 Reshape가 실패해 워밍업이 매번 건너뛰어졌다(2026-12-02 고침)
       await run(sess.pixelHead, { feat: ditOut[PIXEL_FEAT], latent: ditLat });
     } else {
-      if (sess.vaeWebnn) await run(sess.vaeWebnn, { latent: zeroLat(sess.vaeWebnn.lat) });
+      if (sess.vaeWebnn) {
+        const { h, w } = sess.vaeWebnn.lat;
+        (await decodeLatent(new Float32Array(LAT_C * h * w), h, w)).release();
+      }
       if (sess.vaeHead) {
         const ho = await run(sess.vaeHead, { latent: lat });
         const midName = sess.vaeTail.inputNames.find((n) => n !== "latent");

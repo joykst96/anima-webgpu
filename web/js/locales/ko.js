@@ -272,6 +272,7 @@ export default {
   "loader.modelReady": "{label} 준비됨",
   "loader.vaeWebnnNoGraph": "vae WebNN 그래프가 서버에 없음 — VAE는 기존 경로(WebGPU)",
   "loader.vaeWebnnOk": "vae OK (WebNN · fp16 · {v}×{v2} 전용)",
+  "loader.vaeWebnnStrips": " · 띠 {n}개",
   "loader.vaeWebnnUnavailable": "vae WebNN 사용 불가 — {error}. VAE는 기존 경로(WebGPU)",
   "loader.vaeSplit": "vae 분할 그래프(head/tail) 사용 — 고해상도는 띠 단위 디코드",
   "loader.refSessionName": "dit:{key}:참조",

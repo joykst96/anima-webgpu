@@ -1,8 +1,10 @@
 # VAE 디코더 그래프를 fp16 계산으로 바꾼다 — 그래프만 바꾸고 가중치는 그대로(fp32 initializer에 Cast를 걸면 ORT가 세션 생성 때 접는다).
-#   python -I export/webnn/vae_fp16.py <src.onnx> <dst.onnx> <conv|all|nonorm> <데이터 입력 이름,...>
+#   python -I export/webnn/vae_fp16.py <src.onnx> <dst.onnx> <conv|all|nonorm> <데이터 입력 이름,... | *(전부)>
 #
 # WebNN 빌드 단계 (build_webnn.bat이 부른다, 2026-11-13): 전체 동적 그래프를 all로 바꾼 <vae>_wnn16.onnx를 webnn-dit.js loadWebnnVae가 올린다.
 #   python -I export/webnn/vae_fp16.py out/vae/<vae>.onnx out/vae/<vae>_wnn16.onnx all latent
+#   분할 그래프(split_vae.py의 _head · _tail)도 같은 방법으로 바꾼 <vae>_{head,tail}_wnn16.onnx가 있으면 페이지는 tail을 띠로 돌린다(2027-01-01).
+#   python -I export/webnn/vae_fp16.py out/vae/<vae>_tail.onnx out/vae/<vae>_tail_wnn16.onnx all *
 #   DirectML(=Chrome WebNN)에서는 fp16이 빠르다: 1024² WebGPU fp32 742ms → WebNN fp16 111ms, fp32 대비 PSNR 67.7dB, 넘침 없음.
 #
 # WebGPU 경로에는 쓰지 않는다 — 분할 그래프(tail)로 해 본 실험 (2026-10-27, 예: ... _tail.onnx tail_all.onnx all add_257):
@@ -18,9 +20,9 @@
 import sys, collections, onnx
 from onnx import helper, TensorProto
 src, dst, mode = sys.argv[1], sys.argv[2], sys.argv[3]
-data_inputs = sys.argv[4].split(",")
 m = onnx.load(src, load_external_data=False)
 g = m.graph
+data_inputs = [i.name for i in g.input] if sys.argv[4] == "*" else sys.argv[4].split(",")
 init = {t.name: t for t in g.initializer}
 F32, F16 = TensorProto.FLOAT, TensorProto.FLOAT16
 dtype = {i.name: i.type.tensor_type.elem_type for i in g.input}

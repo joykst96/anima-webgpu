@@ -272,6 +272,7 @@ export default {
   "loader.modelReady": "{label} ready",
   "loader.vaeWebnnNoGraph": "No vae WebNN graph on the server — the VAE uses the WebGPU path",
   "loader.vaeWebnnOk": "vae OK (WebNN · fp16 · {v}×{v2} only)",
+  "loader.vaeWebnnStrips": " · {n} strips",
   "loader.vaeWebnnUnavailable": "vae WebNN unavailable — {error}. The VAE uses the WebGPU path",
   "loader.vaeSplit": "Using split vae graphs (head/tail) — high resolutions decode in strips",
   "loader.refSessionName": "dit:{key}:ref",

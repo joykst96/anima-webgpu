@@ -188,7 +188,7 @@
         <h2 data-i18n="need.heading">준비</h2>
         <ul>
           <li data-i18n-html="need.browser"><b>Windows의 Chrome · Edge · 웨일.</b> Chrome과 Edge는 159, 웨일은 5.41에서 확인했습니다. 다른 브라우저를 쓰더라도 Windows에 들어 있는 Edge로 만들면 됩니다.</li>
-          <li data-i18n-html="need.memory"><b>GPU 메모리 8GB 이상.</b> WebNN은 생성 중 GPU 메모리를 약 8.5~9GB 씁니다(int8 가중치는 약 7GB). 픽셀 헤드 디코드(기본값)를 켠 1024² 기준이고, 끄고 VAE로 변환하면 약 13GB(int8 약 11.5GB)입니다. <b>8GB 그래픽카드는 int8 가중치를 고르세요</b> — 16GB 카드에서 8GB를 흉내 내 재면 int8은 속도가 그대로였고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에서는 권하지 않습니다.</li>
+          <li data-i18n-html="need.memory"><b>GPU 메모리 8GB 이상.</b> WebNN은 생성 중 GPU 메모리를 약 8.5~9GB 씁니다(int8 가중치는 약 7GB). 픽셀 헤드 디코드(기본값)를 켠 1024² 기준이고, 끄고 VAE로 변환하면 약 10.5GB(int8 약 8.5GB)입니다. <b>8GB 그래픽카드는 int8 가중치를 고르세요</b> — 16GB 카드에서 8GB를 흉내 내 재면 int8은 속도가 그대로였고(Turbo 약 4.4초) fp16은 한 장에 2분이 넘었습니다. 실제 8GB 카드로 잰 값은 아닙니다. 8GB보다 작은 그래픽카드에서는 권하지 않습니다.</li>
           <li data-i18n-html="need.download"><b>추가 다운로드.</b> WebNN 전용 가중치를 처음 한 번 따로 받습니다 — fp16 약 3.7GB, int8 약 2GB. 바로 가기로 연 창은 저장 공간을 따로 쓰기 때문에, 이미 쓰던 모델도 처음 한 번은 새로 받습니다(fp16이면 모두 약 5GB). 받은 뒤에는 남습니다.</li>
         </ul>
       </div>
