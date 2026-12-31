@@ -2,6 +2,7 @@
 // 설정은 settings.js에 저장되고, 실제 반영은 모델 로드 시점(loader.js loadAll — 상주 DiT의 요청 모드와 다르면 다시 올림).
 import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
+import { PATHS } from "./config.js";
 import { ditSessions, loadAll, loadState, sess } from "./engine.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { HAS_WEBNN } from "./caps.js";
@@ -59,11 +60,13 @@ function refresh() {
   // 저VRAM 모드는 WebGPU 세션(표준·빠르게)에만 적용된다 (sessions.js lowVramBeforeVae)
   $("advLowVram").checked = settings.lowVram;
   if (settings.lowVram && dit && dit.staticLat) status += $t("advanced.lowVramWebnn");
+  for (const r of dlg.querySelectorAll('input[name="finder"]')) r.checked = r.value === settings.finder;
   $("advStatus").textContent = status;
 }
 
 function initAdvanced() {
   const dlg = $("advDialog");
+  $("advFinder").hidden = !PATHS.objects;
   $("btnAdvanced").onclick = () => {
     refresh();
     dlg.showModal();
@@ -71,6 +74,7 @@ function initAdvanced() {
   dlg.addEventListener("change", (e) => {
     if (e.target.name === "precision") settings.precision = e.target.value;
     else if (e.target.name === "webnnWeights") settings.webnnWeights = e.target.value;
+    else if (e.target.name === "finder") settings.finder = e.target.value;
     else if (e.target.id === "advEasyCache") settings.easyCache = e.target.checked;
     else if (e.target.id === "advSpectrum") settings.spectrum = e.target.checked;
     else if (e.target.id === "advLowVram") settings.lowVram = e.target.checked;

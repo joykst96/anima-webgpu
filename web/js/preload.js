@@ -2,7 +2,7 @@
 // 도는 동안 설정이 또 바뀌면 바로 그만두게 하고 새 설정으로 다시 시킨다. 생성을 누르면 엔진이 하던 준비를 이어받는다(구성이 같을 때).
 import { $ } from "./dom.js";
 import { ditSessions, loadState, prepare, stopPrepare } from "./engine.js";
-import { snapshotLllite } from "./lllite-state.js";
+import { inpaintSize, snapshotLllite } from "./lllite-state.js";
 import { prepKey } from "./prep-gate.js";
 import { queueBusy } from "./queue-state.js";
 import { ditNeedsReload } from "./reload.js";
@@ -15,10 +15,11 @@ let asked = null, // 마지막으로 시켰거나 생성한 구성(prepKey) — 
 
 // 지금 화면의 설정으로 만들 장 가운데 준비에 필요한 것. 만들 수 없는 크기면 null (queue.js enqueueGenerate와 같은 기준)
 function nextJob() {
-  const pxW = +$("width").value,
-    pxH = +$("height").value;
+  const edit = inpaintSize(),
+    pxW = edit?.width ?? +$("width").value,
+    pxH = edit?.height ?? +$("height").value;
   if (pxW % 16 || pxH % 16 || Math.max(pxW, pxH) > 2048 || Math.min(pxW, pxH) < 384) return null;
-  return { modelKey: $("modelSel").value, pxW, pxH, steps: +$("steps").value, cfg: +$("cfg").value, speed: $("speedChk").checked, snapref: snapshotSnapref(true), lllite: snapshotLllite() };
+  return { modelKey: $("modelSel").value, pxW, pxH, steps: +$("steps").value, cfg: +$("cfg").value, speed: $("speedChk").checked && !edit, snapref: snapshotSnapref(true), lllite: snapshotLllite() };
 }
 
 function planPreload() {

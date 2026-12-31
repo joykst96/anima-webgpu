@@ -185,7 +185,7 @@ python export/snapref/build_snapref.py --ckpt <anima-base-v1.0.safetensors> [--l
 ### 구도 제어 — LLLite (선택)
 
 ```bash
-python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> pose=<3dpose.safetensors>
+python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> pose=<3dpose.safetensors> inpaint=<anima-lllite-inpainting-v2.safetensors>
 python export/lllite/export_depth.py --aux <comfyui_controlnet_aux> --ckpt <depth_anything_v2_vits.pth> --out out/lllite
 python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr> --out out/lllite
 ```
@@ -193,6 +193,8 @@ python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr>
 - **DiT 그래프는 새로 만들지 않습니다.** 페이지가 받은 DiT 그래프에 세션을 만들기 직전에 LLLite 모듈을 끼우고(`web/js/onnx-lllite.js`, `web/js/graph-parts.js`의 `withLllite`) `<모델>.mod.bin`을 외부 데이터로 줍니다. 표준 커널 둘, LoRA 슬롯, SnapRef 타깃용, WebNN(늘어난 차원 `lllite_n`을 해상도와 함께 고정), 사용자 설정 모델이 모두 같은 코드입니다. 구조를 알아보지 못하는 그래프(예: 40블록 모델)는 로그에 안내를 남기고 제어 없이 올립니다.
 - 칸마다 입력 `lllite_<칸>_cond`·`lllite_<칸>_s`가 늘어납니다. 세기 0이면 원래 그래프와 출력이 같아서 끌 때는 다시 올리지 않습니다. 적용은 스텝 번호로 끊습니다(`web/js/lllite-state.js`의 `stepRange`: 비율 × 스텝 수를 반올림, 앞에서 그만큼). ComfyUI의 `end_percent`는 σ로 비교하고 끝을 포함하므로 같은 비율이면 한 스텝 더 걸립니다. 칸을 둘 이상 켜면 모두 원래 값을 읽고 결과만 더합니다 — ComfyUI처럼 이어 붙이면 같은 모듈 둘이 신호를 증폭해 fp16을 넘습니다.
 - 조건 그림은 그림·크기마다 한 번 `<모델>.enc.onnx`를 지납니다. 깊이 추정은 GPU를 쓰므로 모델 로드·생성과 겹치지 않게 합니다(`web/js/lllite-state.js`의 `runGpuWork`).
+- **인페인트**도 같은 방법입니다(`web/js/inpaint.js`). `inpaint=<anima-lllite-inpainting-v2.safetensors>`로 바꾼 전용 모델을 칸 `inpaint`로 끼우고, 이 모델만 MLP 첫 층에도 더합니다. 조건은 다시 그릴 곳을 지운 RGB와 마스크의 4채널입니다. 디노이즈와 마스크는 ComfyUI의 KSampler(denoise) + SetLatentNoiseMask와 같은 식이고, 디코드 뒤 칠하지 않은 곳은 원본 화소로 덮습니다. 그림의 잠재는 SnapRef용 VAE 인코더(`paths.snapref.encoder`)로 만듭니다. 편집 화면은 `inpaint-editor.js`이고, 생성을 누를 때 `inpaint-link.js`가 그림과 마스크를 엔진에 넘깁니다. 전체를 다시 그리는 스케치에는 전용 모델을 쓰지 않습니다. 화면 조작 시험은 `tools/lllite/inpaint-ui-test.js`입니다.
+- **물건 선택**(인페인트 편집 화면)은 SAM 2.1 base+입니다(`web/js/sam2.js`). 인코더는 그림마다 한 번, 디코더는 클릭마다 한 번 돕니다. 고급 옵션에서 도는 곳을 고릅니다. 기본인 CPU는 숨은 프레임 `web/finder/` 안의 워커에서 돌아 생성 중에도 찾습니다(`finder-cpu.js`). GPU는 엔진 안에서 돌고 생성·로드가 시작되면 인코더를 내립니다(`object-finder.js`). CPU 여러 개를 쓰려면 서버가 `/finder/`에 `Document-Isolation-Policy` 헤더를 붙여야 합니다(`deploy/nginx.conf`). 없어도 동작하지만 그림을 읽는 데 약 5배 걸립니다. 모델 목록에 `paths.objects`를 적으면 도구가 나옵니다. 파일은 [export/sam/README.md](export/sam/README.md)대로 만듭니다.
 - 모델 목록에 `paths.lllite`를 적으면 페이지에 묶음이 나옵니다.
 - 검사: `tools/lllite/`(끼운 그래프 ↔ ComfyUI, 포즈 렌더러 ↔ 파이썬 원본, 별도 Chrome에서 생성). 자세한 것은 [export/lllite/README.md](export/lllite/README.md).
 
@@ -271,7 +273,8 @@ out/
 ├── vae/           qwen_image_vae_decoder_dyn32_2dc.onnx + _head/_tail/_head_a/_attn/_head_b (+ .data), (선택) WebNN: _2dc_wnn16.onnx
 │                  (선택) SnapRef: qwen_image_vae_encoder_dyn32_2d_front.onnx + _back.onnx + .onnx.data
 ├── snapref-assets/ (선택) SnapRef: <어댑터 이름>.tgt.bin + .ref.bin + .json — out/dit/에는 그래프별 _srT·_srR 등과 .snapref_manifest.json
-├── lllite/        (선택) 구도 제어: {any,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
+├── lllite/        (선택) 구도 제어 · 인페인트: {any,pose,inpaint}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
+├── sam/           (선택) 물건 선택: sam2.enc.onnx(GPU), sam2.enc.cpu.onnx(CPU), sam2.dec.onnx, LICENSE.txt, NOTICE.txt
 └── danbooru_tags_kr_20261225.csv, danbooru_tags_kr.LICENSE.txt  (선택) 태그 자동완성 데이터와 그 라이선스
 ```
 

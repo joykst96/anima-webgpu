@@ -192,4 +192,4 @@ async function addImage(file) {
   });
   return { seq: n, width, height };
 }
-export { addImage, addScene, conditionMap, dropSource, sourceMap };
+export { addImage, addScene, add as addSource, conditionMap, dropSource, sourceMap };

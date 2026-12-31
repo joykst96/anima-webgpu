@@ -210,6 +210,11 @@ document.addEventListener("anima:queue-idle", () => clearLater && ((clearLater =
 // 구도 제어의 재료: 그림 파일 · 3D 포즈 장면 → { seq, name, … } (control-map.js)
 const imageSource = async (file) => ({ ...hold("sources", await call("addImage", [file])), name: file.name });
 const sceneSource = async (scene, name = $t("pose3dSource.pose3dName")) => ({ ...hold("sources", { seq: await call("addScene", [scene]) }), name, scene });
+// 인페인트: { image, mask } PNG(inpaint.js addInpaint) → ll.inpaint.source에 넣을 재료
+const inpaintSource = async (edit) => ({ ...hold("sources", await call("addInpaint", [edit])), name: $t("inpaint.name") });
+// 물건 선택(object-finder.js). 생성 · 로드 중이면 null
+const findObject = (req, onProgress) => call("findObject", [req], onProgress);
+const releaseFinder = () => call("releaseFinder");
 const conditionMap = (source, kind, W, H, onProgress) => call("conditionMap", [source.seq, kind, W, H], onProgress);
 
-export { cancelGenerate, clearCache, clearSnaprefCache, conditionMap, ditSessions, finishJob, generate, imageSource, isDitCached, loadAll, loadState, prepare, readLora, readReference, reloadDit, sceneSource, sess, setCustomFiles, stopPrepare, syncEngine };
+export { cancelGenerate, clearCache, clearSnaprefCache, conditionMap, ditSessions, findObject, finishJob, generate, imageSource, inpaintSource, isDitCached, loadAll, loadState, prepare, readLora, readReference, releaseFinder, reloadDit, sceneSource, sess, setCustomFiles, stopPrepare, syncEngine };

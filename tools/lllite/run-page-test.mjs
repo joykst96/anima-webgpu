@@ -8,7 +8,7 @@ const dir = `out-local/lllite-test/out/${name}`;
 mkdirSync(dir, { recursive: true });
 const js = readFileSync(new URL(rest.includes("--preproc") ? "preproc-test.js" : "page-test.js", import.meta.url), "utf8").replace("/*CFG*/{}", () => (cfg.startsWith("@") ? readFileSync(cfg.slice(1), "utf8") : cfg));
 writeFileSync(`${dir}/run.js`, js);
-const raw = execFileSync("node", ["tools/webnn/webnn-bench-run.mjs", url, `${dir}/run.js`, "--timeout", "560000", ...(rest.includes("--mon") ? ["--mon"] : [])], { encoding: "utf8", maxBuffer: 1 << 28 });
+const raw = execFileSync("node", ["tools/webnn/webnn-bench-run.mjs", url, `${dir}/run.js`, "--timeout", "560000", ...(rest.includes("--mon") ? ["--mon"] : []), ...(/"precision": *"webnn"/.test(js) ? ["--extra", "--webnn-ort-ignore-ihv-eps"] : [])], { encoding: "utf8", maxBuffer: 1 << 28 });
 let j;
 try {
   j = JSON.parse(raw.replace(/^[^{]*/, ""));

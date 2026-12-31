@@ -1,5 +1,6 @@
 // 구도 제어(LLLite) 페이지 생성 시험 — tools/lllite/run-page-test.mjs가 CFG를 채워 별도 Chrome에서 돌린다.
 // CFG: model · precision · weights · lowVram · custom · lora(out/loras의 파일) · snapref(참조 그림 파일)
+//      slots.inpaint = { img, mask(흰색 = 다시 그릴 곳), denoise, grow(0 = 넓히지도 섞지도 않는다), model(null = 전용 모델 없이) }
 // seq 칸: { label, ui: { 칸: 그림 | null } (화면 조작으로) 또는 slots: { ref|depth|pose: { img | 없으면 끔, kind, model, strength, start, end } }, prompt, seed, cfg, steps, w, h }
 (async () => {
   const CFG = Object.assign({ precision: "fast", weights: "fp16", model: "anima_turbo", spectrum: false, pixelHead: false, w: 832, h: 1216, seq: [] }, /*CFG*/{});
@@ -39,6 +40,7 @@
     if (CFG.snapref) { inFile($("snaprefFile0"), await getFile("/out/lllite-test/" + CFG.snapref)); await sleep(3000); }
     const srcs = {};
     const source = async (img) => (srcs[img] ??= await engine.imageSource(await getFile("/out/lllite-test/" + img)));
+    const edit = async ({ img, mask, grow }) => (await engine.inpaintSource({ image: await getFile("/out/lllite-test/" + img), mask: await getFile("/out/lllite-test/" + mask), grow }));
     const load = async () => {
       const n = count(/로드 완료/g), t0 = performance.now();
       await engine.loadAll();
@@ -57,9 +59,10 @@
         await sleep(500);
         await waitFor(() => !queueBusy() && !engine.loadState.loading && Object.entries(c.ui).every(([id, img]) => !img || ($("lllCanvas_" + id).width > 1 && !ditNeedsReload(dit()))), 120000, "화면 반영 " + c.label);
         await warm();
-      } else for (const id of st.LLLITE_SLOTS) {
+      } else for (const id of [...st.LLLITE_SLOTS, "inpaint"]) {
         const s = c.slots?.[id];
-        if (s?.scene) Object.assign(st.ll[id], { on: true, source: await engine.sceneSource(s.scene), kind: "body", model: "pose", strength: s.strength ?? 1, start: s.start ?? 0, end: s.end ?? 1 });
+        if (s && id === "inpaint") Object.assign(st.ll.inpaint, { on: true, source: await edit(s), denoise: s.denoise ?? 1, model: s.model === undefined ? "inpaint" : s.model });
+        else if (s?.scene) Object.assign(st.ll[id], { on: true, source: await engine.sceneSource(s.scene), kind: "body", model: "pose", strength: s.strength ?? 1, start: s.start ?? 0, end: s.end ?? 1 });
         else if (s) Object.assign(st.ll[id], { on: true, source: await source(s.img), kind: s.kind ?? "as", model: s.model ?? (id === "pose" ? "pose" : "any"), strength: s.strength ?? 1, start: s.start ?? 0, end: s.end ?? 1 });
         else st.ll[id].source = null;
       }
@@ -70,6 +73,7 @@
       if (!dit() || ditNeedsReload(dit())) reload = await load();
       if (c.steps) Object.assign(vals, { steps: c.steps });
       if (c.cfg) Object.assign(vals, { cfg: c.cfg });
+      if (c.scheduler) Object.assign(vals, { scheduler: c.scheduler });
       if (c.sampler) Object.assign(vals, { sampler: c.sampler });
       for (const [k, v] of Object.entries(vals)) setVal(k, v);
       if (!!c.speed !== $("speedChk").checked) $("speedChk").click();
@@ -83,9 +87,9 @@
       await sleep(400);
       const cv = $("canvas"), d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
       out.runs.push({ label: c.label, s, reload, mods: (dit()?.requestedLllite ?? []).join(","), precision: dit()?.precision, hash: await sha(d.buffer), stat: $("genStat").textContent, png: cv.toDataURL("image/png"),
-        log: logText().slice(l0).split("\n").filter((l) => /구도|실패|오류|건너뜀|WebNN|못/.test(l)).slice(0, 8) });
+        log: logText().slice(l0).split("\n").filter((l) => /구도|인페인트|실패|오류|건너뜀|WebNN|못/.test(l)).slice(0, 8) });
     }
   } catch (e) { out.errors.push(String((e && e.stack) || e).slice(0, 900)); }
-  out.log = logText().split("\n").filter((l) => /구도|실패|오류|건너뜀|로드 완료|WebNN|못|워밍업/.test(l)).slice(-30);
+  out.log = logText().split("\n").filter((l) => /구도|인페인트|실패|오류|건너뜀|로드 완료|WebNN|못|워밍업/.test(l)).slice(-30);
   return out;
 })()

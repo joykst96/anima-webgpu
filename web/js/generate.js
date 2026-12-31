@@ -4,10 +4,12 @@ import { LAT_C } from "./constants.js";
 import { contextFeed, loraFeed } from "./dit-feed.js";
 import { createEasyCache } from "./easycache.js";
 import { emit, log, screen } from "./host.js";
+import { createInpaint, encodeEdit, tailSigmas } from "./inpaint.js";
 import { llliteForJob } from "./lllite.js";
 import { llliteGpuIdle, llliteLabel, setLlliteJob } from "./lllite-state.js";
 import { ensureSpectrumHead } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
+import { releaseFinder } from "./object-finder.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { disposeRun, disposeTensor, makeF16Tensor, ort, toF32 } from "./ort.js";
 import { decodePixelHead } from "./pixel-head.js";
@@ -34,6 +36,7 @@ async function prepareSession(job) {
     log($t("queue.skipModelNotLoaded", { modelKey: job.modelKey }), "err");
     return false;
   }
+  await encodeEdit(job); // 인페인트: 고칠 그림의 잠재. 세션을 내렸다 올리므로 크기를 맞추기 전에
   // 정적 그래프(WebNN)는 한 해상도만 받는다. SPEED는 도중에 해상도가 바뀌어 쓸 수 없다.
   // 동적 그래프(webnn-dit.js)면 해상도가 다를 때 세션을 그 크기로 다시 만든다(약 12초, 다운로드 없음 — resizeWebnnDit).
   // 참조 이미지(SnapRef)를 쓰는 장이면 여기서 레퍼런스 패스를 돌고 타깃용 그래프의 세션으로 바꾼다(snapref.js webnnSessionForJob).
@@ -297,6 +300,7 @@ async function generate(job) {
   emit("anima:gen-status", { fraction: 0 }); // 앞 그림의 100%가 준비하는 동안 남지 않게
   await loadState.warmup; // 로드 직후 셰이더 워밍업이 아직 돌고 있으면 끝난 뒤에 시작
   await llliteGpuIdle();
+  await releaseFinder();
   setLlliteJob(job);
   if (!(await prepareSession(job))) return null;
   emit("anima:gen-start", { expanded: job.expanded });
@@ -314,7 +318,8 @@ async function run(job, cleanup) {
     H = pxH / 8;
   const { precision, weights } = sess.dit; // 저VRAM 모드는 VAE 직전에 sess.dit를 내리므로 미리 읽어 둔다
   // 시그마 스케줄. beta는 스텝이 많으면 겹치는 칸을 빼 요청보다 짧아질 수 있어(ComfyUI와 같음) 실제 스텝 수는 시그마 수로 센다.
-  const sigmas = (SCHEDULES[job.scheduler] || SCHEDULES.simple)(job.steps),
+  const inpaint = createInpaint(job),
+    sigmas = tailSigmas(SCHEDULES[job.scheduler] || SCHEDULES.simple, job.steps, inpaint?.denoise ?? 1),
     steps = sigmas.length - 1,
     useCfg = cfg > 1.0;
   log($t("queue.generationStart", { seed, pxW, pxH }), "dim");
@@ -346,12 +351,15 @@ async function run(job, cleanup) {
   // EasyCache(선택): 변화가 작은 스텝의 DiT 호출을 건너뛰고 직전 (출력 − 입력) 차이를 재사용 (easycache.js)
   const ec = job.easyCache && !sp ? createEasyCache(LAT_C, sigmas[sigmas.length - 2]) : null;
   const feeds = { pos: { ...xPos, ...lf.feed, ...sr.pos }, neg: useCfg ? { ...xNeg, ...lf.feed, ...sr.neg } : null };
-  const denoise = makeDenoiser(job, H, W, { feeds, lll, pix, sp, ec }),
+  const model = makeDenoiser(job, H, W, { feeds, lll, pix, sp, ec }),
     onStep = stepReporter(steps, t0, H, W);
 
   // 시작 잡음: ComfyUI KSampler와 같은 값 — torch.manual_seed(seed) → torch.randn(CPU float32), batch 1. σ_max = 1.0
-  const x = new Float32Array(LAT_C * H * W);
-  torchRandn(x, seed);
+  const noise = new Float32Array(LAT_C * H * W);
+  torchRandn(noise, seed);
+  // 인페인트면 원본에 σ만큼 잡음을 섞은 데서 시작하고, 칠하지 않은 곳은 스텝마다 원본으로 되돌린다
+  const x = inpaint ? inpaint.start(noise, sigmas[0]) : noise,
+    denoise = inpaint ? inpaint.wrap(model, noise) : model;
   const rand = mulberry32(seed); // 스텝 잡음(er_sde · euler_ancestral · SPEED)의 시드 RNG (ComfyUI가 GPU 생성기로 만들어 맞추지 않는다)
   let xf;
   try {
@@ -372,8 +380,10 @@ async function run(job, cleanup) {
   const pixelImg = await pix?.decode(cfg);
   const dec = pixelImg ?? (await decodeVae(job, xf, H, W));
   const image = toImage(dec.img, pxW, pxH);
+  inpaint?.composite(image);
   dec.release(); // img는 VAE 출력 버퍼 참조일 수 있으므로 반드시 판독 후에 놓는다
   log($t("queue.done", { sec: secondsSince(t0), seed }), "ok");
+  const control = lll.used.filter((s) => s.id !== "inpaint");
   // 같은 시드라도 정밀도 모드가 다르면 그림이 달라 생성 정보에 남긴다
   const meta = $t("queue.resultMeta", {
     seed, pxW, pxH, steps, cfg,
@@ -383,7 +393,7 @@ async function run(job, cleanup) {
     x4: sp ? " · Spectrum" : "",
     x5: pixelImg ? $t("queue.metaPixelHead") : "",
     x6: sr.used ? $t("queue.metaReference", { snaprefLabel: snaprefLabel(job.snapref) }) : "",
-    x7: lll.used.length ? $t("queue.metaControl", { llliteLabel: llliteLabel(lll.used, steps) }) : "",
+    x7: (inpaint ? $t("queue.metaInpaint", { denoise: inpaint.denoise }) : "") + (control.length ? $t("queue.metaControl", { llliteLabel: llliteLabel(control, steps) }) : ""),
   });
   return { image, meta };
 }

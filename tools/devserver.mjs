@@ -151,6 +151,7 @@ function serveStatic(req, res) {
       "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
       "content-length": st.size,
       "cache-control": "no-cache",
+      ...(urlPath.startsWith("/finder/") ? { "document-isolation-policy": "isolate-and-credentialless" } : {}), // deploy/nginx.conf와 같게
     });
     if (req.method === "HEAD") res.end();
     else fs.createReadStream(file).pipe(res);

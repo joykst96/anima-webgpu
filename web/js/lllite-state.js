@@ -11,13 +11,20 @@
 import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";
 
-const LLLITE_SLOTS = ["ref", "depth", "pose"];
-const SLOT_LABEL = { ref: $t("llliteState.slotPicture"), depth: $t("llliteState.slotDepth"), pose: $t("llliteState.slotPose") };
+const LLLITE_SLOTS = ["ref", "depth", "pose"]; // 구도 제어 화면의 칸
+const MODULES = [...LLLITE_SLOTS, "inpaint"]; // 그래프에 끼우는 순서
+const SLOT_LABEL = { ref: $t("llliteState.slotPicture"), depth: $t("llliteState.slotDepth"), pose: $t("llliteState.slotPose"), inpaint: $t("inpaint.name") };
 // source: 조건 그림의 재료(engine.js imageSource · sceneSource가 만든다) { seq, name, … } — 그림 자체는 엔진(control-map.js)이 들고 있고 여기는 번호뿐이다. 비었으면 null
 // on: 사용 여부 · kind: 전처리 · model: LLLite 이름 · start·end: 적용 구간(전체 스텝에 대한 비율 0~1 — 스텝 수를 바꿔도 같은 비율. stepRange가 스텝 번호로 바꾼다)
 // 기본은 앞 40%(Turbo 8스텝 중 3 · 베이스 30스텝 중 12): 구도는 앞쪽 스텝에서 다 잡히고, 끝까지 적용하면 원본의 세부까지 끌려오고 색과 윤곽이 뿌예진다(2026-12-28 스텝별 비교)
 const slot = (kind, model) => ({ source: null, on: true, kind, model, strength: 1, start: 0, end: 0.4 });
-const ll = { ref: slot("gray", "any"), depth: slot("depth", "any"), pose: slot("body", "pose") };
+const ll = {
+  ref: slot("gray", "any"),
+  depth: slot("depth", "any"),
+  pose: slot("body", "pose"),
+  // 인페인트(inpaint.js): source = engine.js inpaintSource. 구도 제어 화면에는 없다. denoise = 디노이즈(0~1). model을 비우면 전용 모델 없이 마스크로만 돈다
+  inpaint: { ...slot("inpaint", "inpaint"), end: 1, denoise: 1 },
+};
 
 const llliteAvailable = () => !!PATHS.lllite;
 const isActive = (id) => ll[id].on && !!ll[id].source;
@@ -28,9 +35,9 @@ const setLlliteJob = (job) => {
 };
 function llliteWanted() {
   if (!llliteAvailable()) return [];
-  const m = new Map(LLLITE_SLOTS.filter(isActive).map((id) => [id, ll[id].model]));
+  const m = new Map(MODULES.filter(isActive).map((id) => [id, ll[id].model]));
   for (const s of jobSlots ?? []) m.set(s.id, s.model);
-  return LLLITE_SLOTS.filter((id) => m.has(id)).map((id) => ({ id, model: m.get(id) }));
+  return MODULES.filter((id) => m.get(id)).map((id) => ({ id, model: m.get(id) }));
 }
 const tag = (m) => `${m.id}:${m.model}`;
 
@@ -51,12 +58,15 @@ const llliteRequest = () => llliteWanted().map(tag);
 
 // 생성 버튼을 누를 때의 설정 (queue.js 작업에 붙는다)
 const snapshotLllite = () => {
-  const s = LLLITE_SLOTS.filter((id) => llliteAvailable() && isActive(id) && ll[id].strength !== 0 && ll[id].end > ll[id].start).map((id) => ({ id, ...ll[id] }));
+  const s = MODULES.filter((id) => llliteAvailable() && isActive(id) && ll[id].strength !== 0 && ll[id].end > ll[id].start).map((id) => ({ id, ...ll[id] }));
   return s.length ? s : null;
 };
+// 인페인트를 켰으면 고칠 그림의 크기 { width, height }, 아니면 null
+const inpaintSize = () => (llliteAvailable() && isActive("inpaint") ? ll.inpaint.source : null);
 const llliteLabel = (job, steps) =>
   job
     .map((s) => {
+      if (s.id === "inpaint") return `${SLOT_LABEL.inpaint} ${s.denoise}`;
       const { from, to } = stepRange(s, steps);
       return `${SLOT_LABEL[s.id]} ${s.strength}${from ? $t("llliteState.stepRange", { v: from + 1, to }) : to < steps ? $t("llliteState.firstSteps", { to }) : ""}`;
     })
@@ -70,4 +80,4 @@ function stepRange(s, steps) {
 }
 
 const tokensOf = (h, w) => (h / 2) * (w / 2); // latent h×w의 토큰 수(패치 2)
-export { LLLITE_SLOTS, SLOT_LABEL, isActive, ll, llliteAvailable, llliteGpuIdle, llliteLabel, llliteMissing, llliteRequest, llliteWanted, runGpuWork, setLlliteJob, snapshotLllite, stepRange, tokensOf };
+export { LLLITE_SLOTS, SLOT_LABEL, inpaintSize, isActive, ll, llliteAvailable, llliteGpuIdle, llliteLabel, llliteMissing, llliteRequest, llliteWanted, runGpuWork, setLlliteJob, snapshotLllite, stepRange, tokensOf };

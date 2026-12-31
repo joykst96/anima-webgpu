@@ -7,6 +7,7 @@ import { HAS_WEBNN } from "./caps.js";
 import { MODELS, PATHS } from "./config.js";
 import { buildLoraExternal, loraMergeNote, readShards, snaprefExternal, withLllite, withPixelTap, withSpectrumTap } from "./graph-parts.js";
 import { emit, log, nextPaint, screen } from "./host.js";
+import { encodeBeforeLoad } from "./inpaint.js";
 import { llliteGpuIdle, llliteRequest } from "./lllite-state.js";
 import { lora } from "./lora.js";
 import { customFilesVersion, ditBase, firstCustomGraph, hasLora, ioFor, pickDitGraph, serverIO, spectrumHeadFor, standardBase } from "./model-files.js";
@@ -15,6 +16,7 @@ import { WEBGPU } from "./ort.js";
 import { wantPrep } from "./prep-gate.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
 import { createSession, ditSessions, loadState, releaseDit, sess, tok } from "./sessions.js";
+import { releaseFinder } from "./object-finder.js";
 import { ditNeedsReload, reloadReasons } from "./reload.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
 import { snaprefTargetKind, snaprefWanted } from "./snapref-state.js";
@@ -231,6 +233,7 @@ async function loadAll() {
   loadState.loading = true;
   emit("anima:load-busy", { busy: true });
   try {
+    await releaseFinder();
     await loadSelected(screen().modelKey);
   } catch (e) {
     log($t("loader.loadFailed", { error: e.message }), "err");
@@ -272,6 +275,8 @@ async function loadSelected(key) {
     log($t("loader.customFilesChanged"), "dim");
     await releaseDit(key);
   }
+
+  if (!loadState.shared && !Object.keys(ditSessions).length) await encodeBeforeLoad();
 
   const items = []; // [이름, (진행) => 올리기]
   if (!loadState.shared)

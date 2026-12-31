@@ -21,7 +21,8 @@ const KEY = "anima.settings.v1";
 // snaprefMp · snaprefTrimBg: 참조 이미지를 읽는 비용 줄이기('참조 이미지' 묶음의 설정 — snapref-ui.js, 다음 생성부터).
 //   비용(시간 · GPU 메모리)은 참조 토큰 수에 비례한다. snaprefMp = 참조를 줄일 넓이(MP, 원본 노드의 ref_megapixels — 1이 학습 기준, 0.5면 토큰 절반).
 //   snaprefTrimBg = 단색 배경의 토큰을 뺀다(캐릭터 설정화면 토큰의 절반 넘게가 배경이다 — snapref.js foregroundTokens).
-const DEFAULTS = { precision: "fast", easyCache: false, spectrum: true, webnnWeights: "fp16", lowVram: false, pixelHead: true, baseKernelWarn: true, snaprefMp: 1, snaprefTrimBg: true };
+// finder: "cpu" | "gpu" — 인페인트의 물건 선택이 도는 곳(바로 적용 — inpaint-link.js). 기본은 cpu: GPU 메모리를 쓰지 않고 그림을 만드는 중에도 찾는다. 대신 그림마다 처음 한 번 몇 초 걸린다.
+const DEFAULTS = { precision: "fast", easyCache: false, spectrum: true, webnnWeights: "fp16", lowVram: false, pixelHead: true, baseKernelWarn: true, snaprefMp: 1, snaprefTrimBg: true, finder: "cpu" };
 
 function load() {
   try {

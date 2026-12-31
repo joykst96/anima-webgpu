@@ -2,6 +2,7 @@
 import { $t } from "./i18n.js";
 import { emit, log } from "./host.js";
 import { WEBGPU, ort } from "./ort.js";
+import { isActive } from "./lllite-state.js";
 import { settings } from "./settings.js";
 import { snaprefWanted } from "./snapref-state.js";
 import { opfsUnavailable } from "./weights.js";
@@ -20,12 +21,12 @@ const loadState = { loading: false, warmup: null, ditGen: 0, shared: false };
 // ── 만들기 ──
 // WebGPU 세션을 만들고, 같은 입력으로 다시 만들 재료(recipe)를 붙여 둔다(저VRAM 모드 — 아래 lowVramBeforeVae).
 // ext: [{ path, data, get }] — get()은 같은 바이트를 다시 읽는다(OPFS 캐시·고른 파일). get이 없는 것(병합한 LoRA)은
-// 세션을 내렸다 올릴 일이 있을 때만 바이트를 붙잡아 둔다(RAM을 그만큼 쓴다): 저VRAM 모드가 켜져 있거나, 참조 이미지(SnapRef)를 켰을 때
+// 세션을 내렸다 올릴 일이 있을 때만 바이트를 붙잡아 둔다(RAM을 그만큼 쓴다): 저VRAM 모드가 켜져 있거나, 참조 이미지(SnapRef) · 인페인트를 켰을 때
 // (참조를 준비하는 동안 생성용 세션을 내린다 — parkForSnapref). 못 붙잡으면 재료가 불완전해 내리지 않는다.
 const create = (graph, opts, ext) => ort.InferenceSession.create(graph, ext.length ? { ...opts, externalData: ext.map(({ path, data }) => ({ path, data })) } : opts);
 async function createSession(graph, ext = [], opts = WEBGPU) {
   const s = await create(graph, opts, ext);
-  const keep = settings.lowVram || snaprefWanted();
+  const keep = settings.lowVram || snaprefWanted() || isActive("inpaint");
   s.recipe = { graph, opts, ext: ext.map(({ path, data, get }) => ({ path, get: get ?? (keep ? () => data : null) })) };
   return s;
 }
@@ -121,9 +122,9 @@ async function lowVramBeforeVae(key) {
 // SnapRef(참조 이미지)의 인코딩·레퍼런스 패스 직전: 세션을 전부 내려 GPU를 비운다(snapref.js — 끝나면 lowVramRestore로 다시 올린다).
 // 레퍼런스 패스용 세션을 생성용 세션과 겹쳐 올리면 GPU 사용량이 3GB 가까이 늘어난 채로 남는다(겹쳐도 내릴 수 없는 캐시 — releaseDit 주석).
 // 세션을 다시 만들 재료가 다 있을 때만(모델 캐시 사용 가능 + 병합한 LoRA 가중치를 보관 중) 내리고 true. 아니면 그대로 두고 false.
-async function parkForSnapref(key) {
+async function parkForSnapref(key, label = $t("loader.snaprefLabel")) {
   if (parked || !sess.dit || sess.dit !== ditSessions[key] || sess.dit.staticLat || opfsUnavailable() || !allRestorable()) return false;
-  await parkSessions(key, $t("loader.snaprefLabel"));
+  await parkSessions(key, label);
   return true;
 }
 // 장이 끝난 뒤(실패해도): 내린 세션을 다시 만든다. 실패하면 모델을 내린 상태로 두고 다시 로드를 안내한다.

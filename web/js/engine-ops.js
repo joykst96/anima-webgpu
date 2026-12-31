@@ -4,10 +4,12 @@ import "./tokenizer.js"; // transformers.js를 ORT보다 먼저 평가한다
 import "./model-labels.js";
 import { addImage, addScene, dropSource, sourceMap } from "./control-map.js";
 import { cancelGenerate, finishJob, generate } from "./generate.js";
+import { addInpaint } from "./inpaint.js";
 import { ll, llliteGpuIdle, runGpuWork } from "./lllite-state.js";
 import { loadAll, reloadDit } from "./loader.js";
 import { addLoraFile, dropLoraFile, lora } from "./lora.js";
 import { setCustomFiles } from "./model-files.js";
+import { findObject, releaseFinder } from "./object-finder.js";
 import { cacheCleared, prepare, stopPrepare } from "./prepare.js";
 import { jobState } from "./queue-state.js";
 import { ditSessions, loadState, sess } from "./sessions.js";
@@ -34,6 +36,9 @@ const ops = {
   clearSnaprefCache: () => runGpuWork(clearSnaprefCache), // 미리 준비가 쓰는 중이면 끝난 뒤에
   addImage,
   addScene,
+  addInpaint,
+  findObject,
+  releaseFinder: () => runGpuWork(releaseFinder), // 찾는 중이면 끝난 뒤에
   // 깊이 추정은 GPU를 쓴다 — 워밍업이 끝난 뒤에, 로드 · 생성과 겹치지 않게(lllite-state.js runGpuWork)
   conditionMap: (seq, kind, W, H, onProgress = () => {}) => {
     const map = sourceMap(seq), // 차례를 기다리는 동안 화면이 그림을 빼도(drop) 시작한 것은 끝낸다
@@ -47,7 +52,7 @@ const ops = {
     loras.forEach(dropLoraFile);
   },
 };
-const progress = new Set(["conditionMap"]);
+const progress = new Set(["conditionMap", "findObject"]);
 
 // ── 상태 ──
 // 화면에 알리는 것: 올라온 DiT의 설명(세션 자체는 건너갈 수 없다). 화면이 새 항목을 읽게 되면 여기에 더한다(reload.js · advanced.js · gpu-info.js)

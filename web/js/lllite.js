@@ -20,9 +20,11 @@ function toChw(rgb, n) {
   for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) out[c * n + i] = rgb[i * 3 + c] / 127.5 - 1;
   return out;
 }
-async function encode(model, rgb, W, H) {
+// px: RGB 바이트, 또는 이미 만든 입력(인페인트 — 4채널 [-1, 1])
+async function encode(model, px, W, H) {
+  const x = px instanceof Float32Array ? px : toChw(px, W * H);
   const graph = await cachedFetch(`${PATHS.lllite}${model}.enc.onnx`, () => {}, true);
-  return runOnce(graph, { image: new ort.Tensor("float32", toChw(rgb, W * H), [1, 3, H, W]) }, (out) => Float32Array.from(out.cond.data));
+  return runOnce(graph, { image: new ort.Tensor("float32", x, [1, x.length / (W * H), H, W]) }, (out) => Float32Array.from(out.cond.data));
 }
 // 칸의 조건 벡터 (latent h×w용)
 async function condFor(s, h, w) {
@@ -39,8 +41,9 @@ async function condFor(s, h, w) {
 async function llliteForJob(job, H, W, steps) {
   const mods = sess.dit.lllite ?? []; // 지금 세션에 끼워진 모듈들
   const want = (job.lllite ?? []).filter((s) => {
+    if (!s.model) return false; // 모듈 없이 도는 인페인트
     if (mods.some((m) => m.id === s.id && m.model === s.model)) return true;
-    log($t("lllite.slotNotApplied", { v: SLOT_LABEL[s.id] }), "err");
+    log(s.id === "inpaint" ? $t("inpaint.noModule") : $t("lllite.slotNotApplied", { v: SLOT_LABEL[s.id] }), "err");
     return false;
   });
   const active = (s, step) => {
@@ -67,7 +70,8 @@ async function llliteForJob(job, H, W, steps) {
   if (want.length) {
     const t0 = performance.now();
     await prepare(H, W);
-    log($t("lllite.ready", { llliteLabel: llliteLabel(want, steps), sec: ((performance.now() - t0) / 1000).toFixed(1) }), "dim");
+    const sec = ((performance.now() - t0) / 1000).toFixed(1);
+    log(want.every((s) => s.id === "inpaint") ? $t("inpaint.ready", { sec }) : $t("lllite.ready", { llliteLabel: llliteLabel(want, steps), sec }), "dim");
   }
   return {
     used: want,

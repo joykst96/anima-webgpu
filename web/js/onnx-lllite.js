@@ -1,6 +1,6 @@
 // DiT 그래프(ONNX protobuf 바이트)에 LLLite 모듈을 끼워 넣는다 — 세션을 만들기 직전에, 브라우저 안에서(onnx-tap.js와 같은 방식).
 //
-// LLLite(kohya-ss의 Anima ControlNet-LLLite v2)는 블록마다 self-attention의 q(k, v) 투영 **입력** x에 작은 MLP의 결과를 더한다:
+// LLLite(kohya-ss의 Anima ControlNet-LLLite v2)는 블록마다 self-attention의 q(k, v) 투영과 MLP 첫 층(m)의 **입력** x에 작은 MLP의 결과를 더한다:
 //   g, β, p = cond·F + Fb;   h = silu(x·D + Db);   h = silu((h·W + p)·g + β);   x' = x + 강도·(h·U + Ub)
 // (export/lllite/export_lllite.py가 원래 식에서 그림과 무관한 항을 합쳐 둔 모양.) cond는 조건 그림을 인코더에 한 번 통과시킨 토큰별 벡터다(lllite.js).
 //
@@ -9,6 +9,8 @@
 //   모양·형만 바꾸는 노드(Reshape · Cast · int8 ConvRot의 회전 MatMul)를 거쳐 X를 읽는다. 노드 순서가 q, k, v다. 그런 묶음이 블록 수(28)만큼 있다.
 //   X를 [1, 토큰, 2048]로 편 첫 Reshape의 출력 바로 뒤에서 더하고, 그 뒤의 노드(형 변환 · 회전)는 투영별로 복제해 새 값을 지나가게 한다.
 //   LoRA · SnapRef 가지도 같은 투영의 입력을 읽으므로 같이 새 값으로 바꾼다(ComfyUI도 투영 앞에서 더하므로 LoRA가 바뀐 입력을 본다).
+//   MLP 첫 층(인페인트 모델만 쓴다)은 X를 혼자 읽고 출력이 GELU로 가는 선형층이다. 표준 그래프에서는 편 적 없는 X [1, 1, h, w, 2048]를 바로 읽는다
+//   → 더할 값만 펴서 계산한 뒤 X의 모양으로 되돌려 더한다(X는 늘 fp32다 — 2027-01-01 확인).
 //
 // 여러 개를 켜면 모두 원래 x를 읽고 더한 값만 합친다. ComfyUI에서 노드를 이어 붙이면 뒤의 것이 앞의 결과를 읽는데, 그러면 같은 모듈 둘
 // (그림 구도 + 깊이 = any 둘)이 신호를 증폭해(블록 0에서 6천 → 35만) fp16을 넘고 그림이 검게 나온다. 하나만 켜면 ComfyUI와 같다.
@@ -20,6 +22,7 @@ import { concat, fields, floatInfo, intField, lenField, str, varint } from "./on
 const BLOCKS = 28;
 const FLOAT = 1,
   FLOAT16 = 10;
+const TARGETS = "qkvm"; // 블록 안의 순서 — mod.bin의 배치와 같다. m = MLP 첫 층
 const PASS = new Set(["Reshape", "Cast", "Identity"]);
 const LINEAR = new Set(["MatMul", "MatMulNBits", "Gemm"]);
 const WEIGHT_OPS = new Set(["Cast", "DequantizeLinear", "Transpose", "Reshape", "Mul"]); // 가중치 쪽(초기값을 펴는 노드)
@@ -36,7 +39,8 @@ const node = (op, ins, out, attrs = []) =>
   lenField(1, concat([...ins.map((i) => lenField(1, i)), lenField(2, out), lenField(3, out), lenField(4, op), ...attrs.map((a) => lenField(5, a))]));
 const intAttr = (name, v) => concat([lenField(1, name), intField(3, v), intField(20, 2)]);
 const cast = (src, out, to) => node("Cast", [src], out, [intAttr("to", to)]);
-const constInt64 = (name, vals) => lenField(5, concat([intField(1, vals.length), intField(2, 7), lenField(7, Uint8Array.from(vals.flatMap(varint))), lenField(8, name)]));
+const MINUS_ONE = [...Array(9).fill(0xff), 1]; // int64 −1의 varint
+const constInt64 = (name, vals) => lenField(5, concat([intField(1, vals.length), intField(2, 7), lenField(7, Uint8Array.from(vals.flatMap((v) => (v === -1 ? MINUS_ONE : varint(v))))), lenField(8, name)]));
 const kv = (k, v) => lenField(13, concat([lenField(1, k), lenField(2, String(v))]));
 const external = (name, dims, type, path, offset, length) =>
   lenField(5, concat([...dims.map((d) => intField(1, d)), intField(2, type), lenField(8, name), kv("location", path), kv("offset", offset), kv("length", length), intField(14, 1)]));
@@ -69,8 +73,9 @@ function parse(bytes) {
   return { b, graph, nodes, inits, producer };
 }
 
-// 블록마다 { q, k, v } — 각각 그 투영 입력을 읽는 선형층들 [{ node, chain(X 다음부터 선형층 앞까지의 노드들) }]. 구조가 다르면 null.
-function selfAttention({ nodes, inits, producer }) {
+// 블록마다 { q, k, v, m } — 각각 그 투영(MLP 첫 층) 입력을 읽는 선형층들 [{ node, chain(X 다음부터 선형층 앞까지의 노드들) }]. 구조가 다르면 null.
+// MLP를 못 찾으면 m만 빠진다(m을 쓰는 모듈은 끼울 수 없다)
+function findTargets({ nodes, inits, producer }) {
   const isRot = (n) => n.op === "MatMul" && /^rot_H/.test(n.ins[1]);
   const groups = new Map();
   for (const n of nodes) {
@@ -84,10 +89,19 @@ function selfAttention({ nodes, inits, producer }) {
     if (!groups.has(x)) groups.set(x, []);
     groups.get(x).push({ node: n, chain });
   }
-  const blocks = [];
+  const readers = new Map(); // 값 → 그것을 첫 입력으로 읽는 노드들
+  for (const n of nodes) readers.set(n.ins[0], [...(readers.get(n.ins[0]) ?? []), n]);
+  // 선형층의 출력이 (형 변환 · 모양 · LoRA를 더하는 노드를 지나) GELU로 가는가 — GELU는 Div → Erf로 풀려 있다
+  const toGelu = (n) =>
+    n.outs.some((o) =>
+      (readers.get(o) ?? []).some((r) => r.op === "Gelu" || (r.op === "Div" && readers.get(r.outs[0])?.some((e) => e.op === "Erf")) || ((PASS.has(r.op) || r.op === "Add") && toGelu(r))),
+    );
+  const blocks = [],
+    mlps = [];
   for (const users of groups.values()) {
     const branch = (u) => /^(?:lora|snapref)_b\d+_/.test(u.node.name);
     const main = users.filter((u) => !branch(u));
+    if (main.length === 1 && toGelu(main[0].node)) mlps.push(users);
     if (main.length !== 3) continue;
     const g = { q: [main[0]], k: [main[1]], v: [main[2]] };
     for (const u of users.filter(branch)) {
@@ -97,7 +111,9 @@ function selfAttention({ nodes, inits, producer }) {
     }
     blocks.push(g);
   }
-  return blocks.length === BLOCKS ? blocks : null;
+  if (blocks.length !== BLOCKS) return null;
+  if (mlps.length === BLOCKS) blocks.forEach((g, i) => (g.m = mlps[i]));
+  return blocks;
 }
 
 // 노드 바이트를 옮겨 적으며 입력 0번 · 출력 0번 · 이름만 바꾼다 (null이면 그대로)
@@ -119,11 +135,11 @@ function rewrite(b, n, { in0, out0, name }) {
 }
 
 // 그래프 바이트 + 켠 LLLite들 → { graph(새 바이트), f16(가중치를 fp16으로 줄지) }. 구조를 못 찾으면 null.
-// mods: [{ id, projs: "q" | "qkv", mlp, cond, dim }] — export_lllite.py의 <이름>.json에 id를 붙인 것. 적용 순서대로.
+// mods: [{ id, projs: "q" | "qkv" | "qkvm", mlp, cond, dim }] — export_lllite.py의 <이름>.json에 id를 붙인 것. 적용 순서대로.
 function addLllite(bytes, mods) {
   const g = parse(bytes);
-  const blocks = g && selfAttention(g);
-  if (!blocks) return null;
+  const blocks = g && findTargets(g);
+  if (!blocks || (!blocks[0].m && mods.some((m) => m.projs.includes("m")))) return null;
   const { b, graph, nodes } = g;
   const before = new Map(); // 노드 번호 → 그 앞에 넣을 노드들
   const replaced = new Map(); // 노드 번호 → 새 바이트
@@ -133,19 +149,26 @@ function addLllite(bytes, mods) {
   const type = typeAt(blocks[0].q[0], flatOf(blocks[0].q[0]));
   const bpe = type === FLOAT16 ? 2 : 4;
   const offsets = new Map(mods.map((m) => [m.id, 0]));
+  let madeFlat = false; // lllite_flat을 쓰는가
 
   for (const [bi, block] of blocks.entries()) {
-    for (const q of "qkv") {
+    for (const q of TARGETS) {
       const users = block[q],
         used = mods.filter((m) => m.projs.includes(q));
       if (!used.length) continue;
       const k0 = flatOf(users[0]);
-      if (k0 < 0) return null;
-      const flat = users[0].chain[k0];
+      if (k0 < 0 && q !== "m") return null;
       const at = Math.min(...users.map((u) => u.node.i));
-      if (flat.i >= at) return null;
+      if (k0 >= 0 && users[0].chain[k0].i >= at) return null;
       const out = [];
-      let cur = flat.outs[0];
+      const add = (o, ins, name, attrs) => (out.push(node(o, ins, name, attrs)), name);
+      // 편 X. 그래프에 없으면(표준 그래프의 MLP) 만든다
+      const X = users[0].chain[0]?.ins[0] ?? users[0].node.ins[0],
+        at0 = `lllite_b${bi}${q}_`;
+      if (k0 < 0) madeFlat = true;
+      const flat = k0 >= 0 ? users[0].chain[k0].outs[0] : add("Reshape", [bpe === 2 ? add("Cast", [X], at0 + "xt", [intAttr("to", type)]) : X, "lllite_flat"], at0 + "flat");
+      let sum = null, // 더할 값의 합 (편 X가 없을 때)
+        cur = flat;
       for (const m of used) {
         const pre = `lllite_${m.id}_b${bi}${q}_`;
         for (const [t, dims] of TENSORS(m)) {
@@ -161,15 +184,21 @@ function addLllite(bytes, mods) {
           s = strengthName(m.id) + (bpe === 2 ? "16" : "");
         const f = linear(c, "F", "film");
         const part = (i, name) => op("Slice", [f, `lllite_${m.id}_at${i}`, `lllite_${m.id}_at${i + 1}`, "lllite_axis"], name);
-        const h = op("Add", [op("MatMul", [silu(linear(flat.outs[0], "D", "down"), "h0"), pre + "W"], "midm"), part(2, "p")], "mid");
+        const h = op("Add", [op("MatMul", [silu(linear(flat, "D", "down"), "h0"), pre + "W"], "midm"), part(2, "p")], "mid");
         const h1 = silu(op("Add", [op("Mul", [h, part(0, "g")], "hg"), part(1, "beta")], "hb"), "h1");
-        cur = op("Add", [cur, op("Mul", [linear(h1, "U", "up"), s], "d")], "x");
+        const d = op("Mul", [linear(h1, "U", "up"), s], "d");
+        if (k0 >= 0) cur = op("Add", [cur, d], "x");
+        else sum = sum ? op("Add", [sum, d], "sum") : d;
+      }
+      if (sum) {
+        const back = add("Reshape", [sum, add("Shape", [X], at0 + "shape")], at0 + "back");
+        cur = add("Add", [X, bpe === 2 ? add("Cast", [back], at0 + "backt", [intAttr("to", FLOAT)]) : back], at0 + "x");
       }
       // 편 X를 읽던 자리를 새 값으로: 선형층이 바로 읽으면 입력만 바꾸고, 사이에 노드가 있으면 이 투영용으로 복제한다
       const made = new Map(); // 원래 출력 이름 → 복제한 출력 이름
       for (const u of users) {
-        const k = flatOf(u);
-        if (k < 0 || typeAt(u, k) !== type) return null;
+        const k = k0 < 0 ? -1 : flatOf(u);
+        if (k0 >= 0 && (k < 0 || typeAt(u, k) !== type)) return null;
         let x = cur;
         for (const n of u.chain.slice(k + 1)) {
           const o = n.outs[0];
@@ -188,6 +217,7 @@ function addLllite(bytes, mods) {
   const head = [], // 조건·강도를 블록 내부의 형으로
     inputs = [];
   inits.push(constInt64("lllite_axis", [2]));
+  if (madeFlat) inits.push(constInt64("lllite_flat", [1, -1, mods[0].dim]));
   for (const m of mods) {
     inputs.push(lenField(11, floatInfo(condName(m.id), [1, LLLITE_DIM, m.cond])), lenField(11, floatInfo(strengthName(m.id), [1])));
     for (let i = 0; i < 4; i++) inits.push(constInt64(`lllite_${m.id}_at${i}`, [i * m.mlp]));

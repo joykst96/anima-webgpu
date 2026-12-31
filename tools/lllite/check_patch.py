@@ -50,19 +50,20 @@ m = onnx.load(os.path.join(work, name), load_external_data=False)
 by = {o: n for n in m.graph.node for o in n.output}
 for i, mod in models:
     for b in range(28):
-        for q in "qkv":
-            x = f"lllite_{i}_b{b}{q}_x"
-            if x in by: probes.append((i, mod, b, q, by[x].input[0], x, by[f"lllite_{i}_b{b}{q}_downm"].input[0]))  # 앞까지 더한 값 · 더한 뒤 · 모듈이 읽는 값(원래 X)
+        for q in "qkvm":
+            pre = f"lllite_{i}_b{b}{q}_"; x = pre + "x"
+            if x not in by and pre + "d" in by: x = f"lllite_b{b}m_x"; assert len(models) == 1, "MLP에 바로 더하는 그래프는 하나씩만 본다"  # 표준 그래프의 MLP: X에 합을 한 번에 더한다
+            if x in by: probes.append((i, mod, b, q, by[x].input[0], x, by[pre + "downm"].input[0]))  # 앞까지 더한 값 · 더한 뒤 · 모듈이 읽는 값(원래 X)
 outs = sorted({o for p in probes for o in p[4:]})
 s1, _ = session(os.path.join(work, name), outs)
 F = feed(s1); img = torch.nn.functional.interpolate(torch.rand(1, 3, 9, 9, generator=torch.Generator().manual_seed(3)), size=(LH * 8, LW * 8), mode="bicubic").clamp(0, 1) * 2 - 1
-conds = {i: mod.encode_conditioning(img).detach() for i, mod in models}
+conds = {i: mod.encode_conditioning(torch.cat([img, img[:, :1].sign()], 1) if mod.cond_in_channels == 4 else img).detach() for i, mod in models}
 v = s1.get_outputs()[0].name
 def go(st): return dict(zip([v] + outs, s1.run([v] + outs, {**F, **{f"lllite_{i}_cond": c.numpy() for i, c in conds.items()}, **{f"lllite_{i}_s": np.array([st], np.float32) for i in conds}})))
 z = go(0.0)[v]
 r = go(0.8); err = []; frac = []
 for i, mod, b, q, x, y, x0 in probes:
     X = torch.from_numpy(r[x0].astype(np.float32))
-    with torch.no_grad(): want = (mod.apply(X, conds[i], b, f"self_attn_{q}_proj", 0.8) - X).numpy()
-    got = r[y].astype(np.float64) - r[x].astype(np.float64); err.append(rel(got, want)); frac.append(np.linalg.norm(want) / np.linalg.norm(r[x].astype(np.float64)))
+    with torch.no_grad(): want = (mod.apply(X, conds[i], b, "mlp_layer1" if q == "m" else f"self_attn_{q}_proj", 0.8) - X).numpy()
+    got = (r[y].astype(np.float64) - r[x].astype(np.float64)).reshape(want.shape); err.append(rel(got, want)); frac.append(np.linalg.norm(want) / np.linalg.norm(r[x].astype(np.float64)))
 print(f"{name}: 탐침 {len(probes)}개, 더한 값 오차 최대 {max(err):.3f}% 중앙 {np.median(err):.3f}% (|d|/|x| {min(frac):.3f}~{max(frac):.3f}) · 강도 0 vs 원본 {rel(z, base):.6f}% · 강도 0.8이 v_pred를 바꾼 정도 {rel(r[v], base):.1f}%")

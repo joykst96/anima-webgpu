@@ -3,7 +3,7 @@ Anima LLLite(v2) 체크포인트 → 웹 페이지용 자산.
 
 LLLite는 두 부분이다.
   · 조건 인코더(lllite_conditioning1): 조건 그림 → 토큰마다 벡터 하나. 그림·해상도가 바뀔 때 한 번만 돈다 → 작은 ONNX 하나(<이름>.enc.onnx, 가중치 포함)
-  · 블록마다 작은 MLP(down · cond_to_film · mid · up): self-attention의 q(k, v) 투영 입력에 더할 값을 만든다 → 가중치만 모은 <이름>.mod.bin(fp16)
+  · 블록마다 작은 MLP(down · cond_to_film · mid · up): self-attention의 q(k, v) 투영과 MLP 첫 층(m)의 입력에 더할 값을 만든다 → 가중치만 모은 <이름>.mod.bin(fp16)
     페이지가 세션을 만들기 직전에 DiT 그래프에 이 연산을 끼워 넣고(web/js/onnx-lllite.js) bin을 외부 데이터로 준다. 그래서 DiT 그래프·샤드는 새로 만들 것이 없다.
 
 bin의 배치(web/js/onnx-lllite.js의 TENSORS와 같은 순서여야 한다) — 블록 0..27, 블록 안에서 projs 순서, 모듈 안에서:
@@ -14,7 +14,7 @@ bin의 배치(web/js/onnx-lllite.js의 TENSORS와 같은 순서여야 한다) �
 
 실행(ComfyUI portable의 파이썬 — torch · onnx · onnxruntime이 있는 것):
   python_embeded/python.exe -u export_lllite.py --comfyui <ComfyUI> --out out/lllite \
-      any=<anima-lllite-any-test-like-v2.safetensors> pose=<...>
+      any=<anima-lllite-any-test-like-v2.safetensors> pose=<...> inpaint=<anima-lllite-inpainting-v2.safetensors>
 원본 구현(comfy.ldm.anima.lllite)과의 상대 오차(%)를 찍는다.
 """
 import argparse
@@ -41,6 +41,7 @@ import onnxruntime as ort  # noqa: E402
 from onnx import TensorProto as TP, helper as H, numpy_helper as NH  # noqa: E402
 
 BLOCKS = 28
+TARGETS = {"q": "self_attn_q_proj", "k": "self_attn_k_proj", "v": "self_attn_v_proj", "m": "mlp_layer1"}  # projs의 글자 → 모듈 이름(블록 안의 순서)
 
 
 class Enc:
@@ -111,7 +112,7 @@ class Enc:
         flat = self.const("flat_shape", np.array([1, c, -1], np.int64), f16=False)
         x = self.op("Transpose", [self.op("Reshape", [x, flat]), ], perm=[0, 2, 1])
         self.nodes.append(H.make_node("LayerNormalization", [x, self.w("out_norm.weight"), self.w("out_norm.bias")], ["cond"], axis=-1, epsilon=1e-5))
-        graph = H.make_graph(self.nodes, "lllite_encoder", [H.make_tensor_value_info("image", TP.FLOAT, [1, 3, "h", "w"])],
+        graph = H.make_graph(self.nodes, "lllite_encoder", [H.make_tensor_value_info("image", TP.FLOAT, [1, self.sd["lllite_conditioning1.conv1.weight"].shape[1], "h", "w"])],
                              [H.make_tensor_value_info("cond", TP.FLOAT, [1, "tokens", c])], self.inits)
         m = H.make_model(graph, opset_imports=[H.make_opsetid("", 18)], producer_name="anima-webgpu")
         m.ir_version = 9
@@ -132,9 +133,11 @@ def convert(name, path):
     model.load_state_dict({k: v.float() for k, v in sd.items()})
     dil = tuple(int(v) for v in meta.get("lllite.aspp_dilations", "1,2,4,8").split(",")) if any(".aspp." in k for k in sd) else ()
     mods = sorted({k.split(".")[0] for k in sd if k.startswith("lllite_dit_blocks_")})
-    projs = "".join(q for q in "qkv" if f"lllite_dit_blocks_0_self_attn_{q}_proj" in mods)
-    if len(mods) != BLOCKS * len(projs) or model.cond_in_channels != 3:
-        raise SystemExit(f"{name}: 지원하지 않는 구성 — 모듈 {len(mods)}개, projs {projs}, 입력 채널 {model.cond_in_channels}")
+    projs = "".join(q for q, t in TARGETS.items() if f"lllite_dit_blocks_0_{t}" in mods)
+    ch = model.cond_in_channels
+    # 4채널 = 인페인트(RGB + 마스크). 페이지는 마스크 자리를 0으로 지운 RGB를 넣는다(web/js/inpaint.js) → 그렇게 학습한 것만 받는다
+    if len(mods) != BLOCKS * len(projs) or not (ch == 3 or (ch == 4 and model.inpaint_masked_input)):
+        raise SystemExit(f"{name}: 지원하지 않는 구성 — 모듈 {len(mods)}개, projs {projs}, 입력 채널 {ch}")
     m, dim = sd[mods[0] + ".down.weight"].shape
     c = sd["lllite_conditioning1.proj.weight"].shape[0]
 
@@ -144,7 +147,7 @@ def convert(name, path):
     parts, fused = [], {}
     for b in range(BLOCKS):
         for q in projs:
-            k = f"lllite_dit_blocks_{b}_self_attn_{q}_proj."
+            k = f"lllite_dit_blocks_{b}_{TARGETS[q]}."
             t = {s: sd[k + s].double() for s in ("down.weight", "down.bias", "mid.weight", "mid.bias", "cond_to_film.weight", "cond_to_film.bias", "up.weight", "up.bias", "depth_embed")}
             e = t["depth_embed"].reshape(-1)
             mc, mh = t["mid.weight"][:, :c], t["mid.weight"][:, c:]  # mid의 입력은 [조건, h] 순서
@@ -169,6 +172,10 @@ def convert(name, path):
         img = torch.nn.functional.interpolate(torch.rand(1, 3, 9, 9, generator=g), size=(h, w), mode="bicubic").clamp(0, 1)
         img[:, :, h // 3 : h // 3 + 4], img[:, :, :, w // 2 : w // 2 + 4] = 0, 1
         img = img * 2 - 1
+        if ch == 4:
+            mask = torch.zeros(1, 1, h, w)
+            mask[:, :, h // 4 : h // 2, w // 3 : w // 3 * 2] = 1
+            img = torch.cat([img * (1 - mask), mask * 2 - 1], 1)
         with torch.no_grad():
             rc = model.encode_conditioning(img)
         oc = s.run(None, {"image": img.numpy()})[0]
@@ -181,7 +188,7 @@ def convert(name, path):
             continue
         D, Db, F, Fb, W, U, Ub = [v.astype(np.float64) for v in T]
         with torch.no_grad():
-            r = model.apply(x, rc, b, f"self_attn_{q}_proj", 1.0) - x
+            r = model.apply(x, rc, b, TARGETS[q], 1.0) - x
         f = rc.double().numpy() @ F + Fb
         gm, be, pc = f[..., :m], f[..., m : 2 * m], f[..., 2 * m :]
         o = silu((silu(x.double().numpy() @ D + Db) @ W + pc) * gm + be) @ U + Ub

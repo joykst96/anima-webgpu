@@ -197,6 +197,9 @@ def render_paths_js(paths, base=HTML_INDENT):
     # lllite(선택): 구도 제어(LLLite)와 전처리기 자산 폴더 — export/lllite/가 만든다. '/'로 끝낸다. 없으면 페이지에 구도 제어 묶음이 나오지 않는다.
     if paths.get("lllite"):
         lines.append(f"{base}  lllite: {js_str(paths['lllite'].rstrip('/') + '/')},")
+    # objects(선택): 인페인트의 물건 선택(SAM 2.1) 자산 폴더 — export/sam/export_sam2.py가 만든다. 없으면 편집 화면에 물건 선택이 나오지 않는다.
+    if paths.get("objects"):
+        lines.append(f"{base}  objects: {js_str(paths['objects'].rstrip('/') + '/')},")
     lines.append(f"{base}}};")
     return "\n".join(lines)
 

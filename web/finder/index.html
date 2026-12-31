@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>finder</title>
+    <!-- 물건 선택(CPU)의 워커를 띄우는 숨은 프레임. 까닭은 js/finder-cpu.js 머리말. 서버가 이 페이지에만 Document-Isolation-Policy를 붙인다 -->
+    <script type="module">
+      const worker = new Worker(`../workers/finder-worker.js${location.search}`, { type: "module" }),
+        tell = (msg, transfer = []) => parent.postMessage(msg, location.origin, transfer);
+      worker.onerror = (e) => tell({ error: e.message || "worker failed" });
+      worker.onmessage = () => {
+        const { port1, port2 } = new MessageChannel();
+        worker.onerror = null;
+        worker.postMessage({ port: port1 }, [port1]);
+        tell({ ready: true }, [port2]);
+      };
+    </script>
+  </head>
+  <body></body>
+</html>

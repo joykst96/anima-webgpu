@@ -10,7 +10,7 @@ const report = () => emit("anima:snapref-prep", cur && { kind: cur.kind, title: 
 // 단계마다의 시간 비중(바의 폭). 2026-12-01 실측(인코딩 2.5초 · 세션 만들기 7~12초 · 패스 3~7초(첫 실행의 셰이더 준비 포함))을 어림한 값이라 정확할 필요는 없다.
 const WEIGHT = { encode: 3, load: 7, pass: 5, restore: 8 };
 const LABEL = { encode: $t("snaprefPrep.reading"), load: $t("snaprefPrep.loadingRefModel"), pass: $t("snaprefPrep.extracting"), restore: $t("snaprefPrep.loadingGenModel") };
-const TITLE = { ref: $t("snaprefPrep.refTitle"), model: $t("snaprefPrep.modelTitle") };
+const TITLE = { ref: $t("snaprefPrep.refTitle"), model: $t("snaprefPrep.modelTitle"), inpaint: $t("snaprefPrep.inpaintTitle") };
 function overall() {
   const w = cur.steps.map((s) => WEIGHT[s]),
     sum = (a) => a.reduce((x, y) => x + y, 0);
@@ -26,7 +26,7 @@ async function prepStep(key) {
   if (!cur) return;
   const i = cur.steps.indexOf(key, cur.i + 1);
   if (i < 0) return; // 이번에는 거치지 않는 단계
-  Object.assign(cur, { i, label: LABEL[key], f: 0, note: "" });
+  Object.assign(cur, { i, label: cur.kind === "inpaint" && key === "encode" ? $t("inpaint.reading") : LABEL[key], f: 0, note: "" });
   report();
   await nextPaint();
 }

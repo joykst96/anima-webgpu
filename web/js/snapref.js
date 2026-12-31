@@ -186,7 +186,11 @@ function pickTokens({ data, dims }, keep, kept) {
 // 한 번에 돌리면 실행 순간 GPU가 약 9GB까지 오르고, 띠로 나누면 약 5GB다. 결과는 같다(겹침이 수용영역보다 넓다).
 // 출력은 Wan21 정규화까지 끝난 잠재(fp16) — DiT의 latent 입력에 그대로 넣는다.
 // onProgress: (비율, 하는 일)
-async function encodeReference(img, onProgress = () => {}) {
+async function encodeReference(img, onProgress) {
+  return { seq: img.seq, ...(await encodePixels(pixels.get(img.seq).data, img.width, img.height, onProgress)) };
+}
+// src: 화소 [3, IH, IW](-1~1), 각 변 16의 배수. 인페인트(inpaint.js)도 쓴다
+async function encodePixels(src, IW, IH, onProgress = () => {}) {
   const base = PATHS.snapref.encoder,
     dataUrl = base + ".onnx.data";
   const hits = cacheTally();
@@ -197,10 +201,7 @@ async function encodeReference(img, onProgress = () => {}) {
   try {
     back = await createSession(await cachedFetch(base + "_back.onnx", () => {}, hits), ext);
     logTally($t("snapref.encoderName"), hits);
-    const IH = img.height,
-      IW = img.width,
-      { data: src } = pixels.get(img.seq),
-      H = IH / 8,
+    const H = IH / 8,
       W = IW / 8,
       fOut = front.outputNames[0],
       bIn = back.inputNames.find((n) => n !== "image");
@@ -229,7 +230,7 @@ async function encodeReference(img, onProgress = () => {}) {
     disposeTensor(ft);
     disposeTensor(zt);
     disposeRun(o);
-    return { seq: img.seq, data: lat, h: H, w: W };
+    return { data: lat, h: H, w: W };
   } finally {
     await front.release().catch(() => {});
     if (back) await back.release().catch(() => {});
@@ -745,4 +746,4 @@ on("anima:load-done", () => {
   if (g && "mls" in g && sess.dit?.wnnDyn?.ctx !== g.ctx) dropGpu(snap.kv);
 });
 
-export { clearSnaprefCache, dropReference, prepareReference, snaprefForJob, snaprefLabel, webnnSessionForJob };
+export { clearSnaprefCache, dropReference, encodePixels, prepareReference, snaprefForJob, snaprefLabel, webnnSessionForJob };

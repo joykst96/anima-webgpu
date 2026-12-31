@@ -4,7 +4,8 @@ import { $, log } from "./dom.js";
 import { cancelGenerate, finishJob, generate, loadState } from "./engine.js";
 import { drawImage } from "./engine-view.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
-import { snapshotLllite } from "./lllite-state.js";
+import { applyInpaint } from "./inpaint-link.js";
+import { inpaintSize, snapshotLllite } from "./lllite-state.js";
 import { lora } from "./lora.js";
 import { prepKey } from "./prep-gate.js";
 import { genQueue, jobState } from "./queue-state.js";
@@ -19,8 +20,9 @@ let jobSeq = 0;
 // 성공하면 true, 검증 실패로 큐에 넣지 못하면 false (배치 루프가 조기중단에 사용).
 // expandFor: 와일드카드를 쓸 때만 — 이 장의 시드로 [긍정, 부정]을 전개하는 함수 (wildcard.js prepareWildcards)
 function enqueueGenerate(expandFor = null) {
-  const pxW = +$("width").value,
-    pxH = +$("height").value;
+  const edit = inpaintSize(), // 인페인트는 고칠 그림의 크기 그대로 만든다
+    pxW = edit?.width ?? +$("width").value,
+    pxH = edit?.height ?? +$("height").value;
   if (pxW % 16 || pxH % 16) {
     log($t("queue.resNotMultiple16"), "err");
     return false;
@@ -39,7 +41,7 @@ function enqueueGenerate(expandFor = null) {
   else if (/^\d+$/.test(seedIn) && !Number.isSafeInteger(seed)) seed = seedIn;
 
   // SPEED 스케줄 파싱 (개발패널 입력). 켜졌을 때만.
-  const speedOn = $("speedChk").checked;
+  const speedOn = $("speedChk").checked && !edit; // 인페인트는 원본 크기의 잠재에서 시작하므로 도중에 크기를 바꾸는 SPEED와 함께 쓸 수 없다
   let speedStages = null,
     speedTransSig = null;
   if (speedOn) {
@@ -225,6 +227,15 @@ let preparing = false;
 const runBatch = async () => {
   const raw = parseInt($("batch").value, 10);
   const n = Math.min(100, Math.max(1, isNaN(raw) ? 1 : raw));
+  if (preparing) return; // 준비하는 중에 또 누름
+  preparing = true;
+  try {
+    if (!(await applyInpaint())) return; // 편집 중이면 그 그림을 고친다(inpaint-link.js)
+  } catch (e) {
+    return log($t("inpaint.failed", { error: e.message }), "err");
+  } finally {
+    preparing = false;
+  }
   const texts = [$("prompt").value, $("negative").value];
   let expandFor = null;
   if (texts.some(hasSyntax)) {

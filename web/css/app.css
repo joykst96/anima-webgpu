@@ -795,7 +795,8 @@ button.icon-btn.lang-toggle {
 #webnnDialog,
 #webnnEpDialog,
 #cvDialog,
-#poseDialog {
+#poseDialog,
+#ipDialog {
   width: min(var(--dialog-width), calc(100vw - 2 * var(--layout-page-padding-x)));
   padding: var(--dialog-padding);
   background: var(--dialog-bg);
@@ -810,20 +811,21 @@ button.icon-btn.lang-toggle {
 #webnnDialog::backdrop,
 #webnnEpDialog::backdrop,
 #cvDialog::backdrop,
-#poseDialog::backdrop {
+#poseDialog::backdrop,
+#ipDialog::backdrop {
   background: var(--dialog-backdrop);
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog) .adv-head {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog, #ipDialog) .adv-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--space-2);
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog) .adv-head h2 {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog, #ipDialog) .adv-head h2 {
   font-size: var(--font-size-lg);
   margin: 0;
 }
-:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog) .adv-head .icon-btn {
+:is(#cacheDialog, #delDialog, #advDialog, #kernelDialog, #webnnDialog, #webnnEpDialog, #cvDialog, #poseDialog, #ipDialog) .adv-head .icon-btn {
   padding: var(--space-1) var(--space-2_5);
 }
 .adv-group {
@@ -2213,6 +2215,327 @@ summary:hover > .nx-sum {
   margin: 0;
   padding: var(--inset-lg) var(--inset-lg) var(--inset-xl);
   border-top: 0;
+}
+
+/* ───────── 인페인트 편집 화면 (js/inpaint-editor.js) ─────────
+   .ip-on(body): 편집 중 · .ip-editing(.nx-stage): 편집 화면이 그림 자리를 대신함 */
+.nx-stage {
+  position: relative; /* 파일을 끌고 올 때의 덮개(.ip-veil)의 기준 */
+}
+.nx-stage:not(.ip-editing) :is(.ip, .ip-keys),
+.ip-editing :is(.nx-frame, #genStat, #wcResult, #btnInpaint, #btnSketch, #btnSave, .nx-stage-actions > .check-label),
+body:not(.ip-on) :is(.ip-state, .ip-size-note, .ip-on-only),
+.ip-on .ip-off-only {
+  display: none;
+}
+/* 생성 중에는 진행 문구가 그 자리에 온다 */
+.nx-caption:has(#nxGenText:not(:empty)) .ip-keys {
+  display: none;
+}
+/* 크기는 고치는 그림을 따른다 */
+.ip-size-note {
+  margin-left: var(--gap-sm);
+  margin-right: auto;
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.ip-on :is(.nx-size, .nx-fields > div:not(:last-child), .label-row > :has(> #speedChk)) {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.ip {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16.5rem; /* 도구 열: 디노이즈 버튼 세 개의 글이 한 줄에 */
+  gap: var(--gap-lg);
+}
+.ip-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-sunken);
+  overflow: hidden;
+}
+.ip-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  touch-action: none;
+  cursor: none; /* 붓 크기의 원을 직접 그린다 */
+}
+.ip-stage canvas:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width)); /* 틀이 넘치는 것을 자른다 */
+}
+.ip-stage.ip-picking canvas {
+  cursor: crosshair;
+}
+.ip-stage.ip-panning canvas {
+  cursor: grab;
+}
+.ip-stage.ip-object:not(.ip-panning) canvas {
+  cursor: crosshair;
+}
+.ip-stage.ip-object.ip-waiting:not(.ip-panning) canvas {
+  cursor: progress;
+}
+.ip-find {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-3));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-sm);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  font-size: var(--font-size-sm);
+}
+.ip-find > span {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+.ip-find > output {
+  min-width: var(--space-8); /* 숫자가 늘어도 폭이 그대로 */
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ip-find > .bar {
+  position: relative;
+  flex: 1 0 100%;
+  margin: 0;
+}
+.ip-find.ip-failed {
+  border-color: var(--color-danger);
+}
+:is(.ip-find, .ip-find > *, .ip-tools button)[hidden] {
+  display: none;
+}
+.ip-zoom {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  gap: var(--space-1);
+}
+.ip-side {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-lg);
+  padding: var(--space-0_5); /* 초점 테두리가 잘리지 않게 */
+}
+.ip-side > * {
+  flex-shrink: 0;
+}
+.ip-tools {
+  height: auto;
+}
+.ip-tools button {
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-0_5);
+  padding-block: var(--space-2);
+}
+.ip-tools svg {
+  width: var(--space-5);
+  height: var(--space-5);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ip-line,
+.ip-colors {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+.ip-colors {
+  min-height: var(--control-height); /* 지우개로 바꿔 줄이 바뀌어도 아래가 움직이지 않게 */
+}
+:is(.ip-line, .ip-colors)[hidden] {
+  display: none;
+}
+.ip-line > label,
+.ip-label {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.ip-line > input[type="range"] {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+}
+.ip-line > output {
+  flex: 0 0 auto;
+  min-width: var(--space-8);
+  text-align: right;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.ip-even > button {
+  flex: 1 1 0;
+  padding-inline: 0;
+}
+.ip-colors input[type="color"] {
+  flex: 0 0 auto;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: var(--space-0_5);
+  cursor: pointer;
+}
+.ip-colors .nx-seg,
+.ip-colors .nx-seg button {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.ip-recent {
+  display: flex;
+  gap: var(--space-1);
+}
+.ip-recent button {
+  --ip-swatch: transparent; /* 색은 inpaint-editor.js가 버튼마다 넣는다 */
+  --_bg: var(--ip-swatch);
+  --_bg-hover: var(--ip-swatch);
+  --_bg-press: var(--ip-swatch);
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: var(--border-width-thin) solid var(--color-border-control);
+  border-radius: var(--radius-sm);
+}
+#ipPick {
+  flex: 1 1 0;
+}
+:is(#ipPick, #ipMarks button)[aria-pressed="true"] {
+  --_bg: var(--color-accent-subtle);
+  --_bg-hover: var(--color-accent-subtle-hover);
+  --_bg-press: var(--color-accent-subtle-hover);
+  --_fg: var(--color-accent);
+}
+.ip-hint {
+  margin: 0;
+  min-height: 3lh; /* 도구마다 길이가 다른 안내 — 아래가 움직이지 않게 */
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+.ip-denoise {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  padding-top: var(--gap-lg);
+  border-top: var(--border-width-thin) solid var(--color-border);
+}
+#ipMarks :is(b, span) {
+  display: block;
+}
+.ip-end {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-sm);
+  margin-top: auto;
+}
+.ip-end > button {
+  width: 100%;
+}
+/* 실행 줄 위: 편집 중이라는 표시 */
+.ip-state {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-md);
+  margin-bottom: var(--gap-md);
+  padding: var(--space-2);
+  border: var(--border-width-thin) solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-subtle);
+}
+.ip-state > canvas {
+  flex: 0 0 auto;
+  max-width: var(--space-12);
+  max-height: var(--space-12);
+  border-radius: var(--radius-sm);
+}
+.ip-state-body {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ip-state b {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+.ip-state .btn-mini {
+  flex: 0 0 auto;
+}
+.ip-state.ip-none {
+  border-color: var(--color-border-control);
+  background: none;
+}
+/* 칠한 것이 없으면 생성할 수 없다. 모델 상태로 잠그는 disabled와 따로 둔다 */
+#btnGen[aria-disabled="true"] {
+  background: var(--button-disabled-bg);
+  color: var(--button-disabled-fg);
+  cursor: not-allowed;
+}
+/* 첫 화면: 그림에서 시작하기 */
+.ip-first {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-md);
+  padding: var(--inset-md);
+  border: var(--border-width-thick) dashed var(--color-border-control);
+  border-radius: var(--radius-md);
+}
+.ip-first p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.ip-first b {
+  font-size: var(--font-size-base);
+  color: var(--color-fg);
+}
+/* 그림 파일을 끌고 오면 덮는다. 놓는 것은 .nx-main이 받는다 */
+.ip-veil {
+  position: absolute;
+  inset: var(--space-2);
+  z-index: var(--z-raised);
+  display: none;
+  place-items: center;
+  border: var(--border-width-thick) solid var(--color-accent);
+  border-radius: var(--radius-xl);
+  background: color-mix(in oklab, var(--color-accent-solid) 16%, var(--color-bg-surface));
+  font-size: var(--font-size-lg);
+  pointer-events: none;
+}
+.ip-drag .ip-veil {
+  display: grid;
+}
+@media (max-width: 900px) {
+  .ip {
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ip-stage {
+    height: 60dvh;
+  }
 }
 
 /* ───────── 넓은 화면: 왼쪽 열이 안에서 스크롤한다 ───────── */

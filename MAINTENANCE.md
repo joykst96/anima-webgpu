@@ -185,7 +185,7 @@ python export/snapref/build_snapref.py --ckpt <anima-base-v1.0.safetensors> [--l
 ### Composition control — LLLite (optional)
 
 ```bash
-python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> pose=<3dpose.safetensors>
+python export/lllite/export_lllite.py --comfyui <ComfyUI> --out out/lllite any=<any-test-like-v2.safetensors> pose=<3dpose.safetensors> inpaint=<anima-lllite-inpainting-v2.safetensors>
 python export/lllite/export_depth.py --aux <comfyui_controlnet_aux> --ckpt <depth_anything_v2_vits.pth> --out out/lllite
 python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr> --out out/lllite
 ```
@@ -193,6 +193,8 @@ python export/lllite/export_rigs.py --kludge <comfyui-kludge> --mhr <models/mhr>
 - **No new DiT graphs.** The page patches the LLLite modules into the DiT graph it has downloaded, just before it creates the session (`web/js/onnx-lllite.js`, `withLllite` in `web/js/graph-parts.js`), and passes `<model>.mod.bin` as external data. The same code covers both standard kernels, LoRA slot graphs, SnapRef target graphs, WebNN (the extra dimension `lllite_n` is fixed with the resolution) and custom models. A graph whose structure it does not recognise (for example 40-block models) is loaded without control, with a note in the log.
 - Each slot adds the inputs `lllite_<slot>_cond` and `lllite_<slot>_s`. At strength 0 the output is identical to the original graph, so turning a slot off never reloads. The control is cut off by step number (`stepRange` in `web/js/lllite-state.js`: ratio × steps, rounded, counted from the start). ComfyUI's `end_percent` compares sigmas and includes the end, so the same ratio covers one more step there. With two or more slots on, every module reads the original value and only the results are added — chaining them as ComfyUI does lets two copies of the same module amplify the signal past the fp16 range.
 - The control picture goes through `<model>.enc.onnx` once per picture and size. Depth estimation uses the GPU, so it never overlaps a model load or an image (`runGpuWork` in `web/js/lllite-state.js`).
+- **Inpainting** works the same way (`web/js/inpaint.js`). The dedicated model, exported with `inpaint=<anima-lllite-inpainting-v2.safetensors>`, is patched in as the slot `inpaint`; it is the only one that also adds to the first MLP layer. Its condition has four channels: RGB with the area to redraw erased, plus the mask. Denoise and mask follow ComfyUI's KSampler (denoise) + SetLatentNoiseMask, and after decoding the unpainted area is replaced with the original pixels. The picture is encoded with the SnapRef VAE encoder (`paths.snapref.encoder`). The editing screen is `inpaint-editor.js`; when Generate is pressed, `inpaint-link.js` hands the picture and mask to the engine. Sketches, which redraw everything, do not use the dedicated model. `tools/lllite/inpaint-ui-test.js` tests the whole path through the UI.
+- **Object selection** (inpaint editor) uses SAM 2.1 base+ (`web/js/sam2.js`). The encoder runs once per picture, the decoder once per click. Advanced options choose where it runs. CPU, the default, runs in a worker inside the hidden frame `web/finder/`, so it also works during generation (`finder-cpu.js`). GPU runs inside the engine and releases the encoder when generation or loading starts (`object-finder.js`). To use several CPU cores the server must send a `Document-Isolation-Policy` header for `/finder/` (`deploy/nginx.conf`); without it everything still works, but reading a picture takes about five times longer. The tool appears when the model list has `paths.objects`. See [export/sam/README.md](export/sam/README.md) for making the files.
 - The group appears when the model list has `paths.lllite`.
 - Checks: `tools/lllite/` (patched graph against ComfyUI, pose renderer against the Python original, generation in a separate Chrome). Details: [export/lllite/README.md](export/lllite/README.md) (Korean).
 
@@ -271,7 +273,8 @@ out/
 ├── vae/           qwen_image_vae_decoder_dyn32_2dc.onnx + _head/_tail/_head_a/_attn/_head_b (+ .data), (optional) WebNN: _2dc_wnn16.onnx
 │                  (optional) SnapRef: qwen_image_vae_encoder_dyn32_2d_front.onnx + _back.onnx + .onnx.data
 ├── snapref-assets/ (optional) SnapRef: <adapter name>.tgt.bin + .ref.bin + .json — out/dit/ also gets the per-graph _srT, _srR, … and .snapref_manifest.json
-├── lllite/        (optional) composition control: {any,pose}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
+├── lllite/        (optional) composition control, inpainting: {any,pose,inpaint}.{enc.onnx,json,mod.bin}, depth_anything_v2_small.*, mhr_bodies.*, mhr.LICENSE.txt, mhr.NOTICE.txt
+├── sam/           (optional) object selection: sam2.enc.onnx (GPU), sam2.enc.cpu.onnx (CPU), sam2.dec.onnx, LICENSE.txt, NOTICE.txt
 └── danbooru_tags_kr_20261225.csv, danbooru_tags_kr.LICENSE.txt  (optional) tag-autocomplete data and its license
 ```
 
