@@ -160,6 +160,8 @@ python export/export_pixel_head.py --weights <anima_pixel_head.safetensors> --ou
 
 This writes a single file with the weights inside (fp32, about 89 MB) and checks it against the PyTorch output (`--ref <folder with the original pixel_head.py>` also checks against the original module). `paths.pixel_head` in the model list points at it. Without the file the option falls back to the VAE. The DiT graphs are not touched (the page adds the feature output).
 
+**Reduced-blotch head (experimental, optional)** — [joykst96/anima-pixel-head-detile](https://huggingface.co/joykst96/anima-pixel-head-detile), the head above trained further to remove the faint 8×8 px tiles it leaves on flat areas. Put its `onnx/anima_pixel_head_detile.onnx` in `out/pixel_head/` and set `paths.pixel_head_detile`; the advanced options then show a checkbox (off by default). Switching applies from the next image without reloading the DiT. It is better than the default head on colour images at 8 steps (Turbo) and 30 steps (Base), and worse on manga with screentone and at 4 steps. Same non-commercial licence.
+
 ### Reference image — SnapRef (optional)
 
 The graphs and assets behind the "reference image" group ([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef); the adapter weights are under a **non-commercial licence** — check it before deploying). The reference image goes through the DiT once (σ = 0, its own LoRA, a position offset) and the self-attention key/value of all 28 blocks are kept; during generation they are prepended to the target's self-attention key/value. Only the conditional call reads the reference.

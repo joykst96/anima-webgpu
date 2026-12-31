@@ -15,7 +15,7 @@ import { PIXEL_FEAT, SPECTRUM_FEAT } from "./onnx-tap.js";
 import { WEBGPU } from "./ort.js";
 import { wantPrep } from "./prep-gate.js";
 import { BUSY_MSG, queueBusy } from "./queue-state.js";
-import { createSession, ditSessions, loadState, releaseDit, sess, tok } from "./sessions.js";
+import { createSession, ditSessions, loadState, releaseDit, releaseQuietly, sess, tok } from "./sessions.js";
 import { releaseFinder } from "./object-finder.js";
 import { ditNeedsReload, reloadReasons } from "./reload.js";
 import { PRECISION_LABEL, settings } from "./settings.js";
@@ -135,23 +135,43 @@ async function loadVaeSplit(url, onProgress) {
   return split;
 }
 // 픽셀 헤드(export/export_pixel_head.py 산출물, 가중치 포함 단일 파일 약 89MB)를 올린다. 없거나 실패하면 null → VAE로 디코드.
-async function loadPixelHead() {
-  const url = PATHS.pixelHead;
+// detile: 얼룩을 줄인 헤드(실험, settings.pixelDetile). 이 배포에 없거나 못 올리면 기본 헤드로 — VAE로 내려가면 GPU 메모리가 약 4GB 더 든다.
+// loaded: 지금 올라와 있는 헤드. 올릴 것과 같으면 그대로 돌려준다. 어느 헤드인지는 recipe.url에 적는다(세션을 내렸다 올려도 남는다 — sessions.js)
+let detileFailed = false; // 못 올린 헤드를 장마다 다시 받지 않게. 모델을 다시 로드하면 다시 시도한다
+const isDetile = (s) => !!s && s.recipe.url === PATHS.pixelHeadDetile;
+async function loadPixelHead(detile, onProgress, loaded = null) {
+  const url = (detile && !detileFailed && PATHS.pixelHeadDetile) || PATHS.pixelHead;
+  if (url && loaded?.recipe.url === url) return loaded;
   if (!url) {
     log($t("loader.pixelHeadNotDeployed"), "err");
     return null;
   }
   try {
     log($t("loader.pixelHeadLoading"), "dim");
-    const graph = await serverIO.bytes(url, (f) => emit("anima:load-status", { text: $t("loader.pixelHeadProgress", { v: (f * 100) | 0 }) }));
+    const graph = await serverIO.bytes(url, (f) => onProgress($t("loader.pixelHeadProgress", { v: (f * 100) | 0 })));
     const s = await createSession(graph);
-    log($t("loader.pixelHeadOk"), "ok");
+    s.recipe.url = url;
+    log(isDetile(s) ? $t("loader.pixelDetileOk") : $t("loader.pixelHeadOk"), "ok");
     return s;
   } catch (e) {
     console.error(e);
+    if (url === PATHS.pixelHeadDetile && PATHS.pixelHead) {
+      detileFailed = true;
+      log($t("loader.pixelDetileFailed", { error: e.message }), "err");
+      return loadPixelHead(false, onProgress, loaded);
+    }
     log($t("loader.pixelHeadFailed", { error: e.message }), "err");
     return null;
   }
+}
+// 이 장이 쓸 헤드가 올라와 있는 것과 다르면 바꿔 끼운다(generate.js가 샘플링 전에 부른다). DiT는 그대로다 — 두 헤드의 입력이 같다.
+// 돌려주는 값: 얼룩을 줄인 헤드로 디코드하는가(생성 정보에 적는다)
+async function ensurePixelHead(detile, onProgress) {
+  const old = sess.pixelHead;
+  if (!old) return false;
+  sess.pixelHead = (await loadPixelHead(detile, onProgress, old)) ?? old;
+  if (sess.pixelHead !== old) await releaseQuietly(old);
+  return isDetile(sess.pixelHead);
 }
 // 표준 커널의 Spectrum 머리(final_layer: 특징 · timesteps → v_pred)를 처음 쓸 때 올린다 (generate.js가 Spectrum을 실제로 쓸 장에서 부른다).
 // 머리는 WebNN용으로 배포한 <dit>_q8a4fns_wnnd_head.onnx + .data(fp16, 37MB)를 WebGPU 세션으로 그대로 쓴다 — 표준 본체(int8 가중치)가 낸 특징을
@@ -307,7 +327,10 @@ async function loadSelected(key) {
   // 픽셀 헤드(고급 옵션): DiT가 특징 출력을 가진 세션일 때만 올린다(헤드 자체는 WebGPU 세션 — DiT가 WebNN이어도 같다).
   // releaseDit가 다른 세션과 함께 내리므로 DiT를 새로 올릴 때마다 다시 만든다(파일은 캐시).
   if (settings.pixelHead && !sess.pixelHead) {
-    if (sess.dit.outputNames.includes(PIXEL_FEAT)) sess.pixelHead = await loadPixelHead();
+    if (sess.dit.outputNames.includes(PIXEL_FEAT)) {
+      detileFailed = false;
+      sess.pixelHead = await loadPixelHead(settings.pixelDetile, (text) => emit("anima:load-status", { text }));
+    }
     else if (sess.dit.staticLat && !sess.dit.wnnDyn) log($t("loader.pixelHeadStaticSkip"), "dim");
   }
   // LoRA 상태는 DiT를 새로 올렸을 때만 갱신한다. 이미 상주한 모델이면 LoRA 목록이 반영되지 않았으므로
@@ -346,4 +369,4 @@ async function reloadDit() {
   return ditSessions[key] ? "ok" : "failed";
 }
 
-export { ensureSpectrumHead, loadAll, loadSnaprefRefSession, reloadDit };
+export { ensurePixelHead, ensureSpectrumHead, loadAll, loadSnaprefRefSession, reloadDit };

@@ -172,7 +172,8 @@ def render_options_html(options, selected):
 def render_paths_js(paths, base=HTML_INDENT):
     lines = [f"{base}const PATHS = {{"]
     # pixel_head(선택): 픽셀 헤드 디코드용 헤드 파일(export_pixel_head.py). 없으면 그 옵션은 VAE로 디코드한다.
-    for k, js in (("te", "te"), ("adapter", "adapter"), ("vae", "vae"), ("pixel_head", "pixelHead")):
+    # pixel_head_detile(선택): 얼룩을 줄인 헤드(실험). 없으면 고급 옵션에 그 항목이 나오지 않는다.
+    for k, js in (("te", "te"), ("adapter", "adapter"), ("vae", "vae"), ("pixel_head", "pixelHead"), ("pixel_head_detile", "pixelHeadDetile")):
         if k in paths:
             lines.append(f"{base}  {js}: {js_str(paths[k])},")
     # packed(선택): 다운로드용 압축본(<파일>.pack.bin, pack_weights.py)을 올려 둔 항목 이름들. 페이지가 먼저 받고, 못 쓰면 원본을 받는다.

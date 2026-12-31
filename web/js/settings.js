@@ -17,12 +17,14 @@ const KEY = "anima.settings.v1";
 // pixelHead: VAE 대신 픽셀 헤드로 디코드한다(다음 로드부터 — DiT 그래프에 특징 출력을 붙여 올려야 한다. 표준·빠르게·WebNN(동적 그래프) — pixel-head.js).
 //   헤드 파일(PATHS.pixelHead)이 없거나 특징을 받지 못한 장은 VAE로 디코드한다.
 //   기본 켬(2026-11-28): 생성 중 GPU 메모리 최대치를 낮추는 쪽을 기본으로 둔다. 설정을 한 번이라도 저장한 브라우저는 저장된 값을 따른다.
+// pixelDetile(실험): 평평한 면의 타일 얼룩을 줄이도록 추가 학습한 헤드(PATHS.pixelHeadDetile)로 디코드한다(다음 생성부터 — loader.js ensurePixelHead).
+//   스크린톤을 깐 흑백 만화와 4스텝 생성에서는 기본 헤드보다 나쁘다(2027-01-01 실측). 그래서 기본은 끔.
 // baseKernelWarn: 베이스 모델을 표준 커널(WebGPU)로 올리려 할 때 WebNN을 권하는 안내 모달을 띄운다(kernel-warn.js). 모달의 '다시 보지 않기'가 끈다.
 // snaprefMp · snaprefTrimBg: 참조 이미지를 읽는 비용 줄이기('참조 이미지' 묶음의 설정 — snapref-ui.js, 다음 생성부터).
 //   비용(시간 · GPU 메모리)은 참조 토큰 수에 비례한다. snaprefMp = 참조를 줄일 넓이(MP, 원본 노드의 ref_megapixels — 1이 학습 기준, 0.5면 토큰 절반).
 //   snaprefTrimBg = 단색 배경의 토큰을 뺀다(캐릭터 설정화면 토큰의 절반 넘게가 배경이다 — snapref.js foregroundTokens).
 // finder: "cpu" | "gpu" — 인페인트의 물건 선택이 도는 곳(바로 적용 — inpaint-link.js). 기본은 cpu: GPU 메모리를 쓰지 않고 그림을 만드는 중에도 찾는다. 대신 그림마다 처음 한 번 몇 초 걸린다.
-const DEFAULTS = { precision: "fast", easyCache: false, spectrum: true, webnnWeights: "fp16", lowVram: false, pixelHead: true, baseKernelWarn: true, snaprefMp: 1, snaprefTrimBg: true, finder: "cpu" };
+const DEFAULTS = { precision: "fast", easyCache: false, spectrum: true, webnnWeights: "fp16", lowVram: false, pixelHead: true, pixelDetile: false, baseKernelWarn: true, snaprefMp: 1, snaprefTrimBg: true, finder: "cpu" };
 
 function load() {
   try {

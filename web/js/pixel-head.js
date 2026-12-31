@@ -10,6 +10,7 @@
 // (VAE tail이 얹던 +3.4GB와 디코드 뒤 캐시에 남던 약 2GB가 없다). 화질은 VAE 대비 PSNR 28~35dB — 구도·색은 같고
 // 레이스·망사·스크린톤 같은 가는 무늬가 뭉개진다(원본 해상도에서 선을 다듬는 층이 없는 구조).
 // 헤드가 학습한 마지막 스텝 σ는 베이스 0.058~0.136과 0.5뿐이지만, Turbo 8스텝(σ 0.30)에서도 같은 수준으로 나온다.
+// 얼룩을 줄인 헤드(실험, PATHS.pixelHeadDetile)는 같은 구조를 Turbo 8스텝 · 베이스 30스텝의 컬러 그림으로 추가 학습한 것이라 입출력이 같다(loader.js ensurePixelHead).
 import { LAT_C } from "./constants.js";
 import { disposeRun, disposeTensor, makeF16Tensor, ort } from "./ort.js";
 import { sess } from "./sessions.js";

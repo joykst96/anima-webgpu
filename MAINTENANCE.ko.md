@@ -160,6 +160,8 @@ python export/export_pixel_head.py --weights <anima_pixel_head.safetensors> --ou
 
 가중치를 포함한 단일 파일(fp32, 약 89MB)이 나오고, PyTorch 출력과 대조까지 합니다(`--ref <원본 pixel_head.py 폴더>`를 주면 원본 모듈과도 대조). 모델 목록의 `paths.pixel_head`가 이 파일을 가리킵니다. 파일을 두지 않으면 옵션을 켜도 VAE로 디코드합니다. DiT 그래프는 손대지 않습니다(특징 출력은 페이지가 붙임).
 
+**얼룩 줄인 헤드 (실험, 선택)** — [joykst96/anima-pixel-head-detile](https://huggingface.co/joykst96/anima-pixel-head-detile). 위 헤드가 평평한 면에 남기는 옅은 8×8px 타일을 줄이도록 추가 학습한 것입니다. 저장소의 `onnx/anima_pixel_head_detile.onnx`를 `out/pixel_head/`에 두고 `paths.pixel_head_detile`을 적으면 고급 옵션에 체크박스가 나옵니다(기본 꺼짐). 바꾸면 DiT를 다시 로드하지 않고 다음 장부터 적용됩니다. Turbo 8스텝과 베이스 30스텝의 컬러 그림에서는 기본 헤드보다 낫고, 스크린톤을 깐 흑백 만화와 4스텝에서는 더 나쁩니다. 비상업 라이선스는 같습니다.
+
 ### 참조 이미지 — SnapRef (선택)
 
 '참조 이미지' 묶음이 쓰는 그래프와 자산입니다([ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef), 어댑터 가중치는 **비상업 라이선스** — 배포 전에 확인하세요). 참조 이미지를 DiT에 한 번 통과시켜(σ = 0, 전용 LoRA, 위치 오프셋) 블록 28개의 self-attention key/value를 받아 두고, 생성할 때 타깃의 self-attention key/value 앞에 이어 붙입니다. 조건 호출만 참조를 읽습니다.

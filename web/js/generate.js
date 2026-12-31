@@ -7,7 +7,7 @@ import { emit, log, screen } from "./host.js";
 import { createInpaint, encodeEdit, tailSigmas } from "./inpaint.js";
 import { llliteForJob } from "./lllite.js";
 import { llliteGpuIdle, llliteLabel, setLlliteJob } from "./lllite-state.js";
-import { ensureSpectrumHead } from "./loader.js";
+import { ensurePixelHead, ensureSpectrumHead } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
 import { releaseFinder } from "./object-finder.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
@@ -345,6 +345,7 @@ async function run(job, cleanup) {
   const lll = await llliteForJob(job, H, W, steps);
   cleanup.push(() => lll.dispose());
 
+  const detile = job.pixelHead && (await ensurePixelHead(job.pixelDetile, (text) => emit("anima:gen-status", { text, fraction: 0 })));
   const pix = pixelFeatures(job, H, W),
     sp = await spectrumFor(job, steps);
   if (job.easyCache && sp) log($t("queue.spectrumNoEasyCache"), "dim");
@@ -391,7 +392,7 @@ async function run(job, cleanup) {
     x2: weights === "int8" ? " int8" : "",
     x3: ec ? " · EasyCache" : "",
     x4: sp ? " · Spectrum" : "",
-    x5: pixelImg ? $t("queue.metaPixelHead") : "",
+    x5: !pixelImg ? "" : detile ? $t("queue.metaPixelDetile") : $t("queue.metaPixelHead"),
     x6: sr.used ? $t("queue.metaReference", { snaprefLabel: snaprefLabel(job.snapref) }) : "",
     x7: (inpaint ? $t("queue.metaInpaint", { denoise: inpaint.denoise }) : "") + (control.length ? $t("queue.metaControl", { llliteLabel: llliteLabel(control, steps) }) : ""),
   });

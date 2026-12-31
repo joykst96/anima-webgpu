@@ -177,4 +177,4 @@ async function restoreWebgpuShared(items) {
   }
 }
 
-export { createSession, ditMeta, ditSessions, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseDit, restoreWebgpuShared, sess, tok };
+export { createSession, ditMeta, ditSessions, loadState, lowVramBeforeVae, lowVramReady, lowVramRestore, parkForSnapref, parkWebgpuShared, releaseDit, releaseQuietly, restoreWebgpuShared, sess, tok };

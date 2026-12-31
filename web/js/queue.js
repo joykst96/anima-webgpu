@@ -101,6 +101,7 @@ function enqueueGenerate(expandFor = null) {
     easyCache: settings.easyCache,
     spectrum: settings.spectrum,
     pixelHead: settings.pixelHead,
+    pixelDetile: settings.pixelDetile,
     snapref: snapshotSnapref(), // 참조 이미지(SnapRef): { refs: [{ image, mode }, …] } 또는 null
     lllite: snapshotLllite(), // 구도 제어(LLLite): [{ id, model, kind, source, strength, start, end }] 또는 null
     // LoRA는 현재 반영 상태를 그대로 씀(스냅샷 시점 lora.bin) — 별도 복사 불필요.

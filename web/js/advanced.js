@@ -57,6 +57,9 @@ function refresh() {
     if (dit.staticLat && !dit.wnnDyn) status += $t("advanced.pixelHeadStatic");
     else if (!(dit.outputNames.includes(PIXEL_FEAT) && sess.pixelHead)) status += $t("advanced.pixelHeadFallback");
   }
+  // 얼룩 줄인 헤드(실험)는 픽셀 헤드로 디코드할 때만 뜻이 있다. 다시 로드하지 않고 다음 장부터 바뀐다 (loader.js ensurePixelHead)
+  $("advPixelDetile").checked = settings.pixelDetile;
+  $("advPixelDetile").disabled = !settings.pixelHead;
   // 저VRAM 모드는 WebGPU 세션(표준·빠르게)에만 적용된다 (sessions.js lowVramBeforeVae)
   $("advLowVram").checked = settings.lowVram;
   if (settings.lowVram && dit && dit.staticLat) status += $t("advanced.lowVramWebnn");
@@ -67,6 +70,7 @@ function refresh() {
 function initAdvanced() {
   const dlg = $("advDialog");
   $("advFinder").hidden = !PATHS.objects;
+  $("advPixelDetileRow").hidden = !PATHS.pixelHeadDetile;
   $("btnAdvanced").onclick = () => {
     refresh();
     dlg.showModal();
@@ -79,6 +83,7 @@ function initAdvanced() {
     else if (e.target.id === "advSpectrum") settings.spectrum = e.target.checked;
     else if (e.target.id === "advLowVram") settings.lowVram = e.target.checked;
     else if (e.target.id === "advPixelHead") settings.pixelHead = e.target.checked;
+    else if (e.target.id === "advPixelDetile") settings.pixelDetile = e.target.checked;
     else return;
     saveSettings();
     refresh();
