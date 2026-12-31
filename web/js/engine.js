@@ -54,7 +54,7 @@ const remember = (key, text) => {
 };
 
 // ── 화면 상태 보내기 ──
-const slim = ({ source, ...s }) => ({ ...s, source: source && { seq: source.seq, name: source.name } });
+const slim = ({ source, ...s }) => ({ ...s, source: source && { seq: source.seq, name: source.name, image: source.image, draft: source.draft } }); // image · draft는 인페인트에만 있다(inpaint.js addInpaint)
 const snapshot = () => ({
   settings,
   lora: lora.items,
@@ -210,7 +210,7 @@ document.addEventListener("anima:queue-idle", () => clearLater && ((clearLater =
 // 구도 제어의 재료: 그림 파일 · 3D 포즈 장면 → { seq, name, … } (control-map.js)
 const imageSource = async (file) => ({ ...hold("sources", await call("addImage", [file])), name: file.name });
 const sceneSource = async (scene, name = $t("pose3dSource.pose3dName")) => ({ ...hold("sources", { seq: await call("addScene", [scene]) }), name, scene });
-// 인페인트: { image, mask } PNG(inpaint.js addInpaint) → ll.inpaint.source에 넣을 재료
+// 인페인트: { image, mask } PNG, 미리 준비할 때는 { image }(inpaint.js addInpaint) → ll.inpaint.source에 넣을 재료
 const inpaintSource = async (edit) => ({ ...hold("sources", await call("addInpaint", [edit])), name: $t("inpaint.name") });
 // 물건 선택(object-finder.js). 생성 · 로드 중이면 null
 const findObject = (req, onProgress) => call("findObject", [req], onProgress);

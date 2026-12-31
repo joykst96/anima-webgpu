@@ -5,6 +5,7 @@
 //   denoise 0보다 크고 1 이하
 //   grow   0~64 정수 — 엔진이 마스크를 이만큼(화소) 넓힌다. mask는 넓히지 않은 그대로다. 스케치는 0
 //   before PNG Blob — 결과와 견줄 원본(compare.js). 펜으로 그리기 전 그림이고, 스케치는 그린 것 자체다
+// 바뀔 때마다 anima:inpaint-change { active, image: 그림의 번호(영역만 바뀌면 그대로), drawn: 펜으로 그렸는가 }를 알린다 — inpaint-link.js가 그림을 미리 준비한다(inpaintDraft)
 // 상태 둘: 편집 중인가(body.ip-on — 생성이 인페인트가 된다) · 편집 화면이 보이는가(.nx-stage.ip-editing — 아니면 결과 그림이 보인다)
 import { $t } from "./i18n.js";
 import { $, askDialog, log } from "./dom.js";
@@ -221,7 +222,7 @@ function changed(imageToo) {
   if (!ed.denoiseTouched) ed.denoise = ed.sketch ? DENOISE.sketch : ed.hasPen ? DENOISE.pen : DENOISE.region;
   sync();
   drawThumb();
-  document.dispatchEvent(new CustomEvent("anima:inpaint-change", { detail: { active: true } }));
+  document.dispatchEvent(new CustomEvent("anima:inpaint-change", { detail: { active: true, image: ed.imageRev, drawn: ed.hasPen } }));
 }
 
 function setTool(tool) {
@@ -437,6 +438,12 @@ async function inpaintValue() {
     if (made === mine) made = null;
     throw e;
   }
+}
+// 생성을 누르기 전에 미리 준비할 그림 { image, sketch } — 영역은 아직 칠하지 않았어도 된다. 준비할 것이 없으면(빈 스케치 · 획을 긋는 중) null
+async function inpaintDraft() {
+  if (!ed.on || (act && !act.pan) || (ed.sketch && !ed.hasPen)) return null;
+  const { sketch } = ed;
+  return { image: await (ed.hasPen ? toPng(compose()[0]) : originalPng(ed.src)), sketch };
 }
 
 // ───────── 화면 ─────────
@@ -869,4 +876,4 @@ function initInpaintEditor() {
 // 편집 중인가 — 그렇다면 생성은 inpaintValue()로 해야 한다
 const inpaintActive = () => ed.on;
 
-export { initInpaintEditor, inpaintActive, inpaintValue, setObjectPicker };
+export { initInpaintEditor, inpaintActive, inpaintDraft, inpaintValue, setObjectPicker };

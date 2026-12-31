@@ -1,4 +1,4 @@
-// 생성 전 미리 준비: 화면의 지금 설정으로 만들 다음 장에 필요한 것 — WebNN 세션(크기 · 참조 · 구도 제어), 참조 이미지의 K/V, 구도 그림의 조건 벡터 — 을
+// 생성 전 미리 준비: 화면의 지금 설정으로 만들 다음 장에 필요한 것 — WebNN 세션(크기 · 참조 · 구도 제어), 참조 이미지의 K/V, 구도 그림의 조건 벡터, 인페인트할 그림의 인코딩 — 을
 // 생성을 누르기 전에 만들어 둔다. 하는 일은 생성이 하는 것과 같은 함수들이다(generate.js가 같은 것을 다시 불러도 이미 있으면 바로 지나간다).
 // 언제 부를지는 화면(preload.js)이 정한다. 생성 · 모델 로드와 겹치지 않게 GPU 차례(runGpuWork)를 받아 돈다.
 import { $t } from "./i18n.js";
@@ -37,7 +37,8 @@ async function prepare(job) {
       if (dit.staticLat) await webnnSessionForJob(job);
       if (job.snapref && (sess.dit.staticLat || hasSnaprefInputs(sess.dit))) (await snaprefForJob(job, H, W)).dispose();
       await checkPrep();
-      if (job.lllite) (await llliteForJob(job, H, W, job.steps)).dispose();
+      const control = job.lllite?.filter((s) => !s.source.draft); // 인페인트의 조건은 칠한 곳이 정해져야 만든다(생성을 누를 때, 약 0.3초)
+      if (control?.length) (await llliteForJob({ ...job, lllite: control }, H, W, job.steps)).dispose();
       const sec = (performance.now() - t0) / 1000;
       if (sec > 0.5) log($t("prepare.done", { sec: sec.toFixed(1) }), "ok");
     } catch (e) {

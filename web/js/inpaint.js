@@ -53,24 +53,27 @@ function growMask(mask, W, H, grow) {
   if (!r) return { area, blend: mask };
   return { area, blend: boxMean(boxMean(dilate(mask, W, H, 2 * r), W, H, r), W, H, r) };
 }
-let lastRead = null; // 마지막 그림의 화소와 잠재 { width, px, latent } — 칠한 곳만 바꾼 것이면 인코딩을 다시 하지 않는다
+let reads = 0;
+let lastRead = null; // 마지막 그림의 화소와 잠재 { id, width, px, latent } — 칠한 곳만 바꾼 것이면 인코딩을 다시 하지 않는다
 function encodedOf(width, px) {
   const a = new Uint32Array(px.buffer),
     b = lastRead?.width === width && new Uint32Array(lastRead.px.buffer);
-  return b && a.length === b.length && a.every((v, i) => v === b[i]) ? lastRead : (lastRead = { width, px, latent: null });
+  return b && a.length === b.length && a.every((v, i) => v === b[i]) ? lastRead : (lastRead = { id: ++reads, width, px, latent: null });
 }
-// 화면이 부른다: { image, mask } = 같은 크기의 PNG(흰색 = 다시 그릴 곳), 크기는 생성 크기 그대로 → { seq, width, height, full: 전체를 다시 그리는가 }.
+// 화면이 부른다: { image, mask } = 같은 크기의 PNG(흰색 = 다시 그릴 곳), 크기는 생성 크기 그대로 → { seq, image: 그림의 번호(칠한 곳만 다르면 같다), width, height, full: 전체를 다시 그리는가 }.
+// mask가 없으면 초안(draft): 편집하는 동안 모델과 그림 인코딩만 미리 준비한다(prepare.js · encodeBeforeLoad). 생성에는 쓰지 않는다 — 생성을 누르면 화면이 마스크와 함께 다시 넘긴다
 // grow = 0이면 넓히지도 섞지도 않는다(ComfyUI와 견줄 때)
 async function addInpaint({ image, mask, grow = GROW }) {
-  const [img, m] = [await readPixels(image), await readPixels(mask)],
-    { width: W, height: H, px } = img;
-  if (m.width !== W || m.height !== H) throw new Error($t("inpaint.sizeMismatch"));
+  const { width: W, height: H, px } = await readPixels(image);
   if (W % 16 || H % 16) throw new Error($t("queue.resNotMultiple16"));
+  const put = (edit) => ({ seq: addSource(Object.assign(() => condition(edit), { edit })), image: edit.read.id, width: W, height: H });
+  if (!mask) return { ...put({ width: W, height: H, px, read: encodedOf(W, px) }), draft: true };
+  const m = await readPixels(mask);
+  if (m.width !== W || m.height !== H) throw new Error($t("inpaint.sizeMismatch"));
   const painted = new Float32Array(W * H);
   for (let i = 0; i < painted.length; i++) painted[i] = m.px[i * 4] >= 128 ? 1 : 0;
   if (!painted.includes(1)) throw new Error($t("inpaint.emptyMask"));
-  const edit = { width: W, height: H, px, ...growMask(painted, W, H, grow), read: encodedOf(W, px) };
-  return { seq: addSource(Object.assign(() => condition(edit), { edit })), width: W, height: H, full: !painted.includes(0) };
+  return { ...put({ width: W, height: H, px, ...growMask(painted, W, H, grow), read: encodedOf(W, px) }), full: !painted.includes(0) };
 }
 const inpaintSlot = (job) => job.lllite?.find((s) => s.id === "inpaint") ?? null;
 const editOf = (slot) => sourceMap(slot.source.seq).edit;

@@ -5,7 +5,7 @@ import { $, log } from "./dom.js";
 import { cancelGenerate, finishJob, generate, loadState } from "./engine.js";
 import { drawImage } from "./engine-view.js";
 import { canvasToBlob, folderMode, pushToGallery, pushToGalleryFromBlob, refreshPickDirBtn, saveBlobToFolder } from "./gallery.js";
-import { applyInpaint, inpaintBefore } from "./inpaint-link.js";
+import { applyInpaint, inpaintBefore, inpaintQueued } from "./inpaint-link.js";
 import { inpaintSize, snapshotLllite } from "./lllite-state.js";
 import { lora } from "./lora.js";
 import { prepKey } from "./prep-gate.js";
@@ -229,22 +229,28 @@ async function runJob(job) {
 // 와일드카드 묶음은 누를 때 한 번만 받는다. 문법이 없으면 기다리지 않고 바로 큐에 넣는다.
 let preparing = false;
 const runBatch = async () => {
+  if (preparing) return; // 준비하는 중 · 와일드카드를 받는 중에 또 누름
+  preparing = true;
+  try {
+    await enqueueBatch();
+  } finally {
+    preparing = false;
+    inpaintQueued();
+  }
+};
+async function enqueueBatch() {
   const raw = parseInt($("batch").value, 10);
   const n = Math.min(100, Math.max(1, isNaN(raw) ? 1 : raw));
-  if (preparing) return; // 준비하는 중에 또 누름
-  preparing = true;
   try {
     if (!(await applyInpaint())) return; // 편집 중이면 그 그림을 고친다(inpaint-link.js)
   } catch (e) {
     return log($t("inpaint.failed", { error: e.message }), "err");
-  } finally {
-    preparing = false;
   }
+  // 모델을 다시 올리는 중이면(편집을 열면 저절로 시작된다) 끝난 뒤에 넣는다 — 올라온 모델이 없으면 엔진이 그 장을 건너뛴다
+  while (loadState.loading) await new Promise((r) => setTimeout(r, 200));
   const texts = [$("prompt").value, $("negative").value];
   let expandFor = null;
   if (texts.some(hasSyntax)) {
-    if (preparing) return; // 받는 중에 또 누름
-    preparing = true;
     const notes = new Set();
     try {
       expandFor = await prepareWildcards(texts, getUser(), notes);
@@ -252,7 +258,6 @@ const runBatch = async () => {
       log(e.message, "err");
       return;
     } finally {
-      preparing = false;
       for (const m of notes) log(m, "dim");
     }
     if ($("btnGen").disabled) return log($t("queue.modelChangedWhileFetching"), "err");
@@ -261,6 +266,6 @@ const runBatch = async () => {
   for (let i = 0; i < n; i++) {
     if (!enqueueGenerate(expandFor)) break;
   }
-};
+}
 
 export { cancelCurrent, runBatch };

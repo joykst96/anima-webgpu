@@ -14,7 +14,7 @@ const prepKey = (job) =>
     job.pxH,
     !!job.speed,
     job.snapref && [job.cfg > 1, loraGraphScale(), ...job.snapref.refs.map((r) => [r.image.seq, r.mode, r.trim])], // CFG > 1이면 WebNN은 참조를 가리는 그래프를 쓴다. LoRA 강도는 레퍼런스 패스에도 들어간다
-    job.lllite && job.lllite.map((s) => [s.id, s.model, s.kind, s.source.seq]),
+    job.lllite && job.lllite.map((s) => [s.id, s.model, s.kind, s.source.image ?? s.source.seq]), // 인페인트는 그림으로 가른다 — 칠한 곳만 바뀌면 하던 준비(인코딩)를 그대로 쓴다
   ]);
 
 class Superseded extends Error {}
