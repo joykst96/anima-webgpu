@@ -463,6 +463,9 @@ export default {
 
   // prompt
   "prompt.negpipNoInput": "This model has no NegPip input — treating negative weights as 0",
+  "prompt.cut": "The prompt is {n} tokens and only the first {max} are used — the last {cut} tokens do not affect the image",
+  "prompt.negativeLost": "The positive prompt alone is {n} tokens, so the whole negative prompt was cut off (limit {max} tokens) — shorten the positive prompt",
+  "prompt.negativeCut": "The positive and negative prompts together are {n} tokens and only the first {max} are used — the last {cut} of the {neg} negative tokens were cut off",
 
   // queueState
   "engine.startFailed": "The engine files could not be loaded",
@@ -481,6 +484,7 @@ export default {
   "queue.removeHint": "✕ Remove",
   "queue.removeFromQueue": "Remove from queue: {textContent}",
   "queue.skipModelNotLoaded": "Skipped — the model used when queued ({modelKey}) is not loaded",
+  "queue.customModelNotLoaded": "The custom model you just chose is not loaded yet, so the previous one is used — press 'Load model' to switch",
   "queue.skipWebnnSpeed": "Skipped — SPEED cannot be used with a model loaded with WebNN. Turn SPEED off or change Precision in Advanced options",
   "queue.skipWebnnSize": "Skipped — the model loaded with WebNN only does {v}×{v2}{x}. Match the resolution or change Precision in Advanced options",
   "queue.andNoSpeed": " and cannot use SPEED",
@@ -519,6 +523,7 @@ export default {
 
   // safetensors
   "safetensors.badHeader": "not a safetensors header",
+  "safetensors.truncated": "The file is cut off — it is {size} bytes but should be {need} bytes. Download it again",
   "safetensors.unsupportedDtype": "unsupported dtype {dtype}",
 
   // settings

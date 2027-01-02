@@ -56,17 +56,17 @@ async function loadShared(name, url, onProgress) {
   return s;
 }
 // DiT. sr = 참조 이미지(SnapRef)용 그래프의 종류(model-files.js standardBase — "" 원래 그래프 · "T" · "Td" 타깃용 · "R…" 레퍼런스 패스용)
-async function loadDit(key, name, sr, onProgress) {
-  const io = ioFor(key),
-    isRef = sr.startsWith("R");
+// io = 파일을 얻는 곳(model-files.js ioFor). 세션에 적어 두고, 나중에 같은 모델의 다른 그래프를 읽을 때도 그것을 쓴다
+async function loadDit(key, io, name, sr, onProgress) {
+  const isRef = sr.startsWith("R");
   // WebNN: 되면 그 세션을 쓰고, 안 되면 아래 표준 경로를 그대로 탄다. 참조 이미지를 켰어도 원래 그래프로 올리고, 참조를 쓰는 장에서
   // 세션을 고쳐 만든다(webnn-dit.js resizeWebnnDit). 표준 커널의 레퍼런스 패스용은 WebNN으로 올리지 않는다.
   if (settings.precision === "webnn" && !isRef) {
-    const url = ditBase(key); // 사용자 모델이 변환 묶음이 아니면 null
+    const url = ditBase(key, io); // 사용자 모델이 변환 묶음이 아니면 null
     const s = url && (await loadWebnnDit(name, url, onProgress, io));
-    if (s) return s;
+    if (s) return Object.assign(s, { io });
   }
-  const base = await standardBase(key, sr);
+  const base = await standardBase(key, io, sr);
   if (!base) throw new Error($t("loader.noSnaprefGraphInFolder"));
   // 같은 가중치(샤드 · 곁파일 공유)를 쓰는 그래프 가운데 고른다: '빠르게'면 블록 내부 fp16 그래프, 없으면 '표준'.
   // 레퍼런스 패스용은 '빠르게'가 없다 — '빠르게'로 올린 모델도 레퍼런스 패스는 블록 내부 fp32로 한 번 돈다.
@@ -91,6 +91,7 @@ async function loadDit(key, name, sr, onProgress) {
   ext.push(...lllite.ext);
   logTally(name, hits);
   const s = await compile(name, lllite.graph, ext, onProgress);
+  s.io = io;
   s.lllite = lllite.mods;
   s.loraManifest = lman;
   s.precision = precision;
@@ -103,9 +104,10 @@ async function loadDit(key, name, sr, onProgress) {
 }
 // SnapRef 레퍼런스 패스용 세션을 만든다(snapref.js가 한 번 돌리고 내린다). 가중치 샤드는 캐시에서 다시 읽는다. 그래프가 없으면 null.
 // sfx = 모드 전용 가지의 접미("s" = style, "d" = 두 캐릭터 duo_ref): 가지가 붙은 그래프(<그래프>_srR<sfx>.onnx)로 — 그 가지의 가중치 파일을 더 받는다.
-async function loadSnaprefRefSession(key, onProgress = () => {}, sfx = "") {
+// io = 생성에 쓰는 세션의 것(올린 뒤에 사용자가 다른 모델을 골랐어도 같은 모델로 돈다)
+async function loadSnaprefRefSession(key, io, onProgress = () => {}, sfx = "") {
   const sr = "R" + sfx;
-  return (await standardBase(key, sr)) ? loadDit(key, $t("loader.refSessionName", { key }), sr, onProgress) : null;
+  return (await standardBase(key, io, sr)) ? loadDit(key, io, $t("loader.refSessionName", { key }), sr, onProgress) : null;
 }
 
 // ── VAE · 머리 ──
@@ -226,10 +228,10 @@ function announceReload(dit) {
 // 참조 이미지(SnapRef)를 켰으면 타깃용 그래프로 — 같은 샤드를 쓰므로 추가로 받는 것은 그래프와 어댑터 가중치뿐이다.
 // '두 캐릭터'면 duo_tgt 가지가 붙은 것(_srTd)으로, 없으면 _srT로(그 모델에서는 두 캐릭터 없이 — snapref.js가 알린다).
 // 이 모델에 그 그래프가 없으면 원래 그래프로 올리고, 생성할 때 참조는 건너뛴다(snapref.js).
-async function pickSnaprefKind(key) {
+async function pickSnaprefKind(key, io) {
   const want = snaprefTargetKind();
   if (!want) return "";
-  for (const k of want === "Td" ? ["Td", "T"] : ["T"]) if (await standardBase(key, k)) return k;
+  for (const k of want === "Td" ? ["Td", "T"] : ["T"]) if (await standardBase(key, io, k)) return k;
   if (key !== "custom") log($t("loader.snaprefNoGraphForModel"), "err");
   else if (settings.precision !== "webnn") log($t("loader.snaprefNoGraphInFolder"), "err"); // WebNN은 참조를 쓰는 장에서 제 그래프를 따로 찾는다
   return "";
@@ -309,9 +311,10 @@ async function loadSelected(key) {
   if (ditReloaded) {
     // 요청한 값들 — 실제로 올린 것과 다를 수 있다(sessions.js DIT_META). 올리는 동안 화면에서 바꾼 것을 올렸다고 적지 않게 시작할 때 읽는다
     const asked = { requested: settings.precision, requestedWeights: settings.webnnWeights, requestedPixel: settings.pixelHead, requestedSnapref: snaprefTargetKind(), requestedLllite: llliteRequest(), customVersion: customFilesVersion() };
-    const sr = await pickSnaprefKind(key);
+    const io = ioFor(key),
+      sr = await pickSnaprefKind(key, io);
     items.push([`dit:${key}`, async (p) => {
-      const s = await loadDit(key, `dit:${key}`, sr, p);
+      const s = await loadDit(key, io, `dit:${key}`, sr, p);
       Object.assign(s, asked);
       loadState.ditGen++;
       ditSessions[key] = s;

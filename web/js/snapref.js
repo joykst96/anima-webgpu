@@ -282,13 +282,14 @@ async function runReferencePasses(job, latH, latW, todo) {
   const ctx = await encodePrompt("", false);
   // 생성용 세션을 전부 내리고(GPU를 비우고) 인코딩과 레퍼런스 패스를 돈 뒤 다시 올린다. 못 내리면 겹쳐서 돈다(GPU를 더 쓴다).
   const groups = groupRefs(todo, info, stdKey);
+  const { io } = sess.dit; // 내리기 전에 집어 둔다
   const parked = await parkForSnapref(job.modelKey);
   beginPrep(prepSteps(todo, groups, parked));
   if (!parked) log($t("snapref.prepareWithoutPark"), "dim");
   try {
     await prepStep("encode");
     await ensureLatents(todo.map((t) => t.ref));
-    const open = (lat, sfx) => loadSnaprefRefSession(job.modelKey, prepProgress, sfx);
+    const open = (lat, sfx) => loadSnaprefRefSession(job.modelKey, io, prepProgress, sfx);
     return await referencePasses(latH, latW, todo, info, ctx, open, groups);
   } finally {
     disposeTensor(ctx.ctx);

@@ -463,6 +463,9 @@ export default {
 
   // prompt
   "prompt.negpipNoInput": "이 모델엔 NegPip 입력이 없음 — 음수 가중치를 0으로 처리",
+  "prompt.cut": "프롬프트가 {n}토큰이라 {max}토큰까지만 씁니다 — 뒤의 {cut}토큰은 그림에 반영되지 않습니다",
+  "prompt.negativeLost": "긍정 프롬프트만 {n}토큰이라 부정 프롬프트가 전부 잘렸습니다(최대 {max}토큰) — 긍정 프롬프트를 줄여 주세요",
+  "prompt.negativeCut": "프롬프트가 긍정 · 부정 합쳐 {n}토큰이라 {max}토큰까지만 씁니다 — 부정 프롬프트 {neg}토큰 중 뒤의 {cut}토큰이 잘렸습니다",
 
   // queueState
   "engine.startFailed": "엔진 파일을 불러오지 못했습니다",
@@ -481,6 +484,7 @@ export default {
   "queue.removeHint": "✕ 제거",
   "queue.removeFromQueue": "큐에서 제거: {textContent}",
   "queue.skipModelNotLoaded": "건너뜀 — 큐에 넣을 때의 모델({modelKey})이 로드돼 있지 않음",
+  "queue.customModelNotLoaded": "새로 고른 사용자 모델을 아직 올리지 않아 이전 모델로 생성합니다 — 바꾸려면 '모델 로드'를 누르세요",
   "queue.skipWebnnSpeed": "건너뜀 — WebNN으로 로드한 모델에서는 SPEED를 쓸 수 없음. SPEED를 끄거나 고급 옵션에서 연산 정밀도를 바꾸세요",
   "queue.skipWebnnSize": "건너뜀 — WebNN으로 로드한 모델은 {v}×{v2} 전용{x}. 해상도를 맞추거나 고급 옵션에서 연산 정밀도를 바꾸세요",
   "queue.andNoSpeed": "이고 SPEED를 쓸 수 없음",
@@ -519,6 +523,7 @@ export default {
 
   // safetensors
   "safetensors.badHeader": "safetensors 헤더가 아님",
+  "safetensors.truncated": "파일이 잘렸습니다 — {size}바이트인데 {need}바이트여야 합니다. 다시 받아 주세요",
   "safetensors.unsupportedDtype": "지원하지 않는 dtype {dtype}",
 
   // settings

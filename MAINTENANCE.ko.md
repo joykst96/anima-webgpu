@@ -17,6 +17,7 @@
 - 크기 · 참조 이미지 · 구도 제어를 바꾸고 1초쯤 그대로 두면, 다음 장에 필요한 것(WebNN 세션 · 참조 K/V · 조건 벡터)을 생성 전에 미리 만들어 둡니다. 언제 할지는 `web/js/preload.js`, 하는 일은 `web/js/prepare.js`(생성과 같은 함수를 부릅니다)입니다. 준비를 가르는 설정이 늘면 `web/js/prep-gate.js`의 `prepKey`에 더합니다.
 - 샘플러·스케줄러는 JavaScript로 돕니다. 스텝마다 DiT를 1회(CFG 1) 또는 2회(CFG > 1) 호출합니다.
 - ORT는 `WebAssembly.Suspending`이 있으면(Chrome 137+) **JSPI 빌드**(네이티브 C++ WebGPU EP)를 씁니다. DP4A int8 matmul과 FlashAttention 커널은 이 빌드에만 있습니다. 없으면 JSEP 빌드로 폴백합니다. 버전은 1.26.0 고정(`?ort=x.y.z`로 다른 버전 시험 가능).
+- **셰이더 교체** (`web/js/ort-shaders.js`, ORT보다 먼저 불러옴): NVIDIA + Windows에서는 ORT 커널 두 개(FlashAttention, DP4A int8 행렬곱)의 WGSL을 더 빠른 것으로 바꿔 넣습니다. ORT 1.26의 어텐션 셰이더는 private 배열을 반복문 변수로 읽는데, D3D12 셰이더 컴파일러가 이를 메모리로 내보내 느려집니다. 반복문을 펼치면 해결됩니다(1024², Turbo 8스텝, RTX 5070 Ti: 표준 12.9 → 8.4초, 빠르게 11.8 → 7.4초). 바인딩·유니폼·디스패치 수는 ORT 것 그대로입니다. 행렬곱은 비트까지 같고, 어텐션은 마지막 자리 반올림이 달라 픽셀 해시가 바뀝니다. 원문이 알려진 지문과 일치할 때만 바꾸므로 ORT 버전이나 커널 변형이 다르면 원래 것을 쓰고, 파이프라인 컴파일이 실패해도 원래 것을 씁니다. `?shaders=0`으로 끕니다(전후 비교용). ORT 버전을 바꿀 때는 새 커널과 비교한 뒤 지문을 갱신하거나 파일을 지우세요.
 - VAE는 head를 한 번 돌리고 tail을 가로 띠로 나눠(halo 16 latent) 돌립니다. 단일 호출과 비트 단위로 같으면서 정점 메모리가 띠 크기로 묶입니다. 1024²를 넘으면 head의 어텐션도 쿼리 청크별로 나눠 돌립니다.
 - DiT를 갈아 끼울 때(모델 전환·정밀도 변경·LoRA 반영)는 텍스트 인코더·어댑터·VAE도 함께 내렸다 올립니다. ORT WebGPU의 버퍼 캐시는 GPU 컨텍스트를 쓰는 세션이 전부 해제돼야 비워지기 때문입니다(함정 14).
 - **저VRAM 모드**(고급 옵션, 표준·빠르게 전용): VAE 직전에 WebGPU 세션을 전부 내려 그 캐시를 비우고 VAE만 다시 만듭니다. 그림이 끝나면(실패한 장도) 큐가 다음 작업 전에 나머지를 다시 만듭니다. 이를 위해 세션마다 재료를 붙여 둡니다(`sessions.js` `createSession`): 그래프 바이트와, 가중치를 OPFS 캐시나 고른 파일에서 다시 읽는 함수입니다. 병합한 LoRA 바이트는 이 모드가 켜져 있을 때만 보관하므로, 모드를 켜기 전에 LoRA를 넣어 로드한 모델은 다시 로드할 때까지 이 모드를 건너뜁니다. 이유: 8GB급 카드에서는 VAE가 남긴 버퍼가 두 번째 그림부터 DiT를 공유 메모리로 밀어내고, VAE 띠를 더 잘게 나누면 캐시에 남는 버퍼 크기가 늘어 오히려 나빠집니다.
@@ -290,14 +291,14 @@ out/
 ## 개발·검증 도구
 
 - `node tools/devserver.mjs --port 5173 --upstream <가중치 서버> --local-out out-local` — `web/`을 서빙하고 `/out/`은 가중치 서버로 프록시합니다(GET만, `--upstream` 대신 환경변수 `ANIMA_UPSTREAM`도 됨). `--local-out`에 같은 경로 파일이 있으면 그것을 줍니다(배포 전 그래프 검증용, HTTP Range 지원). `--config <파일>`을 주면 `/js/config.js` 요청에 그 파일을 줍니다(자기 배포 구성으로 띄울 때). 레포 루트에 `tokenizers/`가 있으면 토크나이저도 로컬 것을 줍니다.
-- `tools/harness.mjs` — 골든 하네스. 9개 생성 케이스 + 자동완성 8개 질의의 픽셀 SHA-256을 `tools/golden.json`과 비교합니다. 수치가 바뀌는 변경은 기준 이미지 대비 PSNR로 봅니다. 기준은 환경마다 달라 레포에 없습니다: 페이지 콘솔에서 하네스를 불러(`const h = await import("/__tools/harness.mjs")`) `h.full()`을 돌리고, 끝나면 `await h.saveGolden()`이 개발 서버를 통해 `tools/golden.json`을 씁니다. 이후로는 `await h.compareToGolden()`으로 비교합니다.
+- `tools/harness.mjs` — 골든 하네스. 9개 생성 케이스 + 자동완성 8개 질의의 픽셀 SHA-256을 `tools/golden.json`과 비교합니다. 수치가 바뀌는 변경은 기준 이미지 대비 PSNR로 봅니다. 기준은 환경마다 달라 레포에 없습니다: 페이지 콘솔에서 하네스를 불러(`const h = await import("/__tools/harness.mjs")`) `h.full()`을 돌리고, 끝나면 `await h.saveGolden()`이 개발 서버를 통해 `tools/golden.json`을 씁니다. 이후로는 `await h.compareToGolden()`으로 비교합니다. 해시와 한 장 전체 시간은 기본 경로에서도 되지만, 단계별 시간(`dit` · `vae` 등)과 `h.bench()`는 `?worker=0`이 필요합니다(그 밖에는 ORT가 엔진 워커 안에 있습니다).
 - `node tools/build-wakaaka-core.mjs --wakaaka <와카아카 저장소> --node <comfyui-wakaaka 저장소>` — 프롬프트 와일드카드 엔진(`web/js/vendor/`)을 다시 만듭니다. 와카아카의 전개 규칙이 바뀌었을 때만 돌립니다. 공통 테스트 세트와 하나라도 다르면 쓰지 않습니다. 페이지 쪽 규칙은 `web/js/wildcard.js`(노드의 `text.py`와 같음)에 있습니다. 문법도 주석도 없는 프롬프트는 엔진을 거치지 않습니다(거치면 끝 쉼표 등이 정리되어 같은 시드의 그림이 달라짐).
 - `node tools/check.mjs` — 모델과 GPU 없이 도는 검사를 한 번에: JS 문법, 가리키는 파일(import · 워커 · HTML)이 있는지, 엔진 모듈이 화면을 직접 만지거나 화면 모듈이 엔진을 메인 스레드로 끌어오지 않는지, 아래의 `i18n-check`와 `spectrum-check`. 배포 전에 돌립니다. 그림이 맞는지는 보지 않습니다.
 - `node tools/i18n-check.mjs` — 화면 문구 검사([화면 언어](#화면-언어)). 생성 시험 도구는 한국어 로그를 읽으므로 `?lang=ko`로 연 페이지에서 돌립니다.
 - `tools/ui-snapshot.mjs` — 화면 스냅샷. 스타일·마크업을 정리한 전후로 화면이 같은지 봅니다: 요소마다 계산 스타일 전부와 위치를 저장해 두고(`u.save("before")`), 고친 뒤 `u.diff("before")`로 바뀐 요소와 속성을 받습니다. `u.fixtures()`가 평소 비어 있는 요소(큐·썸네일·자동완성·대화상자)를 채워 그 규칙들도 비교에 들어가게 합니다. 화면 폭마다(넓은 화면, 900px 이하) 따로 잽니다. `css/app.css`는 변환 페이지도 쓰므로 그쪽도 함께 봅니다.
 - `tools/convert-tags-kr.py` — 한글 Danbooru 태그 CSV([mengod-hf/danbooru-tags-kr](https://huggingface.co/datasets/mengod-hf/danbooru-tags-kr))를 자동완성 형식(`out/danbooru_tags_kr_<날짜>.csv`)으로 바꿉니다. 표준 라이브러리만 씁니다: `uv run tools/convert-tags-kr.py <원본.csv> <출력.csv>`.
 - `tools/convert-tags-en.py` — 그 데이터셋의 설명을 영어로 번역한 CSV를 영어 화면용(`out/danbooru_tags_en_<날짜>.csv`)으로 바꿉니다. 태그 표기를 한국어 파일과 같게 맞추고(밑줄 → 공백, 소괄호 앞 역슬래시) 설명 앞에 분류 이름을 붙입니다: `uv run tools/convert-tags-en.py <번역.csv> <출력.csv>`.
-- `tools/profile.mjs` — 세션 프로파일링으로 커널별 GPU 시간.
+- `tools/profile.mjs` — 세션 프로파일링으로 커널별 GPU 시간(페이지를 `?worker=0`으로 엽니다).
 - `tools/graph/` — 그래프 분석·실험 스크립트(`info.py`, 실험용 `batch2.py`·`fuse_matmulnbits.py`·`split_context.py` 등, 각 파일 머리에 결과 기록). 페이지용 후처리(`xattn_compact.py`, `fp16_zones.py`)를 포함한 빌드 단계는 `export/`에 있습니다.
 - `tools/webnn/` — WebNN 경로 측정 도구(벤치 페이지, WebNN 플래그를 켠 Chrome 실행기)와, 페이지 안 WebNN 안내의 사진(`web/webnn-guide/img/`)을 다시 찍는 `webnn-guide-shots.mjs`.
 - `node tools/spectrum-check.mjs` — Spectrum의 스케줄·예측식(`web/js/spectrum.js`)을 원 구현의 기준값(`tools/spectrum-ref-30steps.json`)과 대조합니다. 모델 없이 돕니다.

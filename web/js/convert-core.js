@@ -16,9 +16,12 @@ export { f16bits, f16toF32, readSafetensorsHeader };
 
 // ───────── 입력 ─────────
 // File/Blob 또는 {url, size, name} — URL은 HTTP Range로 텐서 단위로 읽는다(수 GB 파일을 통째로 받지 않음).
+// 돌려주는 읽기 함수에 파일 크기(size)를 달아 둔다 — 헤더를 읽을 때 덜 받은 파일을 가려낸다(safetensors.js)
 export function sourceReader(src) {
-  if (typeof Blob !== "undefined" && src instanceof Blob)
-    return async (off, len) => new Uint8Array(await src.slice(off, off + len).arrayBuffer());
+  return Object.assign(typeof Blob !== "undefined" && src instanceof Blob ? blobReader(src) : urlReader(src), { size: src.size });
+}
+const blobReader = (src) => async (off, len) => new Uint8Array(await src.slice(off, off + len).arrayBuffer());
+function urlReader(src) {
   return async (off, len) => {
     const r = await fetch(src.url, { headers: { range: `bytes=${off}-${off + len - 1}` } });
     if (r.status !== 206) {

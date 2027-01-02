@@ -19,11 +19,15 @@ async function yieldFor(ms) {
 }
 // 페이지가 실제로 로드한 ORT(?ort= 버전 포함)와 같은 모듈 인스턴스
 const ORT_URL = "/js/ort.js";
+// 단계별 시간은 엔진이 메인 스레드에서 돌 때만 잴 수 있다(?worker=0). 기본 경로에서는 ORT가 워커 안에 있어 여기서 감싼 것이 불리지 않는다.
+// 그림 해시와 한 장 전체 시간(ms)은 두 경로 모두 잰다 — 워커로 돌리면 dit · vae 등은 null이다.
+const CAN_TIME = new URLSearchParams(location.search).get("worker") === "0";
 
 // ── ORT 호출 시간 계측 (페이지와 같은 모듈 인스턴스를 import해 prototype을 감싼다) ──
 export async function installTiming() {
-  const { ort, loadOrtWebnn } = await import(ORT_URL);
   window.__bench ??= { runs: [], creates: [] };
+  if (!CAN_TIME) return console.warn("엔진이 워커에서 돌아 단계별 시간은 재지 않습니다 — 재려면 주소에 &worker=0");
+  const { ort, loadOrtWebnn } = await import(ORT_URL);
   const patch = (o) => {
     const P = o.InferenceSession.prototype;
     if (P.__patched) return;
@@ -155,8 +159,9 @@ async function pixelSha(data) {
   const d = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(d)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+const newestThumb = () => document.querySelector("#gallery .thumb img");
 async function newestHash() {
-  const img = document.querySelector("#gallery .thumb img");
+  const img = newestThumb();
   const png = await (await fetch(img.src)).blob();
   const px = await decodePixels(png);
   const r = { wh: `${px.width}x${px.height}`, sha: await pixelSha(px.data) };
@@ -236,20 +241,22 @@ export async function runCase(c0) {
   $("previewChk").checked = false;
 
   window.__bench.runs.length = 0;
-  const before = doneCount(), t0 = performance.now(), wall0 = Date.now();
+  const before = doneCount(), oldThumb = newestThumb(), t0 = performance.now(), wall0 = Date.now();
   $("btnGen").click();
   await waitFor(() => doneCount() > before, 300000, `생성 ${c.name}`);
   const ms = performance.now() - t0;
   const lastLine = $("log").textContent.split("\n").filter((l) => /완료 —|생성 실패|생성 중단됨/.test(l)).pop();
   if (!/완료 —/.test(lastLine)) throw new Error(`${c.name}: ${lastLine}`);
   const runs = window.__bench.runs;
-  const sum = (k) => runs.filter((r) => r.kind === k).reduce((a, r) => a + r.ms, 0);
+  const sum = (k) => (CAN_TIME ? Math.round(runs.filter((r) => r.kind === k).reduce((a, r) => a + r.ms, 0)) : null),
+    calls = (k) => (CAN_TIME ? runs.filter((r) => r.kind === k).length : null);
+  await waitFor(() => newestThumb() !== oldThumb, 30000, `썸네일 ${c.name}`); // 완료 로그가 썸네일보다 먼저 나온다
   const img = await newestHash();
   const r = {
     name: c.name, wh: img.wh, sha: img.sha, ms: Math.round(ms),
-    dit: Math.round(sum("dit")), ditCalls: runs.filter((r) => r.kind === "dit").length, vae: Math.round(sum("vae")),
-    head: Math.round(sum("head")), headCalls: runs.filter((r) => r.kind === "head").length, // Spectrum 머리(예측 스텝)
-    te: Math.round(sum("te")), adapter: Math.round(sum("adapter")),
+    dit: sum("dit"), ditCalls: calls("dit"), vae: sum("vae"),
+    head: sum("head"), headCalls: calls("head"), // Spectrum 머리(예측 스텝)
+    te: sum("te"), adapter: sum("adapter"),
     ditSteps: runs.filter((r) => r.kind === "dit").map((r) => Math.round(r.ms)), loraStat,
     wall: [wall0, Date.now()], // VRAM 로그(nvidia-smi) 대조용
   };
@@ -301,6 +308,7 @@ const sess_ready = () => !$("btnGen").disabled;
 //   h.bench([{ name: "t1024" }, { name: "t1280", w: 1280, h: 1280 }]) → window.__benchRes
 const median = (a) => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 export function bench(cases, { reps = 3, warm = 1 } = {}) {
+  if (!CAN_TIME) throw new Error("단계별 시간은 ?worker=0에서만 잴 수 있습니다");
   const b = (window.__benchRes = { status: "running", rows: [], raw: [], error: null });
   (async () => {
     try {
@@ -340,6 +348,7 @@ export function full(cases = CASES) {
       $("btnLoad").click();
       await waitFor(() => /로드 완료|로드 실패/.test($("log").textContent), 600000, "모델 로드");
       if (/로드 실패/.test($("log").textContent)) throw new Error("모델 로드 실패");
+      await waitFor(sess_ready, 30000, "생성 버튼"); // 워커로 돌면 완료 로그가 버튼보다 먼저 온다
       const sub = start(cases);
       await waitFor(() => !/running/.test(sub.status), 1800000, "케이스 실행");
     } catch (e) {

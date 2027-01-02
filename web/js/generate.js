@@ -9,6 +9,7 @@ import { llliteForJob } from "./lllite.js";
 import { llliteGpuIdle, llliteLabel, setLlliteJob } from "./lllite-state.js";
 import { ensurePixelHead, ensureSpectrumHead } from "./loader.js";
 import { loraGraphScale } from "./lora.js";
+import { customFilesVersion } from "./model-files.js";
 import { releaseFinder } from "./object-finder.js";
 import { PIXEL_FEAT } from "./onnx-tap.js";
 import { disposeRun, disposeTensor, makeF16Tensor, ort, toF32 } from "./ort.js";
@@ -36,6 +37,7 @@ async function prepareSession(job) {
     log($t("queue.skipModelNotLoaded", { modelKey: job.modelKey }), "err");
     return false;
   }
+  if (job.modelKey === "custom" && sess.dit.customVersion !== customFilesVersion()) log($t("queue.customModelNotLoaded"), "err");
   await encodeEdit(job); // 인페인트: 고칠 그림의 잠재. 세션을 내렸다 올리므로 크기를 맞추기 전에
   // 정적 그래프(WebNN)는 한 해상도만 받는다. SPEED는 도중에 해상도가 바뀌어 쓸 수 없다.
   // 동적 그래프(webnn-dit.js)면 해상도가 다를 때 세션을 그 크기로 다시 만든다(약 12초, 다운로드 없음 — resizeWebnnDit).

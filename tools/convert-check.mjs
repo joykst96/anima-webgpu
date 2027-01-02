@@ -6,7 +6,7 @@
 // 무엇을 만드는지(그래프 · 샤드 목록 · 곁파일)는 변환기와 같은 함수(convert-core.js outputFiles)에서 받는다.
 // 템플릿 그래프는 --ref의 원본을 쓰되, 패치 자리를 먼저 0으로 지운 뒤 채워서 실제로 다시 쓰는지 확인한다.
 import { createHash } from "node:crypto";
-import { mkdirSync, openSync, closeSync, readFileSync, readSync, writeSync, ftruncateSync, existsSync } from "node:fs";
+import { mkdirSync, openSync, closeSync, readFileSync, readSync, writeSync, fstatSync, ftruncateSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { convertDit, mapGraphs, outputFiles, patchGraph } from "../web/js/convert-core.js";
 
@@ -19,12 +19,12 @@ mkdirSync(outDir, { recursive: true });
 
 const reader = (path) => {
   const fd = openSync(path, "r");
-  return async (off, len) => {
+  const read = async (off, len) => {
     const b = Buffer.allocUnsafe(len);
-    let got = 0;
-    while (got < len) got += readSync(fd, b, got, len - got, off + got);
+    for (let got = 0, n; got < len; got += n) if (!(n = readSync(fd, b, got, len - got, off + got))) throw new Error(`${path}: ${off + got}에서 파일이 끝남`);
     return new Uint8Array(b.buffer, b.byteOffset, len);
   };
+  return Object.assign(read, { size: fstatSync(fd).size });
 };
 
 const variants = args.only ? [args.only] : args.lora ? ["base", "turbo"] : ["base"];

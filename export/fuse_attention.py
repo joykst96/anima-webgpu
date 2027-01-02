@@ -386,6 +386,7 @@ def main():
     # ── 노드 정합성 단위 체크 (fuse 전) ──
     print("[check] 노드 정합성:")
     bad = 0
+    warn = 0
     for x in groups:
         for role, sh in (("q", x["q_shape"]), ("k", x["k_shape"]), ("v", x["v_shape"])):
             if sh is not None and not is_bhsd(sh, head_dim):
@@ -394,10 +395,13 @@ def main():
         # 흡수 대상 소비자 수 == 1 확인
         for nd in [x["qk"], x["softmax"], x["pv"]] + x["post_nodes"]:
             if nd.output and len(consumers.get(nd.output[0], [])) > 1:
-                print(f"  [!] {nd.op_type} «{nd.name}» 소비자>1 — 분기, 흡수 시 주의")
-                bad += 1
+                print(f"  [!] {nd.op_type} «{nd.name}» 소비자>1 — 분기라 지우지 않고 남긴다")
+                warn += 1
+    # shape을 모르는 것(동적)은 위에서 세지 않는다 → 여기 걸린 것은 레이아웃이 확실히 다른 것이라 융합하면 값이 틀린다
     if bad:
-        print(f"[check] 경고 {bad}건 — shape 미표시(동적)면 무시 가능, 레이아웃 불일치면 중단 권장")
+        raise SystemExit(f"[check] 레이아웃 불일치 {bad}건 — 중단")
+    if warn:
+        print(f"[check] 분기 {warn}건 (레이아웃은 맞음)")
     else:
         print("[check] 통과 (q/k/v 전부 (1,H,S,head_dim), 흡수 노드 소비자=1)")
 

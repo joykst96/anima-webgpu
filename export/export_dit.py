@@ -166,8 +166,8 @@ def main():
         )
 
     if args.verify:
-        verify_onnx(args.out, wrapper, (latent, timesteps, context),
-                    ["latent", "timesteps", "context"])
+        ok = verify_onnx(args.out, wrapper, (latent, timesteps, context),
+                         ["latent", "timesteps", "context"])
         if args.dynamic:
             # 다른 해상도/종횡비에서도 그래프가 올바른지 확인.
             # portrait(H>W)와 landscape(W>H) 둘 다 검증 — 과거 landscape에서만
@@ -177,8 +177,10 @@ def main():
                 print(f"[verify] 동적 해상도: latent {lh}x{lw} ({px_w}x{px_h}px)")
                 latent2 = torch.randn(1, LATENT_CHANNELS, 1, lh, lw,
                                       dtype=torch.float16, device=args.device)
-                verify_onnx(args.out, wrapper, (latent2, timesteps, context),
-                            ["latent", "timesteps", "context"])
+                ok &= verify_onnx(args.out, wrapper, (latent2, timesteps, context),
+                                  ["latent", "timesteps", "context"])
+        if not ok:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -5,9 +5,10 @@
 // 메시지: {type:"start", dir, folder, ckpt, lora, strength, variants, mapUrl, webnnMapUrls(선택 — WebNN용 파일도 만든다: fp16·int8 ConvRot 매핑표),
 //         snapref(선택 — 참조 이미지용 그래프도 만든다), templateDir}
 //   ckpt/lora: File 또는 {url, size, name} (convert-core sourceReader), folder: 하위 폴더 이름 앞부분
-//   → {type:"progress", frac, stage} … {type:"done", meta, folders, skipped} | {type:"error", message}
+//   → {type:"making", name}(폴더를 만들기 직전 — 취소할 때 이것만 지운다) · {type:"progress", frac, stage} … {type:"done", meta, folders, skipped} | {type:"error", message}
 import { $t, workerUrl } from "../js/i18n.js";
 import { convertMap, missingTemplates, sourceReader } from "../js/convert-core.js";
+import { nameTaken } from "../js/convert-run.js";
 
 const post = (m) => self.postMessage(m);
 
@@ -125,19 +126,14 @@ async function start(msg) {
 
   // 변형마다 하위 폴더 하나 = 생성 페이지 '사용자 설정'에서 한 번에 고를 파일 묶음. 이미 있으면 덮어쓰지 않는다.
   const folders = Object.fromEntries(variants.map((v) => [v, `${folder}_${v}`]));
-  for (const name of Object.values(folders)) {
-    let exists = true;
-    try {
-      await dir.getDirectoryHandle(name);
-    } catch {
-      exists = false;
-    }
-    if (exists) throw new Error($t("convertWorker.folderExists", { name }));
-  }
+  for (const name of Object.values(folders)) if (await nameTaken(dir, name)) throw new Error($t("convertWorker.folderExists", { name }));
   const subs = {};
-  for (const v of variants) subs[v] = await dir.getDirectoryHandle(folders[v], { create: true });
 
   try {
+    for (const v of variants) {
+      post({ type: "making", name: folders[v] });
+      subs[v] = await dir.getDirectoryHandle(folders[v], { create: true });
+    }
     let res = null;
     const skipped = [];
     for (let k = 0; k < maps.length; k++) {
@@ -164,8 +160,8 @@ async function start(msg) {
     for (const v of variants) await writeFile(subs[v], "convert-meta.json", enc.encode(JSON.stringify({ ...meta, variant: v }, null, 1)));
     post({ type: "done", meta, folders, skipped });
   } catch (e) {
-    for (const name of Object.values(folders))
-      await dir.removeEntry(name, { recursive: true }).catch(() => {}); // 이 변환이 만든 폴더만 — 반쯤 쓴 결과는 남기지 않는다
+    for (const v of Object.keys(subs))
+      await dir.removeEntry(folders[v], { recursive: true }).catch(() => {}); // 이 변환이 만든 폴더만 — 반쯤 쓴 결과는 남기지 않는다
     throw e;
   }
 }

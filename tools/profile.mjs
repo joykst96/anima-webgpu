@@ -1,6 +1,6 @@
 // 커널 단위 프로파일 (전수조사 0.1) — 브라우저 콘솔에서 로드.
 //   const p = await import("/__tools/profile.mjs");
-//   await p.arm();                 // 페이지를 새로 연 직후, '모델 로드' 전에 (ORT wasm 초기화 전이어야 함)
+//   await p.arm();                 // 주소에 ?worker=0을 붙여 페이지를 새로 연 직후, '모델 로드' 전에 (ORT wasm 초기화 전이어야 함)
 //   (모델 로드 → 생성 1회)
 //   const ev = await p.collect();  // endProfiling → 이벤트 배열 (세션 프로파일링은 여기서 끝난다)
 //   p.summarize(ev)                // op/프로그램별 GPU 시간, CPU 배정 노드, 실행당 시간
@@ -16,6 +16,8 @@
 const ORT_URL = "/js/ort.js";
 
 export async function arm(match = /_dit_/) {
+  // 기본 경로에서는 ORT가 워커 안에 있어 여기서 켠 프로파일링이 걸리지 않는다
+  if (new URLSearchParams(location.search).get("worker") !== "0") throw new Error("주소에 ?worker=0을 붙여 여세요 — 엔진이 워커에서 돌면 잴 수 없습니다");
   const { ort } = await import(ORT_URL);
   const P = (window.__prof ??= { sessions: [], collecting: false, lines: [] });
   if (ort.InferenceSession.__profArmed) return;

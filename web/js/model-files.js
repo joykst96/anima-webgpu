@@ -5,20 +5,20 @@ import { lora } from "./lora.js";
 import { baseName, cachedFetch, fetchJson, remoteHas } from "./weights.js";
 
 // ── 사용자 설정 모델: 직접 고른 파일들 ──
-const customFiles = new Map(); // 파일명 → File
+let customFiles = new Map(); // 지금 고른 파일들: 파일명 → File
 let customVersion = 0;
 // 파일 선택을 바꾼다. 상주 중인 사용자 모델은 다음 로드 때 다시 올린다(customVersion).
+// 목록을 고치지 않고 새로 만든다 — 상주 모델은 자기를 올린 목록을 계속 들고 있다(customIO).
 function setCustomFiles(fileList) {
-  customFiles.clear();
-  for (const f of fileList) customFiles.set(f.name, f);
+  customFiles = new Map(Array.from(fileList, (f) => [f.name, f]));
   customVersion++;
   return customStem();
 }
 const customFilesVersion = () => customVersion;
-const firstCustomGraph = () => [...customFiles.keys()].find((n) => n.endsWith(".onnx")) ?? null;
+const firstCustomGraph = (files = customFiles) => [...files.keys()].find((n) => n.endsWith(".onnx")) ?? null;
 // 변환 페이지(web/convert/) 결과처럼 '<stem>_q8a4fns.onnx' 묶음이면 그 stem (예: animav10_dit_turbo32)
-function customStem() {
-  const stems = [...new Set([...customFiles.keys()].map((n) => /^(.*)_q8a4fns(?:_k)?\.onnx$/.exec(n)?.[1]).filter(Boolean))];
+function customStem(files = customFiles) {
+  const stems = [...new Set([...files.keys()].map((n) => /^(.*)_q8a4fns(?:_k)?\.onnx$/.exec(n)?.[1]).filter(Boolean))];
   if (stems.length > 1) throw new Error($t("loader.oneModelOnly", { v: stems.join(", ") }));
   return stems[0] ?? null;
 }
@@ -32,22 +32,28 @@ const serverIO = {
   json: fetchJson,
   bytes: (u, onProgress = () => {}, hits = false) => cachedFetch(u, onProgress, hits),
 };
-const readFile = async (n) => {
-  const f = customFiles.get(baseName(n));
-  if (!f) throw new Error($t("loader.shardMissing", { sName: baseName(n) }));
-  return new Uint8Array(await f.arrayBuffer());
+// 사용자 설정 모델은 그때 고른 파일 목록(files)에 묶인다. 상주 모델을 내렸다 다시 올리거나(저VRAM · 참조 이미지 · 인페인트) 곁 그래프를 나중에 읽을 때
+// 그사이 바꾼 선택의 파일이 섞이지 않게 — 변환 결과는 모델이 달라도 파일 이름과 크기가 같아 섞여도 오류가 나지 않는다.
+const customIO = (files) => {
+  const read = async (n) => {
+    const f = files.get(baseName(n));
+    if (!f) throw new Error($t("loader.shardMissing", { sName: baseName(n) }));
+    return new Uint8Array(await f.arrayBuffer());
+  };
+  return {
+    files,
+    where: $t("loader.inChosenFolder"),
+    has: async (n) => files.has(baseName(n)),
+    json: async (n) => (files.has(baseName(n)) ? JSON.parse(new TextDecoder().decode(await read(n))) : null),
+    bytes: async (n, onProgress = () => {}) => {
+      const b = await read(n);
+      onProgress(1);
+      return b;
+    },
+  };
 };
-const customIO = {
-  where: $t("loader.inChosenFolder"),
-  has: async (n) => customFiles.has(baseName(n)),
-  json: async (n) => (customFiles.has(baseName(n)) ? JSON.parse(new TextDecoder().decode(await readFile(n))) : null),
-  bytes: async (n, onProgress = () => {}) => {
-    const b = await readFile(n);
-    onProgress(1);
-    return b;
-  },
-};
-const ioFor = (key) => (key === "custom" ? customIO : serverIO);
+// 지금 고른 것으로 새로 올릴 때 쓴다. 이미 올라온 모델의 파일은 그 세션의 io(loader.js loadDit)로 읽는다
+const ioFor = (key) => (key === "custom" ? customIO(customFiles) : serverIO);
 
 // ── DiT 그래프 고르기 ──
 // 그래프 하나(<…>.onnx)를 실제로 받을 파일 이름의 후보들, 앞의 것부터 찾는다.
@@ -65,20 +71,19 @@ async function pickDitGraph(io, base, fast) {
 const hasLora = () => lora.items.some((i) => i.src);
 // 이 모델·LoRA 상태에서 쓸 DiT 그래프의 원래 이름. LoRA를 붙였으면 슬롯 그래프(…_q8a4fnLs) — 샤드는 같은 파일이라 추가 다운로드가 없고,
 // 안 붙였으면 슬롯 디스패치 오버헤드가 없는 그래프다. 사용자 모델이 변환 묶음이 아니면(그냥 .onnx) null.
-function ditBase(key) {
+function ditBase(key, io) {
   if (key !== "custom") return (hasLora() && MODELS[key].ditLora) || MODELS[key].dit;
-  const stem = customStem();
+  const stem = customStem(io.files);
   return stem && `${stem}${hasLora() ? "_q8a4fnLs" : "_q8a4fns"}.onnx`;
 }
 // 표준 커널로 올릴 그래프의 원래 이름(샤드 · 곁파일 이름의 기준). 없으면 null.
 // sr = 참조 이미지(SnapRef)용 그래프: "T" · "Td" 타깃용(<그래프>_srT · _srTd) / "R" · "Rs" · "Rd" 레퍼런스 패스용(<그래프>_srR · _srRs · _srRd).
 //   사용자 모델은 변환 페이지에서 '참조 이미지용 그래프도 만들기'를 켠 묶음에만 있다.
-async function standardBase(key, sr = "") {
-  const io = ioFor(key),
-    withSr = (b) => (sr ? b.replace(/\.onnx$/, `_sr${sr}.onnx`) : b);
-  let base = ditBase(key);
+async function standardBase(key, io, sr = "") {
+  const withSr = (b) => (sr ? b.replace(/\.onnx$/, `_sr${sr}.onnx`) : b);
+  let base = ditBase(key, io);
   if (key === "custom") {
-    if (!base) return sr ? null : firstCustomGraph(); // 묶음이 아니면 고른 .onnx 그대로
+    if (!base) return sr ? null : firstCustomGraph(io.files); // 묶음이 아니면 고른 .onnx 그대로
     if (hasLora() && !(await pickDitGraph(io, base, false))) base = base.replace("_q8a4fnLs", "_q8a4fns"); // 슬롯 그래프가 없는 묶음
     return !sr || (await pickDitGraph(io, withSr(base), false)) ? withSr(base) : null;
   }

@@ -87,8 +87,9 @@ def main():
         )
 
     if args.verify:
-        verify_onnx(args.out, wrapper, (hidden, ids),
-                    ["qwen_hidden_states", "t5_input_ids"])
+        if not verify_onnx(args.out, wrapper, (hidden, ids),
+                           ["qwen_hidden_states", "t5_input_ids"]):
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

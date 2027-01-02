@@ -105,12 +105,15 @@ async function clearOfficialTurboLora() {
   }
 }
 
-async function dirExists(dir, name) {
+// 그 이름을 이미 쓰고 있는가. 같은 이름의 '파일'이 있어도 그렇다(TypeMismatchError) — 없다고 보면 취소할 때 그 파일을 지우게 된다
+async function nameTaken(dir, name) {
   try {
     await dir.getDirectoryHandle(name);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e.name === "NotFoundError") return false;
+    if (e.name === "TypeMismatchError") return true;
+    throw e;
   }
 }
 
@@ -121,7 +124,7 @@ async function dirExists(dir, name) {
 //   webnn · webnn8: WebNN fp16 · int8 ConvRot 파일도, snapref: 참조 이미지용 그래프도, templateDir: 템플릿 그래프 폴더 주소(끝에 /)
 //   onProgress({ frac, stage, seconds })
 // → { folders: { base, turbo? } (dir 아래에 만들 폴더 이름), done: Promise<{ meta, folders, skipped }>, cancel() }
-//   cancel(): 받던 것 · Worker를 끊고 이 변환이 만들던 폴더를 지운다(폴더를 만들던 중이었으면 true). done은 name이 "AbortError"인 오류로 끝난다.
+//   cancel(): 받던 것 · Worker를 끊고 이 변환이 만든 폴더만 지운다(만든 폴더가 있었으면 true). done은 name이 "AbortError"인 오류로 끝난다.
 function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = false, snapref = false, templateDir, onProgress = () => {} }) {
   const variants = lora ? ["base", "turbo"] : ["base"];
   const folders = Object.fromEntries(variants.map((v) => [v, `${folder}_${v}`])); // Worker가 만드는 이름과 같다
@@ -129,12 +132,13 @@ function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = 
   let wk = null,
     abort = null,
     state = "check"; // check(폴더 확인 · 공식 Turbo LoRA 받는 중) → run(Worker가 쓰는 중) → end
+  const made = new Set(); // Worker가 만든 폴더 이름(만들기 직전에 알려 온다)
   const fetching = new AbortController(); // 공식 Turbo LoRA를 받는 동안의 취소
   const aborted = () => Object.assign(new Error($t("convertRun.aborted")), { name: "AbortError" });
 
   const done = (async () => {
-    // 이미 있는 폴더는 덮어쓰지 않는다. Worker도 같은 검사를 하지만, 여기서 먼저 봐야 취소할 때 '이 변환이 만든 폴더'만 지운다고 말할 수 있다.
-    for (const name of Object.values(folders)) if (await dirExists(dir, name)) throw new Error($t("convertRun.folderExists", { name }));
+    // 이미 있는 이름이면 시작하지 않는다. Worker도 만들기 직전에 같은 검사를 한다 — LoRA를 받는 동안 생겼을 수 있다.
+    for (const name of Object.values(folders)) if (await nameTaken(dir, name)) throw new Error($t("convertRun.folderExists", { name }));
     if (state === "end") throw aborted();
     if (lora === OFFICIAL_LORA) {
       const mb = (TURBO_LORA.size / 2 ** 20).toFixed(0);
@@ -157,6 +161,7 @@ function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = 
         abort = reject;
         wk.onmessage = ({ data }) => {
           if (data.type === "progress") onProgress({ frac: data.frac, stage: data.stage, seconds: (performance.now() - t0) / 1000 });
+          else if (data.type === "making") made.add(data.name);
           else if (data.type === "done") resolve(data);
           else if (data.type === "error") reject(new Error(data.message));
         };
@@ -179,15 +184,14 @@ function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = 
 
   async function cancel() {
     if (state === "end") return false;
-    const running = state === "run";
     state = "end";
     fetching.abort();
     wk?.terminate();
     abort?.(aborted());
     await settled;
-    if (!running) return false; // 폴더를 만들기 전이다
+    if (!made.size) return false; // 폴더를 만들기 전이다
     // Worker를 끊으면 Worker의 뒷정리(실패하면 만든 폴더 지우기)가 돌지 않는다 → 여기서 지운다. 쓰던 파일의 잠금이 풀릴 때까지 몇 번 다시 해 본다.
-    for (const name of Object.values(folders))
+    for (const name of made)
       for (let i = 0; i < 5; i++) {
         try {
           await dir.removeEntry(name, { recursive: true });
@@ -202,4 +206,4 @@ function startConvert({ dir, folder, ckpt, lora = null, webnn = false, webnn8 = 
   return { folders, done, cancel };
 }
 
-export { clearOfficialTurboLora, convertFolderName, OFFICIAL_LORA, snaprefConvertible, startConvert, TURBO_LORA };
+export { clearOfficialTurboLora, convertFolderName, nameTaken, OFFICIAL_LORA, snaprefConvertible, startConvert, TURBO_LORA };

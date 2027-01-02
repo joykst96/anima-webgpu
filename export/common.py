@@ -209,6 +209,7 @@ def verify_onnx(onnx_path, wrapper, args_tuple, input_names, atol=5e-2):
     PyTorch 원본 vs ONNX Runtime 출력 비교.
     fp16 + fp32-residual 혼합 그래프라 오차 허용치는 느슨하게(기본 5e-2) 잡는다.
     절대오차보다 '이미지가 깨질 수준의 발산'을 잡는 게 목적.
+    반환: 통과했는가. 부르는 쪽은 실패면 종료 코드 1로 끝낸다(빌드 스크립트가 이어서 쓰지 않게).
     """
     import numpy as np
     import onnxruntime as ort
@@ -227,18 +228,24 @@ def verify_onnx(onnx_path, wrapper, args_tuple, input_names, atol=5e-2):
     if isinstance(torch_out, torch.Tensor):
         torch_out = (torch_out,)
 
-    ok = True
+    ok = len(torch_out) == len(ort_out)
+    if not ok:
+        print(f"[verify] 출력 개수가 다름: torch {len(torch_out)} / ort {len(ort_out)}")
     for i, (a, b) in enumerate(zip(torch_out, ort_out)):
         a = a.detach().float().cpu().numpy()
         b = b.astype(np.float32)
+        if a.shape != b.shape:
+            print(f"[verify] output[{i}]: 모양이 다름 torch {a.shape} / ort {b.shape}")
+            ok = False
+            continue
         max_abs = float(np.max(np.abs(a - b)))
         denom = float(np.max(np.abs(a))) + 1e-6
         rel = max_abs / denom
         print(f"[verify] output[{i}]: max_abs_diff={max_abs:.5f} "
               f"(rel={rel:.4f}, ref_max={denom:.3f})")
-        if rel > atol:
+        if not rel <= atol:  # NaN이면 어떤 비교도 거짓이다 — 통과로 읽히지 않게
             ok = False
-    print("[verify] PASS" if ok else "[verify] FAIL — 오차가 큼. fp16 수치 문제 의심.")
+    print("[verify] PASS" if ok else "[verify] FAIL — 오차가 크거나 NaN. fp16 수치 문제 의심.")
     return ok
 
 

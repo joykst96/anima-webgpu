@@ -156,7 +156,8 @@ def main():
         print(f"[export] {args.out} 저장 완료")
 
     if args.verify:
-        verify_onnx(args.out, wrapper, (latent,), ["latent"])
+        if not verify_onnx(args.out, wrapper, (latent,), ["latent"]):
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

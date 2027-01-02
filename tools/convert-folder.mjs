@@ -5,7 +5,7 @@
 //   --webnn / --webnn-int8: WebNN fp16 · int8 ConvRot 파일도 (변환 페이지의 두 체크박스), --snapref: 참조 이미지(SnapRef)용 그래프도
 // 다른 파이프라인 산출물과 비교하거나(tools/convert-compare.py), 브라우저 없이 '사용자 설정' 폴더를 만들 때 쓴다.
 import { createHash } from "node:crypto";
-import { mkdirSync, openSync, closeSync, readFileSync, readSync, writeSync, writeFileSync, ftruncateSync, existsSync, rmSync } from "node:fs";
+import { mkdirSync, openSync, closeSync, readFileSync, readSync, writeSync, writeFileSync, fstatSync, ftruncateSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { convertMap, missingTemplates } from "../web/js/convert-core.js";
 
@@ -24,12 +24,12 @@ const maps = [mapFile("anima2b.map.json"), ...(args.webnn ? [mapFile("anima2b.wn
 
 const reader = (path) => {
   const fd = openSync(path, "r");
-  return async (off, len) => {
+  const read = async (off, len) => {
     const b = Buffer.allocUnsafe(len);
-    let got = 0;
-    while (got < len) got += readSync(fd, b, got, len - got, off + got);
+    for (let got = 0, n; got < len; got += n) if (!(n = readSync(fd, b, got, len - got, off + got))) throw new Error(`${path}: ${off + got}에서 파일이 끝남`);
     return new Uint8Array(b.buffer, b.byteOffset, len);
   };
+  return Object.assign(read, { size: fstatSync(fd).size });
 };
 
 const variants = args.lora ? ["base", "turbo"] : ["base"];

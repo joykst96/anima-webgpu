@@ -75,29 +75,41 @@ export function f32ArrayToF16(f32) {
 
 // ───────── safetensors: [u64 헤더 길이][JSON 헤더][텐서 데이터] ─────────
 const HEADER_MAX = 100 * 2 ** 20;
+const truncated = (size, need) => new Error($t("safetensors.truncated", { size, need }));
 // 헤더(JSON) → Map(이름 → { dtype, shape, off(파일 안 위치), len })
-function tensorIndex(hdr, base) {
+// size = 파일 크기. 마지막 텐서가 그 뒤까지 가면 덜 받은 파일이다 — 그대로 읽으면 모자란 값이 오류 없이 0이 된다
+function tensorIndex(hdr, base, size) {
   const tensors = new Map();
+  let end = base;
   for (const [k, v] of Object.entries(hdr)) {
     if (k === "__metadata__") continue;
     tensors.set(k, { dtype: v.dtype, shape: v.shape, off: base + v.data_offsets[0], len: v.data_offsets[1] - v.data_offsets[0] });
+    end = Math.max(end, base + v.data_offsets[1]);
   }
+  if (end > size) throw truncated(size, end);
   return tensors;
 }
 
-// read(offset, length) → Promise<Uint8Array> 로 헤더만 읽는다(수 GB 체크포인트를 통째로 읽지 않는다)
+// read(offset, length) → Promise<Uint8Array> 로 헤더만 읽는다(수 GB 체크포인트를 통째로 읽지 않는다). read.size = 파일 크기
 export async function readSafetensorsHeader(read) {
+  const { size } = read;
+  if (!(size >= 0)) throw new Error("readSafetensorsHeader: read.size"); // 부르는 코드의 실수 — 크기를 모르면 잘린 파일을 가려낼 수 없다
+  if (size < 8) throw new Error($t("safetensors.badHeader"));
   const head = await read(0, 8);
   const n = Number(new DataView(head.buffer, head.byteOffset, 8).getBigUint64(0, true));
   if (n <= 0 || n > HEADER_MAX) throw new Error($t("safetensors.badHeader"));
-  return tensorIndex(JSON.parse(new TextDecoder().decode(await read(8, n))), 8 + n);
+  if (8 + n > size) throw truncated(size, 8 + n);
+  return tensorIndex(JSON.parse(new TextDecoder().decode(await read(8, n))), 8 + n, size);
 }
 
 // 통째로 읽은 파일(ArrayBuffer) → { tensors, buffer }
 export function parseSafetensors(arrayBuffer) {
+  const size = arrayBuffer.byteLength;
+  if (size < 8) throw new Error($t("safetensors.badHeader"));
   const n = Number(new DataView(arrayBuffer).getBigUint64(0, true));
-  if (n <= 0 || n > HEADER_MAX || 8 + n > arrayBuffer.byteLength) throw new Error($t("safetensors.badHeader"));
-  return { tensors: tensorIndex(JSON.parse(new TextDecoder().decode(new Uint8Array(arrayBuffer, 8, n))), 8 + n), buffer: arrayBuffer };
+  if (n <= 0 || n > HEADER_MAX) throw new Error($t("safetensors.badHeader"));
+  if (8 + n > size) throw truncated(size, 8 + n);
+  return { tensors: tensorIndex(JSON.parse(new TextDecoder().decode(new Uint8Array(arrayBuffer, 8, n))), 8 + n, size), buffer: arrayBuffer };
 }
 
 // 텐서 하나의 바이트 → fp32 값 (F32 그대로 · BF16은 상위 16비트라 정확 · F16도 정확). 항상 새 배열을 돌려준다.

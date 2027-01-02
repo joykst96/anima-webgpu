@@ -144,6 +144,15 @@ async function qwenStates(q) {
   return { data, len: ids.length };
 }
 
+// 그래프의 문맥은 512토큰 고정이라 넘는 만큼 뒤에서부터 버린다(ComfyUI는 자르지 않는다). 부정은 긍정 뒤에 붙으므로 먼저 잘린다.
+function warnCut({ pos, t5, joined }) {
+  const cut = t5.length - CTX_LEN,
+    neg = t5.length - pos.t5.length; // 붙인 부정의 토큰 수
+  if (!joined) log($t("prompt.cut", { n: t5.length, max: CTX_LEN, cut }), "err");
+  else if (cut >= neg) log($t("prompt.negativeLost", { n: pos.t5.length, max: CTX_LEN }), "err");
+  else log($t("prompt.negativeCut", { n: t5.length, max: CTX_LEN, cut, neg }), "err");
+}
+
 // 프롬프트 → cross-attention context. negative = { text, strength } 를 주면 NegPip으로 긍정 뒤에 붙인다(위 "NegPip" 절).
 async function encodePrompt(text, negpipOK, negative = null) {
   const tk = negpipTokens(text, negative);
@@ -162,6 +171,7 @@ async function encodePrompt(text, negpipOK, negative = null) {
   const hidden = new ort.Tensor("float16", hdata, [1, hlen, CTX_DIM]);
 
   if (t5arr.length > CTX_LEN) {
+    warnCut(tk);
     t5arr = t5arr.slice(0, CTX_LEN);
     tw = tw.slice(0, CTX_LEN);
   }
