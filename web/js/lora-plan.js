@@ -19,7 +19,6 @@ function loraModulesOf(tensors) {
   }
   return { mods, skip };
 }
-const loraRank = (tensors) => Math.max(0, ...[...loraModulesOf(tensors).mods.values()].map((m) => m.down?.shape[0] ?? 0));
 
 // items = [{ src: parseSafetensors의 결과, weight }], entries = lora_manifest의 층 목록
 // → { plan: [{ e, parts: [{ src, ent, r, weight }] }](LoRA가 있는 층만), notes(알릴 것들) }
@@ -66,4 +65,4 @@ function planLora(items, entries) {
   return { plan, notes };
 }
 
-export { MAX_RANK, loraRank, planLora };
+export { MAX_RANK, planLora };

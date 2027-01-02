@@ -116,7 +116,7 @@ function convertLora(items, manifest, sized) {
 self.onmessage = async (ev) => {
   const { manifest, loras, sized } = ev.data;
   try {
-    const items = loras.map(l => ({ src: parseSafetensors(l.buffer), weight: l.weight, fileName: l.fileName }));
+    const items = loras.map(l => ({ src: parseSafetensors(l.buffer), weight: l.weight }));
     self.postMessage({ type:'progress', value: 0.05 });
     await svdReady;
     const { bytes, layout, report } = convertLora(items, manifest, sized);

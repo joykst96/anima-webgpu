@@ -25,7 +25,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 | Base 1024² (er_sde 30 steps, CFG 5), Spectrum (on by default) | **about 49 s** ("Standard": about 54 s) |
 | Base 1024², Spectrum off (60 DiT calls) | about 78 s ("Standard": about 88 s) |
 | Base + EasyCache (Spectrum off) / cfgpp_ud10_ab 20 steps | 60–66 s / 56–61 s |
-| With a LoRA | +1.5 s per image (7 s to apply) |
+| With LoRAs | same time per image (1–2 s to apply) |
 | (experimental) WebNN, Turbo 1024² | about 3.4 s |
 | (experimental) WebNN, Base 1024² 30 steps / + Spectrum | about 24 s / about 15 s |
 
@@ -75,7 +75,7 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 
 **LoRA**
 - Attach any number of `.safetensors` LoRAs (kohya or `diffusion_model.` format) of any rank, each with its own strength (dropping the files onto the page works too). The model is not converted again.
-- A strength change applies to the next image. With several LoRAs that image takes 1–2 s longer, because they are merged into the loaded weights again.
+- A strength change applies to the next image. That image takes about 1 s longer, because the LoRAs are merged into the loaded weights again.
 - With "WebNN (experimental)", ranks that add up to more than 128 in a layer are reduced to the closest rank 128 (the page tells you how much was lost), and changing the strength of several LoRAs needs [Apply LoRA] again.
 - Keys that cannot be used (text-encoder LoRA, LoKr, …) are reported, not silently dropped.
 

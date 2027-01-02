@@ -53,10 +53,10 @@ async function recreateSession(r, onProgress = () => {}) {
 }
 
 // DiT 세션에 붙여 두는 정보. 세션을 다시 만들 때(저VRAM · 참조 이미지 준비 · WebNN 크기 바꾸기) 새 세션으로 옮긴다 — 항목을 더하면 여기에도 적는다.
-//   실제로 올린 것: precision · weights(WebNN: "fp16" | "int8") · loraManifest · snaprefKind(타깃용 그래프: "" · "T" · "Td") · lllite(끼운 모듈들) · loraBake(LoRA를 가중치에 합치는 쪽)
+//   실제로 올린 것: precision · weights(WebNN: "fp16" | "int8") · loraManifest · snaprefKind(타깃용 그래프: "" · "T" · "Td") · lllite(끼운 모듈들) · loras(들어가 있는 LoRA들 — lora.js activeLoras의 모양) · loraBake(그것을 가중치에 합치는 쪽)
 //                  io(파일을 얻는 곳) · spHead(Spectrum 머리의 위치) · spectrum(false | { gpu }) · customVersion(사용자 모델의 파일 선택)
 //   요청했던 것: requested* — 그래프가 없어 다른 것으로 내려간 경우에 다시 올리기를 되풀이하지 않게, 설정이 바뀌었는지는 이것과 견준다(loader.js reloadReasons)
-const DIT_META = ["io", "loraManifest", "precision", "weights", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "requestedLllite", "snaprefKind", "lllite", "loraBake", "customVersion", "spHead", "spectrum"];
+const DIT_META = ["io", "loraManifest", "precision", "weights", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "requestedLllite", "snaprefKind", "lllite", "loras", "loraBake", "customVersion", "spHead", "spectrum"];
 const ditMeta = (s) => Object.fromEntries(DIT_META.map((k) => [k, s[k]]));
 
 // ── 내리기 ──

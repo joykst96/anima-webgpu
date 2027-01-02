@@ -63,7 +63,7 @@ function createLoraRow(item) {
   };
   w.onchange = () => {
     if (!item.src) return;
-    // 강도는 다음 생성에 바로 반영된다: 하나면 그래프 입력(lora_scale)으로, 가중치에 합친 모델이면 그 장을 시작할 때 다시 합쳐서(loader.js syncLoraStrength).
+    // 강도는 다음 생성에 바로 반영된다: 그 장을 시작할 때 가중치에 다시 합치거나, 슬롯에 하나면 그래프 입력(lora_scale)으로(loader.js syncLoraStrength).
     // 여러 개를 슬롯에 넣은 모델(WebNN)만 강도가 슬롯 가중치에 들어가 있어 다시 반영해야 한다.
     if (lora.items.filter((i) => i.src).length >= 2 && !ditSessions[$("modelSel").value]?.loraBaked) markLoraDirty();
   };

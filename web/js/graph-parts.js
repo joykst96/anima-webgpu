@@ -39,18 +39,18 @@ async function readShards(io, base, shards, hits, onProgress, parallel = SHARD_P
 // LoRA 슬롯 그래프의 외부 데이터(lora.bin): 장착된 LoRA를 슬롯에 넣을 모양으로 변환한다(Worker). 표준(WebGPU)·WebNN 슬롯 그래프가 같은 구조다.
 // 슬롯은 붙인 LoRA의 실제 랭크에 맞춘다 — 돌려주는 layout으로 그래프도 고쳐야 한다(withLoraSlots). 안 쓰는 슬롯은 그래프에서 빠지므로
 // LoRA가 없으면 가중치도 없다. 그래프의 구조를 알아보지 못하면(layout 없음) 원래 크기(랭크 48)로 채운다.
+// loras: 넣을 LoRA들(lora.js activeLoras의 모양)
 // onFrac: 병합 진행을 어디에 보일지. 안 주면 상단 바(모델 로드 중의 종전 표시).
-async function buildLoraExternal(graph, lman, onFrac) {
-  const active = lora.items.filter((i) => i.src),
-    sized = canSizeLora(graph, lman);
-  if (!active.length) {
+async function buildLoraExternal(graph, lman, loras, onFrac) {
+  const sized = canSizeLora(graph, lman);
+  if (!loras.length) {
     const total = sized ? 0 : lman.entries.reduce((m, e) => Math.max(m, e.B.offset + lman.rank * e.N * 4), 0);
     const zeros = async () => new Uint8Array(total); // 제로 = LoRA 없음 (다운로드 0)
     return { path: lman.bin, data: await zeros(), get: zeros, layout: sized ? {} : null };
   }
-  log($t("loader.loraMergeWorker", { n: active.length }), "dim");
-  const { bytes, layout, report } = await buildLoraBinAsync(lman, active, sized, onFrac);
-  lora.lastReport = $t("loader.loraReportApplied", { n: active.length, applied: report.applied, total: report.total, x: report.notes ? ` (${report.notes})` : "" });
+  log($t("loader.loraMergeWorker", { n: loras.length }), "dim");
+  const { bytes, layout, report } = await buildLoraBinAsync(lman, loras, sized, onFrac);
+  lora.lastReport = $t("loader.loraReportApplied", { n: loras.length, applied: report.applied, total: report.total, x: report.notes ? ` (${report.notes})` : "" });
   log(lora.lastReport, report.applied ? "ok" : "err");
   return { path: lman.bin, data: bytes, layout };
 }

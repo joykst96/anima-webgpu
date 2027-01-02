@@ -282,14 +282,14 @@ async function runReferencePasses(job, latH, latW, todo) {
   const ctx = await encodePrompt("", false);
   // 생성용 세션을 전부 내리고(GPU를 비우고) 인코딩과 레퍼런스 패스를 돈 뒤 다시 올린다. 못 내리면 겹쳐서 돈다(GPU를 더 쓴다).
   const groups = groupRefs(todo, info, stdKey);
-  const { io } = sess.dit; // 내리기 전에 집어 둔다
+  const { io, loras } = sess.dit; // 내리기 전에 집어 둔다
   const parked = await parkForSnapref(job.modelKey);
   beginPrep(prepSteps(todo, groups, parked));
   if (!parked) log($t("snapref.prepareWithoutPark"), "dim");
   try {
     await prepStep("encode");
     await ensureLatents(todo.map((t) => t.ref));
-    const open = (lat, sfx) => loadSnaprefRefSession(job.modelKey, io, prepProgress, sfx);
+    const open = (lat, sfx) => loadSnaprefRefSession(job.modelKey, { io, loras }, prepProgress, sfx);
     return await referencePasses(latH, latW, todo, info, ctx, open, groups);
   } finally {
     disposeTensor(ctx.ctx);
@@ -351,7 +351,7 @@ async function referencePass(ref, { image: img, mode, trim, blocks }, latH, latW
   const { t, dispose } = tensorPool();
   // 참조 쪽 문맥에는 음수 가중치가 없다(value용도 같은 텐서). 사용자 LoRA는 레퍼런스 패스에도 같은 강도로
   const cross = contextFeed(ref, ctx.ctx),
-    lf = loraFeed(ref, loraGraphScale());
+    lf = loraFeed(ref, loraGraphScale(ref));
   let out = null;
   const t0 = performance.now();
   try {
@@ -544,7 +544,7 @@ async function snaprefForJob(job, latH, latW) {
       refs = withoutDuo(refs);
     }
     const duo = usesTgtBranch(info, refs);
-    const base = [job.modelKey, loadState.ditGen, loraGraphScale()].join("|");
+    const base = [job.modelKey, loadState.ditGen, loraGraphScale(sess.dit)].join("|");
     const kv = await ensureKv(base, `${latH}x${latW}`, withBlocks(refs), (todo) => runReferencePasses(job, latH, latW, todo));
     const refFeed = await uploadKv(kv); // 읽지 않는 블록은 여기에 없다 → on.feed의 길이 0 입력이 간다
     idle.own.forEach(disposeTensor);
@@ -607,7 +607,7 @@ async function webnnSessionForJob(job) {
   }
   try {
     // K/V는 가림 여부와 무관하다(레퍼런스 패스는 같다). 올려 둔 텐서의 모양만 다르다 → 가림 여부가 바뀌면 CPU 사본에서 다시 올린다(uploadKvWebnn)
-    const base = ["webnn", key, loadState.ditGen, loraGraphScale()].join("|");
+    const base = ["webnn", key, loadState.ditGen, loraGraphScale(sess.dit)].join("|");
     // 참조가 전부 같은 블록 범위만 읽고 그 변형 그래프가 있으면 줄여 읽는다. 아니면 전부 읽는다(조각도 28블록 것으로 만든다)
     // '두 캐릭터': duo 가지가 붙은 변형(_srTd · _srTbd + _srRd)이 있어야 한다. 없으면 두 캐릭터 없이
     const info = await adapterInfo();

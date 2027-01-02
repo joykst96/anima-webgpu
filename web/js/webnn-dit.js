@@ -186,8 +186,8 @@ async function pickWebnnGraph(name, url, io) {
   return { gUrl: await pick("_wnn1024"), weights: "fp16", isDyn: false }; // 동적 그래프가 없는 이전 빌드 — 정적 1024²
 }
 
-// url = 그래프의 원래 이름(model-files.js ditBase), io = 파일을 얻는 곳
-async function loadWebnnDit(name, url, onProgress, io) {
+// url = 그래프의 원래 이름(model-files.js ditBase), io = 파일을 얻는 곳, loras = 넣을 LoRA들
+async function loadWebnnDit(name, url, onProgress, io, loras) {
   const fallback = (why) => {
     log($t("loader.webnnUnavailable", { why, standard: PRECISION_LABEL.standard }), "err");
     return null;
@@ -212,7 +212,7 @@ async function loadWebnnDit(name, url, onProgress, io) {
     const graph = await io.bytes(useSp ? spUrl : gUrl, (f) => onProgress(f * 0.05), hits);
     const ext = await readShards(io, gUrl, mani.shards, hits, (f) => onProgress(0.05 + f * 0.85));
     logTally(name, hits);
-    const loraExt = lman ? await buildLoraExternal(graph, lman, (f) => onProgress(0.9, loraMergeNote(f))) : null;
+    const loraExt = lman ? await buildLoraExternal(graph, lman, loras, (f) => onProgress(0.9, loraMergeNote(f))) : null;
     if (loraExt) ext.push(loraExt);
     const slotted = withLoraSlots(graph, lman, loraExt); // 기억해 두는 것(wnnDyn.graph)은 받은 그대로다 — 다시 만들 때 그때의 배치로 고친다
     // 구도 제어는 형상이 고정되는 동적 그래프에만 끼운다(정적 그래프는 이전 빌드). 특징 출력을 붙인 그래프에도 같은 가중치를 쓴다
@@ -234,7 +234,7 @@ async function loadWebnnDit(name, url, onProgress, io) {
     // 다시 만들 때 필요한 것만 기억한다. 가중치(ext)는 들고 있지 않고 해상도를 바꿀 때 OPFS 캐시에서 다시 읽는다 — 생성 중 RAM을 정적 그래프와 같게
     // gUrl = 고른 그래프의 주소(Spectrum 출력을 붙이기 전) — SnapRef용 그래프(<gUrl>_srT·_srR)를 찾는 데 쓴다(webnnSnaprefFiles)
     // loraExt: 병합한 LoRA 가중치 — 참조 이미지를 켠 동안만 붙잡아 둔다(webnnLoraExternal)
-    if (isDyn) s.wnnDyn = { graph, gUrl, shards: mani.shards, lman, ctx, useSp, headUrl, io, loraExt: loraExt && !loraExt.get && snaprefWanted() ? loraExt : null };
+    if (isDyn) s.wnnDyn = { graph, gUrl, shards: mani.shards, lman, loras, ctx, useSp, headUrl, io, loraExt: loraExt && !loraExt.get && snaprefWanted() ? loraExt : null };
     s.lllite = lllite.mods;
     s.loraManifest = lman;
     s.precision = "webnn";
@@ -267,7 +267,7 @@ async function webnnLoraExternal(d, onFrac) {
     if (!snaprefWanted()) d.loraExt = null; // 참조를 껐다 — 이번에 쓰고 놓는다
     return e;
   }
-  const e = await buildLoraExternal(d.graph, d.lman, onFrac);
+  const e = await buildLoraExternal(d.graph, d.lman, d.loras, onFrac);
   if (!e.get && snaprefWanted()) d.loraExt = e; // get이 있으면 0으로 채운 것(LoRA 없음) — 붙잡을 것이 없다
   return e;
 }
@@ -410,7 +410,8 @@ async function createWebnnRefSession(key, lat, sfx = "", onProgress = () => {}) 
   await checkPrep();
   const ortW = await loadOrtWebnn();
   await onProgress(0.5, $t("loader.compiling"));
-  return withTimeout(createDit(ortW, withLoraSlots(sr.graph, d.lman, loraIn(ext, d)), ext, { lat }), DIT_TIMEOUT_MS, $t("loader.sessionTimeoutRejected"));
+  const s = await withTimeout(createDit(ortW, withLoraSlots(sr.graph, d.lman, loraIn(ext, d)), ext, { lat }), DIT_TIMEOUT_MS, $t("loader.sessionTimeoutRejected"));
+  return Object.assign(s, { loras: ditSessions[key].loras });
 }
 
 export { createWebnnRefSession, loadWebnnDit, loadWebnnVae, releaseWebnnGen, resizeWebnnDit, webnnSnaprefAvailable };

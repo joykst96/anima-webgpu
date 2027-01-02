@@ -339,7 +339,7 @@ async function run(job, cleanup) {
   const xPos = await encode(job.prompt, negpipJoin(job, negpipOK, useCfg)),
     xNeg = useCfg ? await encode(job.negative) : null;
   // 슬롯에 넣은 LoRA의 강도 — 하나: 그래프 lora_scale로 전달(슬라이더 즉시 반영) / 여러 개: 슬롯 가중치에 이미 들어갔으므로 1.0. 가중치에 합쳤으면 빈 입력
-  const lf = loraFeed(sess.dit, loraGraphScale());
+  const lf = loraFeed(sess.dit, loraGraphScale(sess.dit));
   cleanup.push(lf.dispose);
   // 참조 이미지(SnapRef): 타깃용 그래프의 늘어난 입력. 참조 K/V가 없으면 여기서 레퍼런스 패스를 한 번 돈다(snapref.js).
   const sr = await snaprefForJob(job, H, W);

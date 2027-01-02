@@ -2,8 +2,6 @@
 import { $t } from "./i18n.js";
 import { MODELS } from "./config.js";
 import { HAS_JSPI } from "./caps.js";
-import { MAX_RANK } from "./lora-plan.js";
-import { lora } from "./lora.js";
 import { settings } from "./settings.js";
 import { baseName, cachedFetch, fetchJson, openCached, opfsUnavailable, remoteHas } from "./weights.js";
 
@@ -72,40 +70,36 @@ async function pickDitGraph(io, base, fast) {
   return null;
 }
 
-const hasLora = () => lora.items.some((i) => i.src);
 // LoRA를 붙이는 방법은 둘이다.
-//   슬롯(onnx-lora.js)         LoRA 하나, 랭크 128 이하. 값을 그대로 쓰고(다시 반올림하지 않는다) 강도가 그래프 입력이라 바로 바뀐다. WebNN은 늘 이쪽이다
-//   가중치에 합치기(lora-bake.js) 여러 개이거나 랭크가 128을 넘을 때. 슬롯 없는 그래프를 쓴다
+//   가중치에 합치기(lora-bake.js) 표준 · 빠르게. 슬롯 없는 그래프를 쓴다
+//   슬롯(onnx-lora.js)         WebNN, 그리고 합칠 수 없을 때. 층의 랭크 합이 128을 넘으면 줄이고, 여러 개면 강도를 바꿀 때마다 모델을 다시 올린다
 // 합치려면 원본 가중치를 다시 읽어야 한다 — 모델 캐시를 쓸 수 없는 브라우저에서는 그때마다 내려받게 되므로 슬롯으로 한다.
 // ?lorabake=0: 늘 슬롯으로(두 방법을 견줄 때). 합치지 못한 적이 있으면 이 페이지에서는 더 시도하지 않는다(loraBake.failed)
 const loraBake = { failed: new URLSearchParams(location.search).get("lorabake") === "0" };
-function bakesLora(key) {
-  const on = lora.items.filter((i) => i.src);
-  return (on.length > 1 || on[0]?.src.rank > MAX_RANK) && settings.precision !== "webnn" && HAS_JSPI && !loraBake.failed && (key === "custom" || !opfsUnavailable());
-}
-const usesSlots = (key) => hasLora() && !bakesLora(key);
+const bakesLora = (key) => settings.precision !== "webnn" && HAS_JSPI && !loraBake.failed && (key === "custom" || !opfsUnavailable());
 // 슬롯 그래프의 원래 이름(없으면 null). 슬롯 목록(….lora_manifest.json)이 그 옆에 있다
 function slotBase(key, io) {
   if (key !== "custom") return MODELS[key].ditLora ?? null;
   const stem = customStem(io.files);
   return stem && `${stem}_q8a4fnLs.onnx`;
 }
-// 이 모델·LoRA 상태에서 쓸 DiT 그래프의 원래 이름. 슬롯을 쓰면 슬롯 그래프(…_q8a4fnLs) — 샤드는 같은 파일이라 추가 다운로드가 없고,
+// 이 모델에서 쓸 DiT 그래프의 원래 이름(hasLora: LoRA를 넣을 것인가). 슬롯을 쓰면 슬롯 그래프(…_q8a4fnLs) — 샤드는 같은 파일이라 추가 다운로드가 없고,
 // 안 쓰면 슬롯 디스패치 오버헤드가 없는 그래프다. 사용자 모델이 변환 묶음이 아니면(그냥 .onnx) null.
-function ditBase(key, io) {
-  if (key !== "custom") return (usesSlots(key) && MODELS[key].ditLora) || MODELS[key].dit;
+function ditBase(key, io, hasLora) {
+  const slots = hasLora && !bakesLora(key);
+  if (key !== "custom") return (slots && MODELS[key].ditLora) || MODELS[key].dit;
   const stem = customStem(io.files);
-  return stem && `${stem}${usesSlots(key) ? "_q8a4fnLs" : "_q8a4fns"}.onnx`;
+  return stem && `${stem}${slots ? "_q8a4fnLs" : "_q8a4fns"}.onnx`;
 }
 // 표준 커널로 올릴 그래프의 원래 이름(샤드 · 곁파일 이름의 기준). 없으면 null.
 // sr = 참조 이미지(SnapRef)용 그래프: "T" · "Td" 타깃용(<그래프>_srT · _srTd) / "R" · "Rs" · "Rd" 레퍼런스 패스용(<그래프>_srR · _srRs · _srRd).
 //   사용자 모델은 변환 페이지에서 '참조 이미지용 그래프도 만들기'를 켠 묶음에만 있다.
-async function standardBase(key, io, sr = "") {
+async function standardBase(key, io, sr, hasLora) {
   const withSr = (b) => (sr ? b.replace(/\.onnx$/, `_sr${sr}.onnx`) : b);
-  let base = ditBase(key, io);
+  let base = ditBase(key, io, hasLora);
   if (key === "custom") {
     if (!base) return sr ? null : firstCustomGraph(io.files); // 묶음이 아니면 고른 .onnx 그대로
-    if (usesSlots(key) && !(await pickDitGraph(io, base, false))) base = base.replace("_q8a4fnLs", "_q8a4fns"); // 슬롯 그래프가 없는 묶음
+    if (base.includes("_q8a4fnLs") && !(await pickDitGraph(io, base, false))) base = base.replace("_q8a4fnLs", "_q8a4fns"); // 슬롯 그래프가 없는 묶음
     return !sr || (await pickDitGraph(io, withSr(base), false)) ? withSr(base) : null;
   }
   return !sr || (await io.has(withSr(base))) ? withSr(base) : null;
@@ -113,4 +107,4 @@ async function standardBase(key, io, sr = "") {
 // Spectrum 머리(<dit>_q8a4fns_wnnd_head.onnx): 슬롯 · 참조 이미지용 그래프도 그 모델의 머리 하나를 같이 쓴다. 이름 규칙을 따르지 않는 그래프면 null
 const spectrumHeadFor = (base) => (/_q8a4fnL?s(_srTd?)?\.onnx$/.test(base) ? base.replace(/_q8a4fnL?s(_srTd?)?\.onnx$/, "_q8a4fns_wnnd_head.onnx") : null);
 
-export { bakesLora, customFilesVersion, ditBase, firstCustomGraph, hasLora, ioFor, loraBake, pickDitGraph, serverIO, setCustomFiles, slotBase, spectrumHeadFor, standardBase };
+export { bakesLora, customFilesVersion, ditBase, firstCustomGraph, ioFor, loraBake, pickDitGraph, serverIO, setCustomFiles, slotBase, spectrumHeadFor, standardBase };
