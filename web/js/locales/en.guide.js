@@ -43,6 +43,8 @@ export default {
   "notes.reference": "With a reference image, the first image that uses the reference needs about 30 s of preparation. Later images with the same reference start right away.",
   "notes.revert": "To go back, set Precision to <b>Fast</b> in the advanced options.",
   "why.heading": "Why open it from a shortcut",
-  "why.body": "Recent Chrome and Edge (checked on 159) run WebNN on WebGPU instead of DirectML. This page's model is about 3× slower that way and produces different images. To run on DirectML, the browser must be started with the <code>--webnn-ort-ignore-ihv-eps</code> option, which is not available in browser settings. That is why you use a shortcut that carries the option.",
-  "why.note": "This is a browser testing option and may be removed in a later version. Before loading a model with WebNN, the generation page checks that it runs on DirectML; if not, it does not load it and tells you.",
+  "why.body": "Recent Chrome and Edge (checked on 159) run WebNN on WebGPU instead of DirectML. This page's model is about 3× slower that way and produces different images. To run on DirectML, the browser must be started with the <code>--webnn-ort-ignore-ihv-eps</code> and <code>--disable-features=WebNNCompilerProcess</code> options, which are not available in browser settings. That is why you use a shortcut that carries them.",
+  "why.remake": "<b>If you made a shortcut earlier</b>, pick the same browser and make it again with the line above. The second option is needed starting with Chrome 160, so older shortcuts do not have it. Close the window opened from the old icon and open the new icon; your downloaded models and settings stay.",
+  "why.sandbox": "The second option turns off a security feature (added in 160) that isolates the step where the browser prepares WebNN computations, only in windows opened from this shortcut. Your usual browser is not affected.",
+  "why.note": "These are browser testing options and may be removed in a later version. Before loading a model with WebNN, the generation page checks that it runs on DirectML; if not, it does not load it and tells you.",
 };

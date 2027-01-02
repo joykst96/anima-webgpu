@@ -616,7 +616,7 @@ export default {
   "webnnSuggest.switched": "Precision changed to WebNN{x} — applies when you load the model",
   "webnnSuggest.int8Suffix": " (int8 weights)",
   "webnnSuggest.epLeadVisit": "WebNN cuts the time per image to about a third. But this browser runs WebNN the slow way, so you need to create a desktop shortcut and open the page with it.",
-  "webnnSuggest.epLeadBlocked": "The model was not loaded with WebNN. This browser runs WebNN a different way (WebGPU), which is about 3× slower and can change the image. Create a desktop shortcut and open the page with it to run at full speed (DirectML).",
+  "webnnSuggest.epLeadBlocked": "The model was not loaded with WebNN. This browser runs WebNN a different way, which is much slower and can change the image. Create a desktop shortcut and open the page with it to run at full speed (DirectML).",
   "webnnSuggest.copied": "Copied",
   "webnnSuggest.copyManually": "Copy it manually",
   "webnnSuggest.copy": "Copy",

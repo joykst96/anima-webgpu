@@ -261,8 +261,13 @@
         <h2 data-i18n="why.heading">왜 바로 가기로 여나요</h2>
         <p data-i18n-html="why.body">
           최근 Chrome과 Edge(159에서 확인)는 WebNN을 DirectML 대신 WebGPU로 돌립니다. 이 페이지의 모델은 그 방식에서 3배쯤 느리고 그림도 다르게 나옵니다.
-          DirectML로 돌리려면 브라우저를 켤 때 <code>--webnn-ort-ignore-ihv-eps</code> 옵션을 줘야 하는데, 브라우저 설정 화면에는 이 항목이 없습니다. 그래서 옵션이 든 바로 가기를 씁니다.
+          DirectML로 돌리려면 브라우저를 켤 때 <code>--webnn-ort-ignore-ihv-eps</code>와 <code>--disable-features=WebNNCompilerProcess</code> 옵션을 줘야 하는데, 브라우저 설정 화면에는 이 항목이 없습니다. 그래서 옵션이 든 바로 가기를 씁니다.
         </p>
+        <p data-i18n-html="why.remake">
+          <b>전에 바로 가기를 만들었다면</b> 같은 브라우저를 골라 위의 줄로 다시 만드세요. 두 번째 옵션은 Chrome 160부터 필요해져서 예전 바로 가기에는 없습니다.
+          예전 아이콘으로 연 창을 닫고 새 아이콘으로 열면 되고, 받은 모델과 설정은 그대로 남습니다.
+        </p>
+        <p data-i18n="why.sandbox">두 번째 옵션은 브라우저가 WebNN 계산을 준비하는 일을 따로 격리하는 보안 기능(160에서 추가)을 이 바로 가기로 연 창에서만 끕니다. 평소 쓰는 브라우저에는 영향이 없습니다.</p>
         <div data-i18n="why.note" class="note">브라우저의 시험용 옵션이라 나중 버전에서 없어질 수 있습니다. 생성 페이지는 WebNN으로 모델을 올리기 전에 DirectML로 도는지 검사하고, 아니면 올리지 않고 알려 줍니다.</div>
       </div>
     </div>

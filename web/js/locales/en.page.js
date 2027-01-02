@@ -240,6 +240,7 @@ export default {
   "webnn.skip3days": "Hide for 3 days",
   "webnn.switch": "Switch to WebNN",
   "webnnEp.title": "Open WebNN from a shortcut",
+  "webnnEp.remake": "<b>If you opened this page from a shortcut you made earlier</b>, make it again. Starting with Chrome 160, one more option is needed. Pick the same browser, create a new one with the line below, close this window, and open the new icon. Your downloaded models and settings stay.",
   "webnnEp.stepCopy": "Pick your browser and copy the line below.",
   "webnnEp.stepNew": "Right-click an empty spot on the desktop and choose <b>New › Shortcut</b>.",
   "webnnEp.stepName": "Paste it into the location box, click <b>Next</b>, type <b>Anima</b> as the name, and click <b>Finish</b>.",

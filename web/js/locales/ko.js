@@ -616,7 +616,7 @@ export default {
   "webnnSuggest.switched": "연산 정밀도를 WebNN{x}으로 바꿈 — 모델을 로드할 때 적용",
   "webnnSuggest.int8Suffix": "(int8 가중치)",
   "webnnSuggest.epLeadVisit": "WebNN을 쓰면 한 장 만드는 시간이 3분의 1쯤으로 줄어듭니다. 다만 이 브라우저는 WebNN을 느린 방식으로 돌리고 있어, 바탕 화면에 바로 가기를 만들어 그것으로 열어야 합니다.",
-  "webnnSuggest.epLeadBlocked": "WebNN으로 모델을 올리지 않았습니다. 이 브라우저는 WebNN을 다른 방식(WebGPU)으로 돌려서 3배쯤 느리고 그림도 달라질 수 있습니다. 바탕 화면에 바로 가기를 만들어 그것으로 열면 제 속도(DirectML)로 돕니다.",
+  "webnnSuggest.epLeadBlocked": "WebNN으로 모델을 올리지 않았습니다. 이 브라우저는 WebNN을 다른 방식으로 돌려서 훨씬 느리고 그림도 달라질 수 있습니다. 바탕 화면에 바로 가기를 만들어 그것으로 열면 제 속도(DirectML)로 돕니다.",
   "webnnSuggest.copied": "복사됨",
   "webnnSuggest.copyManually": "직접 복사하세요",
   "webnnSuggest.copy": "복사",
