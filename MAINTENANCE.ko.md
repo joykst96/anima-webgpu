@@ -81,7 +81,7 @@ export\build_dit.bat ComfyUI\models\diffusion_models\anima-base-v1.0.safetensors
 3. `fuse_attention.py` — 분해된 SDPA → `MultiHeadAttention`(FlashAttention). `.fuse_meta.json` 생성
 4. `add_negpip.py` — NegPip용 입력 `context_v` 추가. NegPip은 [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)의 Anima NegPip(MIT)을 따릅니다: 음수 가중치가 있는 프롬프트는 context를 둘로 만들어, cross-attention의 key는 `어댑터 출력 × |w|`를, value는 `어댑터 출력 × w`를 읽습니다. 그래프는 그 둘을 입력 둘로 받습니다 — `context`(k_proj가 읽음)와 `context_v`(v_proj와 그 LoRA 슬롯 가지가 읽음). 음수 가중치가 없으면 페이지가 두 입력에 같은 텐서를 주어 원래 그래프와 같은 값입니다. 부정 프롬프트를 따로 인코딩해 긍정 뒤에 잇는 규칙(가중치 × −강도, 부정의 `</s>`는 뺌)은 페이지의 `web/js/prompt.js` `negpipTokens`에 있습니다. WebNN 빌드는 샤딩이 끝난 그래프에 `--graph-only`로, LoRA 슬롯보다 먼저 겁니다
 5. `shard_onnx_data.py --shard-mb 400` — 가중치를 400MB 샤드로
-6. `add_lora_slots.py --rank 48` — LoRA 슬롯 그래프(샤드는 공유). 48은 서버 파일의 자리표시일 뿐입니다 — 페이지가 세션을 만들기 직전에 층마다 슬롯을 붙인 LoRA의 실제 랭크(최대 128)로 고치고, LoRA가 없는 층은 가지를 뺍니다(`web/js/onnx-lora.js`). 구조를 알아보지 못하는 그래프만 48을 그대로 씁니다
+6. `add_lora_slots.py --rank 48` — LoRA 슬롯 그래프(샤드는 공유). 48은 서버 파일의 자리표시일 뿐입니다 — 페이지가 세션을 만들기 직전에 층마다 슬롯을 붙인 LoRA의 실제 랭크(최대 128)로 고치고, LoRA가 없는 층은 가지를 뺍니다(`web/js/onnx-lora.js`). 구조를 알아보지 못하는 그래프만 48을 그대로 씁니다. 표준·빠르게에서 LoRA가 여러 개이거나 랭크가 128을 넘으면 세션은 일반 그래프로 만들고, 이 그래프는 층의 가중치가 샤드 어디에 있는지 알아내는 데만 씁니다(함정 20)
 
 결과: `out/dit/{prefix}_dit_dyn32_q8a4fns.onnx`(일반) / `_q8a4fnLs.onnx`(LoRA 슬롯), Turbo는 `dit_turbo32`.
 
@@ -336,3 +336,4 @@ out/
 17. **같은 체크포인트인지 확인하세요.** 같은 계열의 다른 체크포인트도 그래프 구조·크기가 똑같아 구분이 안 됩니다. 원본 PyTorch 출력과 직접 대조하거나, 체크포인트를 `tools/convert-folder.mjs`로 변환해 배포된 샤드와 바이트를 대조하세요(변환기 결과가 파이프라인과 바이트 단위로 같으므로, 샤드가 같으면 같은 체크포인트입니다).
 18. **Chrome의 WebNN(DirectML)은 정적 shape만 받고, 받지 않는 형태가 있습니다.** 5D MatMul, `allowzero` Reshape, fp16 LayerNorm은 세션 생성이 실패하거나 끝나지 않습니다(`export/webnn/webnn_fix.py`가 고침). 그래서 WebNN 그래프는 해상도를 고정해 따로 만들고, 페이지는 세션 생성에 시간 제한을 두고 표준 경로로 폴백합니다.
 19. **그래프 내부의 fp16 텐서를 그대로 출력으로 내면 결과가 달라질 수 있습니다.** ORT Web이 하던 Cast 쌍 정리가 막혀 계산 경로가 바뀝니다(DiT 출력이 0.08% 달라졌음). 중간 특징을 꺼낼 때는 fp32 쪽에서 새 `Cast`를 달아 내보내세요(`export/webnn/spectrum_split.py`).
+20. **LoRA를 떠 있는 세션의 가중치에 합칩니다(`web/js/lora-bake.js`).** ORT에는 올라간 가중치를 바꾸는 함수가 없어, 세션을 만드는 동안 생긴 GPU 버퍼를 적어 두고 앞 64바이트를 샤드와 맞춰 층마다 제 버퍼를 찾아 씁니다. 하나라도 정확히 하나로 정해지지 않으면 LoRA 슬롯 방식으로 돌아갑니다. ORT 버전을 바꾸면 로그에 '가중치에 합침'이 나오는지 확인하세요. 다시 int8로 만들 때는 **확률적 반올림**이어야 합니다 — 보통 반올림은 한 눈금보다 작은 변화를 지워, Turbo LoRA의 효과가 29%만 남았습니다. 원본은 OPFS에서 다시 읽고, 세션을 내렸다 올리면(저VRAM·참조 이미지·인페인트) 다시 합칩니다. `?lorabake=0`이면 늘 슬롯 방식이라 둘을 견줄 수 있습니다.

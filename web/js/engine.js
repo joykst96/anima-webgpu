@@ -69,7 +69,7 @@ const snapshot = () => ({
 function startWorker() {
   const url = workerUrl("engine-worker.js"),
     page = new URLSearchParams(location.search);
-  for (const k of ["ort", "shaders"]) if (page.has(k)) url.searchParams.set(k, page.get(k)); // ORT 버전 바꿔 보기(ort.js) · 셰이더 교체 끄기(ort-shaders.js)
+  for (const k of ["ort", "shaders", "lorabake"]) if (page.has(k)) url.searchParams.set(k, page.get(k)); // ORT 버전 바꿔 보기(ort.js) · 셰이더 교체 끄기(ort-shaders.js) · LoRA를 늘 슬롯으로(model-files.js)
   const wk = new Worker(url, { type: "module" }),
     calls = new Map(); // 번호 → { resolve, reject, onProgress }
   let seq = 0,

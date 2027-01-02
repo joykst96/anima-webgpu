@@ -57,7 +57,7 @@ const progress = new Set(["conditionMap", "findObject"]);
 // ── 상태 ──
 // 화면에 알리는 것: 올라온 DiT의 설명(세션 자체는 건너갈 수 없다). 화면이 새 항목을 읽게 되면 여기에 더한다(reload.js · advanced.js · gpu-info.js)
 const SHOWN = ["precision", "weights", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "requestedLllite", "staticLat", "outputNames"];
-const describeDit = (d) => ({ ...Object.fromEntries(SHOWN.map((k) => [k, d[k]])), wnnDyn: !!d.wnnDyn, spectrum: !!d.spectrum, spHead: !!d.spHead });
+const describeDit = (d) => ({ ...Object.fromEntries(SHOWN.map((k) => [k, d[k]])), wnnDyn: !!d.wnnDyn, loraBaked: !!d.loraBake?.applied.length, spectrum: !!d.spectrum, spHead: !!d.spHead });
 const describe = () => ({
   dits: Object.fromEntries(Object.entries(ditSessions).map(([k, d]) => [k, describeDit(d)])),
   pixelHead: !!sess.pixelHead,

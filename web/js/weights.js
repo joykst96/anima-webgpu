@@ -198,6 +198,23 @@ async function getOpfs() {
 const opfsUnavailable = () => opfsDir === false;
 const cacheName = (url) => url.replace(/[^a-zA-Z0-9._-]/g, "_");
 
+// 캐시에 있는 파일을 조각으로 읽는다 → { read(위치, 담을 배열), close() }. 통째로 받는 cachedFetch보다 네 배쯤 빠르다(1.0 → 3.9GB/s, 2027-01-02 실측).
+// 워커에서만 된다. 못 열면(워커 밖 · 캐시에 없음) null
+async function openCached(url) {
+  try {
+    const h = await (await (await getOpfs()).getFileHandle(cacheName(url))).createSyncAccessHandle({ mode: "read-only" });
+    return {
+      read(at, into) {
+        if (h.read(into, { at }) !== into.length) throw new Error(`${baseName(url)}: short read`);
+        return into;
+      },
+      close: () => h.close(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 // hits: 캐시 히트를 어떻게 남길지 — false: 파일마다 한 줄 · true: 남기지 않음(저VRAM 모드가 장마다 다시 읽을 때)
 //   · cacheTally(): 모아 두었다가 logTally로 한 줄(샤드가 여럿인 세션 — 파일마다 남기면 로그가 같은 줄로 찬다). 내려받은 파일은 그대로 한 줄씩 남긴다.
 const cacheTally = () => ({ n: 0, bytes: 0 });
@@ -337,4 +354,4 @@ async function isDitCached(key) {
   }
 }
 
-export { baseName, cacheStats, cacheTally, cachedFetch, clearCache, ensurePersistentCache, fetchJson, isDitCached, logTally, opfsUnavailable, pruneOldCache, remoteHas };
+export { baseName, cacheStats, cacheTally, cachedFetch, clearCache, ensurePersistentCache, fetchJson, isDitCached, logTally, openCached, opfsUnavailable, pruneOldCache, remoteHas };

@@ -11,6 +11,7 @@ const loraReadsDone = () => Promise.all([...reads]);
 // ── 멀티 LoRA UI ──
 function markLoraDirty() {
   lora.dirty = true;
+  lora.changes++;
   const btn = $("btnLoraApply");
   btn.disabled = queueBusy(); // 생성 중엔 반영 불가 — 큐가 끝나면 queue.js가 다시 켠다
   btn.textContent = $t("loraUi.applyPending");
@@ -39,6 +40,7 @@ function createLoraRow(item) {
       markLoraDirty(); // 즉시 컴파일 안 함 — 대기
     } catch (err) {
       log($t("loraUi.loadFailed", { error: err.message }), "err");
+      if (item.src) markLoraDirty(); // 바꾸려던 파일을 못 읽었다 — 올라온 모델에는 앞의 것이 남아 있다
       item.src = null;
     }
   };
@@ -61,9 +63,9 @@ function createLoraRow(item) {
   };
   w.onchange = () => {
     if (!item.src) return;
-    // 단일 LoRA면 강도가 그래프 lora_scale로 가므로 재컴파일 불필요 — 다음 생성에 즉시 반영.
-    // 멀티면 슬롯 가중치에 강도가 들어가므로 재반영 필요.
-    if (lora.items.filter((i) => i.src).length >= 2) markLoraDirty();
+    // 강도는 다음 생성에 바로 반영된다: 하나면 그래프 입력(lora_scale)으로, 가중치에 합친 모델이면 그 장을 시작할 때 다시 합쳐서(loader.js syncLoraStrength).
+    // 여러 개를 슬롯에 넣은 모델(WebNN)만 강도가 슬롯 가중치에 들어가 있어 다시 반영해야 한다.
+    if (lora.items.filter((i) => i.src).length >= 2 && !ditSessions[$("modelSel").value]?.loraBaked) markLoraDirty();
   };
   const del = document.createElement("button");
   del.textContent = "×";
@@ -95,10 +97,9 @@ async function applyLora() {
     : $t("loraUi.removing");
   try {
     const r = await reloadDit(); // 한 번만 컴파일 (병합은 Worker)
-    // 실제로 다시 올렸을 때만 '반영됨'. 건너뛴 경우 dirty를 남겨야 나중에 다시 반영할 수 있다
-    // (예전엔 항상 dirty=false → 상주 모델엔 LoRA가 안 들어갔는데 반영 버튼까지 잠겼다).
-    if (r === "ok") lora.dirty = false; // 상태 문구는 loadAll이 채운다
-    else if (r === "not-loaded")
+    // 반영됐으면("ok") 상태 문구와 dirty는 엔진의 알림이 이미 고쳤다(engine-view.js anima:lora-applied).
+    // 건너뛴 경우 dirty를 남겨야 나중에 다시 반영할 수 있다
+    if (r === "not-loaded")
       $("loraStat").textContent = $t("loraUi.modelNotLoaded");
     else if (r === "failed") $("loraStat").textContent = $t("loraUi.applyFailedSeeLog");
   } catch (e) {
@@ -119,7 +120,7 @@ function addLoraRow() {
   lora.items.push(item);
   $("loraList").appendChild(createLoraRow(item)); // 새 행만 추가
 }
-export { loraReadsDone };
+export { loraReadsDone, markLoraDirty };
 export function initLoraUI() {
   $("btnLoraAdd").addEventListener("click", addLoraRow);
   $("btnLoraApply").addEventListener("click", applyLora);

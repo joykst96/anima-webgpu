@@ -1,11 +1,11 @@
 // LoRA 변환 워커: safetensors 파싱 + 슬롯 배치. 랭크의 합이 슬롯보다 클 때만 ΔW를 SVD로 줄인다.
-const MAX_RANK = 128; // 슬롯 하나의 최대 랭크(그래프의 슬롯을 실제 랭크에 맞출 때)
 let svdDecompose = null;
 const svdReady = import('https://cdn.jsdelivr.net/npm/svd-js@1.1.1/build-es/svd.js').then(m => { svdDecompose = m.default; });
 
 // safetensors 읽기 · fp16 → fp32 · LoRA 키 분류는 변환기와 같은 모듈(js/safetensors.js)을 쓴다 — 여기에 따로 두지 않는다.
 import { $t } from "../js/i18n.js";
-import { classifyLoraKey, parseSafetensors, tensorF32 } from '../js/safetensors.js';
+import { MAX_RANK, planLora } from '../js/lora-plan.js';
+import { parseSafetensors, tensorF32 } from '../js/safetensors.js';
 
 // srcFile = parseSafetensors의 결과({ tensors, buffer }), t = 그 tensors의 항목
 const readTensorF32 = (srcFile, t) => tensorF32(new Uint8Array(srcFile.buffer, t.off, t.len), t.dtype);
@@ -66,33 +66,12 @@ function mergeModule(contribs, K, N, R) {
 // sized: 그래프의 슬롯을 실제 랭크에 맞출 수 있다(js/onnx-lora.js) — layout { key: { r, a, b } }(랭크와 A · B의 바이트 위치)를 정해 돌려준다.
 //        아니면 manifest의 고정 배치(랭크 48, 남는 칸은 0)를 쓴다.
 function convertLora(items, manifest, sized) {
-  const multi = items.length > 1;
-  const perLora = items.map((it) => {
-    const mods = new Map(), skip = { te: 0, unknown: 0 };
-    for (const [k, t] of it.src.tensors) {
-      const c = classifyLoraKey(k);
-      if (c.skip) { skip[c.skip === 'te' ? 'te' : 'unknown']++; continue; }
-      if (!mods.has(c.mod)) mods.set(c.mod, {});
-      mods.get(c.mod)[c.role] = t;
-    }
-    return { it, mods, skip, seen: new Set() };
-  });
-  // (1) 층마다 들어갈 LoRA와 자리
-  let missing = 0, mismatch = 0, size = 0;
+  // 하나일 때의 강도는 그래프 입력이 곱한다
+  const found = planLora(items.length > 1 ? items : items.map((it) => ({ ...it, weight: 1 })), manifest.entries);
+  // (1) 층마다 들어갈 자리
+  let size = 0;
   const plan = [], layout = {};
-  for (const e of manifest.entries) {
-    const km = e.key.match(/^b(\d+)_(.+)$/), srcMod = `blocks_${km[1]}_${km[2]}`;
-    const parts = [];
-    for (const pl of perLora) {
-      const ent = pl.mods.get(srcMod);
-      if (!ent || !ent.down || !ent.up) continue;
-      const [r, K] = ent.down.shape, N = ent.up.shape[0];
-      if (K !== e.K || N !== e.N || ent.up.shape[1] !== r) { mismatch++; continue; }
-      pl.seen.add(srcMod);
-      if (multi && !pl.it.weight) continue; // 강도 0
-      parts.push({ src: pl.it.src, ent, r, weight: multi ? pl.it.weight : 1 });
-    }
-    if (!parts.length) { missing++; continue; }
+  for (const { e, parts } of found.plan) {
     let at = { r: manifest.rank, a: e.A.offset, b: e.B.offset };
     if (sized) {
       const r = Math.min(parts.reduce((s, p) => s + p.r, 0), MAX_RANK);
@@ -129,17 +108,9 @@ function convertLora(items, manifest, sized) {
       at0 += r;
     }
   }
-  const sum = (f) => perLora.reduce((s, pl) => s + f(pl), 0);
-  const extra = sum((pl) => [...pl.mods.keys()].filter((m) => !pl.seen.has(m)).length), skipTe = sum((pl) => pl.skip.te), skipUnknown = sum((pl) => pl.skip.unknown);
-  const notes = [];
-  if (missing) notes.push($t("loraWorker.emptySlots", { missing }));
-  if (extra) notes.push($t("loraWorker.outsideModules", { extra }));
-  if (skipTe) notes.push($t("loraWorker.teKeysIgnored", { skipTe }));
-  if (skipUnknown) notes.push($t("loraWorker.unsupportedKeys", { skipUnknown }));
-  if (cut) notes.push($t("loraWorker.rankTruncated", { rank: sized ? MAX_RANK : manifest.rank, trunc: cut, pct: Math.max(0.1, 100 * Math.sqrt(lost / all)).toFixed(1) }));
-  if (mismatch) notes.push($t("loraWorker.dimMismatch", { mismatch }));
+  const notes = found.notes(cut ? $t("loraWorker.rankTruncated", { rank: sized ? MAX_RANK : manifest.rank, trunc: cut, pct: Math.max(0.1, 100 * Math.sqrt(lost / all)).toFixed(1) }) : "");
   return { bytes: new Uint8Array(out.buffer), layout: sized ? layout : null,
-           report: { applied: plan.length, total: manifest.entries.length, notes: notes.join(' · ') } };
+           report: { applied: plan.length, total: manifest.entries.length, notes } };
 }
 
 self.onmessage = async (ev) => {

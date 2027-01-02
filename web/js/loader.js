@@ -9,8 +9,9 @@ import { buildLoraExternal, loraMergeNote, readShards, snaprefExternal, withLlli
 import { emit, log, nextPaint, screen } from "./host.js";
 import { encodeBeforeLoad } from "./inpaint.js";
 import { llliteGpuIdle, llliteRequest } from "./lllite-state.js";
-import { lora } from "./lora.js";
-import { customFilesVersion, ditBase, firstCustomGraph, hasLora, ioFor, pickDitGraph, serverIO, spectrumHeadFor, standardBase } from "./model-files.js";
+import { createBaker } from "./lora-bake.js";
+import { activeLoras, lora } from "./lora.js";
+import { bakesLora, customFilesVersion, ditBase, firstCustomGraph, hasLora, ioFor, loraBake, pickDitGraph, serverIO, slotBase, spectrumHeadFor, standardBase } from "./model-files.js";
 import { PIXEL_FEAT, SPECTRUM_FEAT } from "./onnx-tap.js";
 import { WEBGPU } from "./ort.js";
 import { wantPrep } from "./prep-gate.js";
@@ -34,13 +35,13 @@ async function readWeights(io, base, sharded, hits, onProgress) {
   if (mani) return readShards(io, base, mani.shards, hits, onProgress);
   const dataUrl = base + ".data";
   if (!(await io.has(dataUrl))) return [];
-  return [{ path: baseName(dataUrl), data: await io.bytes(dataUrl, onProgress, hits), get: () => io.bytes(dataUrl, undefined, true) }];
+  return [{ path: baseName(dataUrl), data: await io.bytes(dataUrl, onProgress, hits), get: () => io.bytes(dataUrl, undefined, true), open: () => io.open?.(dataUrl) }];
 }
-async function compile(name, graph, ext, onProgress) {
+async function compile(name, graph, ext, onProgress, baker = null) {
   log($t("loader.compilingShaders", { name }), "dim");
   onProgress(0.95, $t("loader.preparingShaders"));
   await nextPaint(); // 바로 뒤에 메인 스레드가 몇 초 막힌다 — 문구가 먼저 그려지게
-  const s = await createSession(graph, ext);
+  const s = await createSession(graph, ext, WEBGPU, baker);
   onProgress(1);
   return s;
 }
@@ -54,6 +55,27 @@ async function loadShared(name, url, onProgress) {
   const s = await compile(name, graph, ext, onProgress);
   log(`${name} OK`, "ok");
   return s;
+}
+// LoRA를 가중치에 합치는 쪽(lora-bake.js). 층의 자리는 슬롯 그래프에서 읽으므로 그것이 없는 모델이면 null
+async function bakerFor(key, io, ext) {
+  const base = slotBase(key, io),
+    url = base && (await pickDitGraph(io, base, false));
+  if (!url) return null;
+  return createBaker(async () => ({ graph: await io.bytes(url, undefined, true), lman: await io.json(base + ".lora_manifest.json") }), new Map(ext.map(({ path, get, open }) => [path, { get, open }])));
+}
+// 지금 목록의 LoRA를 baker의 세션에 합친다(목록이 비었으면 원본으로 되돌린다). data: 이미 읽어 둔 샤드
+async function bakeLoras(baker, onProgress, data) {
+  const t0 = performance.now(),
+    loras = activeLoras(),
+    r = await baker.apply(loras, { data, onProgress });
+  lora.lastReport = !loras.length ? "" : $t("loader.loraBaked", { n: loras.length, applied: r.applied, total: r.total, x: r.notes ? ` (${r.notes})` : "" });
+  if (loras.length) log(`${lora.lastReport} · ${((performance.now() - t0) / 1000).toFixed(1)}s`, r.applied ? "ok" : "err");
+}
+// 합치지 못했다: 이 페이지에서는 슬롯 방식으로만 한다
+function bakeFailed(e) {
+  console.error(e);
+  loraBake.failed = true;
+  log($t("loader.loraBakeFailed", { error: e.message }), "err");
 }
 // DiT. sr = 참조 이미지(SnapRef)용 그래프의 종류(model-files.js standardBase — "" 원래 그래프 · "T" · "Td" 타깃용 · "R…" 레퍼런스 패스용)
 // io = 파일을 얻는 곳(model-files.js ioFor). 세션에 적어 두고, 나중에 같은 모델의 다른 그래프를 읽을 때도 그것을 쓴다
@@ -94,7 +116,18 @@ async function loadDit(key, io, name, sr, onProgress) {
   const lllite = isRef ? { graph, ext: [], mods: [] } : await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, $t("loader.readingLlliteShort")));
   ext.push(...lllite.ext);
   logTally(name, hits);
-  const s = await compile(name, lllite.graph, ext, onProgress);
+  const baker = lman ? null : await bakerFor(key, io, ext),
+    s = await compile(name, lllite.graph, ext, onProgress, baker);
+  if (baker && bakesLora(key)) {
+    try {
+      await bakeLoras(baker, (f) => onProgress(0.95, loraMergeNote(f)), new Map(ext.map((e) => [e.path, e.data])));
+    } catch (e) {
+      bakeFailed(e);
+      await releaseQuietly(s);
+      return loadDit(key, io, name, sr, onProgress);
+    }
+  }
+  s.loraBake = baker;
   s.io = io;
   s.lllite = lllite.mods;
   s.loraManifest = lman;
@@ -343,7 +376,7 @@ async function loadSelected(key) {
   // LoRA 상태는 DiT를 새로 올렸을 때만 갱신한다. 이미 상주한 모델이면 LoRA 목록이 반영되지 않았으므로
   // 변경 표시(dirty)를 지우면 안 된다. LoRA를 전부 지운 경우도 여기서 '해제·컴파일...' 문구를 정리한다.
   if (ditReloaded) {
-    emit("anima:lora-applied", { text: !hasLora() ? "" : sess.dit.loraManifest ? lora.lastReport : $t("loader.noLoraSlots") });
+    emit("anima:lora-applied", { text: !hasLora() ? "" : sess.dit.loraManifest || sess.dit.loraBake?.applied.length ? lora.lastReport : $t("loader.noLoraSlots") });
   }
   const { hit, miss, downloaded } = cacheStats;
   if (hit + miss) log($t("loader.cacheUsedCount", { hit, v: hit + miss, v2: miss ? $t("loader.downloadedSize", { mb: (downloaded / 2 ** 20).toFixed(0) }) : "" }), miss ? "dim" : "ok");
@@ -354,7 +387,48 @@ async function loadSelected(key) {
   pruneOldCache(); // 백그라운드 — 로드가 끝난 뒤라 쓰는 중인 캐시 파일이 없다
 }
 
-// 선택된 모델의 DiT를 내렸다 다시 올려 현재 LoRA 목록을 반영한다.
+// 올라온 세션을 그대로 두고 지금 LoRA 목록을 가중치에 합친다. 그럴 수 없으면(슬롯을 쓰는 세션이거나 쓸 차례 · 다른 설정도 바뀜) false → 다시 올린다
+async function rebakeInPlace(key) {
+  const d = ditSessions[key];
+  if (!d.loraBake || (hasLora() && !bakesLora(key)) || ditNeedsReload(d) || (key === "custom" && d.customVersion !== customFilesVersion())) return false;
+  loadState.loading = true;
+  emit("anima:load-busy", { busy: true });
+  try {
+    await bakeLoras(d.loraBake, (f) => emit("anima:load-progress", { name: "LoRA", index: 0, count: 1, fraction: f, downloaded: 0, stage: "" }));
+    emit("anima:lora-applied", { text: lora.lastReport });
+    emit("anima:load-status", { text: $t("loader.modelReady", { label: MODELS[key].label }) });
+    return true;
+  } catch (e) {
+    bakeFailed(e);
+    return false;
+  } finally {
+    loadState.ditGen++;
+    loadState.loading = false;
+    emit("anima:load-busy", { busy: false });
+  }
+}
+// 가중치에 합친 LoRA의 강도가 바뀌었으면 다시 합친다(generate.js · prepare.js가 장을 시작할 때 부른다 — 슬라이더만 움직이면 [LoRA 반영] 없이 바뀐다).
+// 목록에 더하거나 뺀 것은 반영하지 않는다 — 그것은 [LoRA 반영]이 한다
+async function syncLoraStrength() {
+  const baker = sess.dit?.loraBake;
+  if (!baker?.applied.length) return;
+  const now = new Map(activeLoras().map((l) => [l.seq, l.weight])),
+    loras = baker.applied.map((l) => ({ ...l, weight: now.get(l.seq) ?? l.weight }));
+  if (baker.isCurrent(loras)) return;
+  const t0 = performance.now();
+  loadState.ditGen++;
+  try {
+    await baker.apply(loras, { onProgress: (f) => emit("anima:gen-status", { text: loraMergeNote(f), fraction: 0 }) });
+  } catch (e) {
+    // 반쯤 바뀐 가중치로는 그리지 않는다. [LoRA 반영]을 누르면 슬롯 방식으로 다시 올린다
+    bakeFailed(e);
+    emit("anima:lora-dirty");
+    throw e;
+  }
+  log($t("loader.loraStrengthApplied", { sec: ((performance.now() - t0) / 1000).toFixed(1) }), "dim");
+}
+
+// 선택된 모델의 DiT에 현재 LoRA 목록을 반영한다: 가중치만 바꿀 수 있으면 그렇게 하고, 아니면 내렸다 다시 올린다.
 // 반환: "ok" | "busy"(생성 중) | "not-loaded"(선택 모델이 상주하지 않음 — 다음 로드 때 반영) | "failed"
 async function reloadDit() {
   // 실행 중인 job이 쓰는 세션을 release()하면 run()이 깨지고 남은 큐도 sess.dit=null로 전부 실패한다
@@ -371,9 +445,10 @@ async function reloadDit() {
   }
   const key = screen().modelKey;
   if (!ditSessions[key]) return "not-loaded"; // 미로드 상태면 다음 로드 때 자동 반영
+  if (await rebakeInPlace(key)) return "ok";
   await releaseDit(key);
   await loadAll(); // 실패는 loadAll이 로그로 남기고 삼킨다 → 세션 유무로 판정
   return ditSessions[key] ? "ok" : "failed";
 }
 
-export { ensurePixelHead, ensureSpectrumHead, loadAll, loadSnaprefRefSession, reloadDit };
+export { ensurePixelHead, ensureSpectrumHead, loadAll, loadSnaprefRefSession, reloadDit, syncLoraStrength };

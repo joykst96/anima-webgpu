@@ -1,5 +1,5 @@
 // DiT 세션을 만들 재료: 가중치 샤드 · LoRA · 참조 이미지용 가중치 · 그래프에 덧붙이는 출력(Spectrum · 픽셀 헤드)과 구도 제어 모듈.
-// 표준 커널(loader.js)과 WebNN(webnn-dit.js)이 같이 쓴다. 외부 가중치는 [{ path, data, get }]로 모은다(get — sessions.js createSession).
+// 표준 커널(loader.js)과 WebNN(webnn-dit.js)이 같이 쓴다. 외부 가중치는 [{ path, data, get }]로 모은다(get — sessions.js createSession, 샤드에는 open도 — lora-bake.js).
 import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";
 import { log } from "./host.js";
@@ -28,7 +28,7 @@ async function readShards(io, base, shards, hits, onProgress, parallel = SHARD_P
   const worker = async () => {
     for (let i; (i = next++) < n; ) {
       const url = dir + shards[i];
-      ext[i] = { path: baseName(url), data: await io.bytes(url, (f) => report(i, f), hits), get: () => io.bytes(url, undefined, true) };
+      ext[i] = { path: baseName(url), data: await io.bytes(url, (f) => report(i, f), hits), get: () => io.bytes(url, undefined, true), open: () => io.open?.(url) };
       report(i, 1);
     }
   };

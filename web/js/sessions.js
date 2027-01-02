@@ -13,7 +13,7 @@ const tok = {}; // 토크나이저: qwen · t5
 const ditSessions = {}; // 모델 키 → 상주 DiT 세션 (단일 상주라 많아야 하나)
 // loading: 로드 진행 중 여부 — 큐가 끝날 때 로드 버튼을 다시 켜도 되는지 판단에 쓴다 (queue.js)
 // warmup: 로드 직후 백그라운드 셰이더 워밍업의 Promise. 세션을 쓰거나 내리기 전에 기다린다.
-// ditGen: DiT를 새로 올릴 때마다 1씩 는다(저VRAM 모드의 다시 만들기는 세지 않는다 — 같은 가중치).
+// ditGen: DiT를 새로 올리거나 LoRA를 가중치에 다시 합칠 때마다 1씩 는다(저VRAM 모드의 다시 만들기는 세지 않는다 — 같은 가중치).
 //   SnapRef가 받아 둔 참조 K/V가 지금 가중치(모델·LoRA)로 만든 것인지 가리는 데 쓴다 (snapref.js).
 // shared: 공용 세션(TE · 어댑터 · VAE)이 올라와 있는가
 const loadState = { loading: false, warmup: null, ditGen: 0, shared: false };
@@ -24,10 +24,11 @@ const loadState = { loading: false, warmup: null, ditGen: 0, shared: false };
 // 세션을 내렸다 올릴 일이 있을 때만 바이트를 붙잡아 둔다(RAM을 그만큼 쓴다): 저VRAM 모드가 켜져 있거나, 참조 이미지(SnapRef) · 인페인트를 켰을 때
 // (참조를 준비하는 동안 생성용 세션을 내린다 — parkForSnapref). 못 붙잡으면 재료가 불완전해 내리지 않는다.
 const create = (graph, opts, ext) => ort.InferenceSession.create(graph, ext.length ? { ...opts, externalData: ext.map(({ path, data }) => ({ path, data })) } : opts);
-async function createSession(graph, ext = [], opts = WEBGPU) {
-  const s = await create(graph, opts, ext);
+// baker: LoRA를 가중치에 합치는 쪽(lora-bake.js, DiT만). 만드는 동안 생긴 GPU 버퍼를 적어 두고, 다시 만들면 합쳐져 있던 것을 다시 합친다
+async function createSession(graph, ext = [], opts = WEBGPU, baker = null) {
+  const s = await (baker ? baker.track(() => create(graph, opts, ext)) : create(graph, opts, ext));
   const keep = settings.lowVram || snaprefWanted() || isActive("inpaint");
-  s.recipe = { graph, opts, ext: ext.map(({ path, data, get }) => ({ path, get: get ?? (keep ? () => data : null) })) };
+  s.recipe = { graph, opts, baker, ext: ext.map(({ path, data, get }) => ({ path, get: get ?? (keep ? () => data : null) })) };
   return s;
 }
 const recipeComplete = (s) => !!(s && s.recipe && s.recipe.ext.every((e) => e.get));
@@ -39,16 +40,23 @@ async function recreateSession(r, onProgress = () => {}) {
     onProgress((ext.length / r.ext.length) * 0.5);
   }
   await onProgress(0.5, $t("loader.preparingShaders"));
-  const s = await create(r.graph, r.opts, ext);
+  const make = () => create(r.graph, r.opts, ext);
+  const s = await (r.baker ? r.baker.track(make) : make());
+  try {
+    await r.baker?.restore(new Map(ext.map((e) => [e.path, e.data])));
+  } catch (e) {
+    await releaseQuietly(s); // 아무도 들고 있지 않은 세션이 GPU 메모리를 잡고 있지 않게
+    throw e;
+  }
   s.recipe = r;
   return s;
 }
 
 // DiT 세션에 붙여 두는 정보. 세션을 다시 만들 때(저VRAM · 참조 이미지 준비 · WebNN 크기 바꾸기) 새 세션으로 옮긴다 — 항목을 더하면 여기에도 적는다.
-//   실제로 올린 것: precision · weights(WebNN: "fp16" | "int8") · loraManifest · snaprefKind(타깃용 그래프: "" · "T" · "Td") · lllite(끼운 모듈들)
+//   실제로 올린 것: precision · weights(WebNN: "fp16" | "int8") · loraManifest · snaprefKind(타깃용 그래프: "" · "T" · "Td") · lllite(끼운 모듈들) · loraBake(LoRA를 가중치에 합치는 쪽)
 //                  io(파일을 얻는 곳) · spHead(Spectrum 머리의 위치) · spectrum(false | { gpu }) · customVersion(사용자 모델의 파일 선택)
 //   요청했던 것: requested* — 그래프가 없어 다른 것으로 내려간 경우에 다시 올리기를 되풀이하지 않게, 설정이 바뀌었는지는 이것과 견준다(loader.js reloadReasons)
-const DIT_META = ["io", "loraManifest", "precision", "weights", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "requestedLllite", "snaprefKind", "lllite", "customVersion", "spHead", "spectrum"];
+const DIT_META = ["io", "loraManifest", "precision", "weights", "requested", "requestedWeights", "requestedPixel", "requestedSnapref", "requestedLllite", "snaprefKind", "lllite", "loraBake", "customVersion", "spHead", "spectrum"];
 const ditMeta = (s) => Object.fromEntries(DIT_META.map((k) => [k, s[k]]));
 
 // ── 내리기 ──

@@ -6,6 +6,7 @@ import { hasSnaprefInputs } from "./dit-feed.js";
 import { log } from "./host.js";
 import { encodeEdit } from "./inpaint.js";
 import { llliteForJob } from "./lllite.js";
+import { syncLoraStrength } from "./loader.js";
 import { runGpuWork } from "./lllite-state.js";
 import { Superseded, checkPrep, isWanted, prepKey, setRunning, wantPrep } from "./prep-gate.js";
 import { queueBusy } from "./queue-state.js";
@@ -33,6 +34,7 @@ async function prepare(job) {
       W = job.pxW / 8;
     setRunning(key);
     try {
+      await syncLoraStrength();
       await encodeEdit(job);
       if (dit.staticLat) await webnnSessionForJob(job);
       if (job.snapref && (sess.dit.staticLat || hasSnaprefInputs(sess.dit))) (await snaprefForJob(job, H, W)).dispose();

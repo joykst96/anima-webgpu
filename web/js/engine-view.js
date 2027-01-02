@@ -4,13 +4,18 @@ import { $t } from "./i18n.js";
 import { $ } from "./dom.js";
 import { MODELS } from "./config.js";
 import { lora } from "./lora.js";
+import { markLoraDirty } from "./lora-ui.js";
 import { showExpanded } from "./wildcard-ui.js";
 
 const on = (type, fn) => document.addEventListener(type, (e) => fn(e.detail));
 const width = (id, frac) => ($(id).style.width = frac * 100 + "%");
 
 // ── 모델 로드 (loader.js) ──
-on("anima:load-busy", ({ busy }) => ($("btnLoad").disabled = busy));
+let loraSeen = 0; // 로드 · 반영을 시작할 때의 lora.changes
+on("anima:load-busy", ({ busy }) => {
+  $("btnLoad").disabled = busy;
+  if (busy) loraSeen = lora.changes;
+});
 on("anima:load-progress", ({ name, index, count, fraction }) => {
   width("loadBar", (index + fraction) / count);
   $("loadStat").textContent = `${name} ${(fraction * 100) | 0}%`;
@@ -23,7 +28,9 @@ on("anima:load-done", ({ label }) => {
   $("btnGen").disabled = false;
   $("loadStat").textContent = $t("loader.modelReady", { label });
 });
+on("anima:lora-dirty", markLoraDirty);
 on("anima:lora-applied", ({ text }) => {
+  if (lora.changes !== loraSeen) return markLoraDirty(); // 반영하는 사이에 또 바꿨다 — 그것은 아직 안 들어갔다
   lora.dirty = false;
   $("btnLoraApply").disabled = true;
   $("btnLoraApply").textContent = $t("loader.loraApply");

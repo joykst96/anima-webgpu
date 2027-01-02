@@ -74,8 +74,9 @@ On an RTX 5070 Ti (16 GB). The first row is the default precision ("Fast"); the 
 - Denoise sets how much is redrawn. Shown only when the deployment includes the files (`export/lllite/`, `export/sam/`). The inpainting LLLite weights are under a non-commercial licence.
 
 **LoRA**
-- Attach several `.safetensors` LoRAs (kohya or `diffusion_model.` format), each with its own strength (dropping the files onto the page works too). They go into the LoRA slots of the graph without re-exporting.
-- Multiple LoRAs are placed side by side without loss. Only when the ranks in a layer add up to more than 128 are they reduced to the closest rank 128, and the page tells you how much was lost. With a single LoRA the strength slider applies on the next image without recompiling.
+- Attach any number of `.safetensors` LoRAs (kohya or `diffusion_model.` format) of any rank, each with its own strength (dropping the files onto the page works too). The model is not converted again.
+- A strength change applies to the next image. With several LoRAs that image takes 1–2 s longer, because they are merged into the loaded weights again.
+- With "WebNN (experimental)", ranks that add up to more than 128 in a layer are reduced to the closest rank 128 (the page tells you how much was lost), and changing the strength of several LoRAs needs [Apply LoRA] again.
 - Keys that cannot be used (text-encoder LoRA, LoKr, …) are reported, not silently dropped.
 
 **Advanced options (gear icon)** — precision defaults to "Fast", Spectrum and pixel-head decode are on (the other speed options are off); a browser that has saved its settings before keeps the saved values.

@@ -58,6 +58,40 @@ function readSlots(b, lman) {
 const toBytes = (x) => (x instanceof Uint8Array ? x : new Uint8Array(x));
 const canSizeLora = (bytes, lman) => !!readSlots(toBytes(bytes), lman);
 
+// 슬롯이 붙은 층의 원래 가중치가 샤드 어디에 있는가 → [{ e(슬롯 목록의 항목), q, s }] — q · s = { path, offset, length }(int8 · scale). 구조를 모르면 null
+// 슬롯이 없는 그래프도 같은 샤드를 쓰므로 그대로 맞는다(lora-bake.js가 LoRA를 가중치에 합칠 때 쓴다)
+function slotWeights(bytes, lman) {
+  const b = toBytes(bytes),
+    g = readSlots(b, lman);
+  if (!g) return null;
+  const from = new Map(g.nodes.flatMap((n) => n.outs.map((o) => [o, n]))),
+    where = new Map();
+  for (const f of fields(b, g.graph.p0, g.graph.p1)) {
+    if (f.field !== 5 || f.wire !== 2) continue;
+    let name = "";
+    const at = {};
+    for (const h of fields(b, f.p0, f.p1)) {
+      if (h.field === 8 && h.wire === 2) name = str(b, h);
+      else if (h.field === 13) {
+        let k = "",
+          v = "";
+        for (const x of fields(b, h.p0, h.p1)) x.field === 1 ? (k = str(b, x)) : x.field === 2 && (v = str(b, x));
+        at[k] = v;
+      }
+    }
+    if (at.location) where.set(name, { path: at.location, offset: +(at.offset ?? 0), length: +at.length });
+  }
+  const out = [];
+  for (const { e, base } of g.slots.values()) {
+    let n = from.get(base);
+    while (n && (n.op === "Reshape" || n.op === "Cast")) n = from.get(n.ins[0]);
+    const [q, s] = n?.op === "MatMulNBits" ? [where.get(n.ins[1]), where.get(n.ins[2])] : [];
+    if (q?.length !== e.N * e.K || s?.length !== q.length / 8) return null; // 8비트 · 블록 32 · fp32 scale
+    out.push({ e, q, s });
+  }
+  return out;
+}
+
 // TensorProto의 형상과 외부 데이터 위치만 바꾼다
 function movedTensor(b, f, dims, offset) {
   const keep = [];
@@ -105,4 +139,4 @@ function sizeLoraSlots(bytes, lman, layout) {
   return concat([b.subarray(0, g.graph.start), lenField(7, concat(out)), b.subarray(g.graph.p1)]);
 }
 
-export { canSizeLora, sizeLoraSlots };
+export { canSizeLora, sizeLoraSlots, slotWeights };
