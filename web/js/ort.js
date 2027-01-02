@@ -1,5 +1,6 @@
 // ONNX Runtime Web 로드 + fp16 변환·텐서 해제 헬퍼
 import { HAS_F16, HAS_JSPI } from "./caps.js";
+import "./ort-shaders.js"; // ORT를 불러오기 전에 — 느린 셰이더 둘을 빠른 판으로 바꿔 끼운다
 import { f16ArrayToF32, f32ArrayToF16 } from "./safetensors.js";
 
 // ── ORT 로드 ──
