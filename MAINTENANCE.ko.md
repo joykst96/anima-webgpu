@@ -81,7 +81,7 @@ export\build_dit.bat ComfyUI\models\diffusion_models\anima-base-v1.0.safetensors
 3. `fuse_attention.py` — 분해된 SDPA → `MultiHeadAttention`(FlashAttention). `.fuse_meta.json` 생성
 4. `add_negpip.py` — NegPip용 입력 `context_v` 추가. NegPip은 [comfyui-kludge](https://github.com/joykst96/comfyui-kludge)의 Anima NegPip(MIT)을 따릅니다: 음수 가중치가 있는 프롬프트는 context를 둘로 만들어, cross-attention의 key는 `어댑터 출력 × |w|`를, value는 `어댑터 출력 × w`를 읽습니다. 그래프는 그 둘을 입력 둘로 받습니다 — `context`(k_proj가 읽음)와 `context_v`(v_proj와 그 LoRA 슬롯 가지가 읽음). 음수 가중치가 없으면 페이지가 두 입력에 같은 텐서를 주어 원래 그래프와 같은 값입니다. 부정 프롬프트를 따로 인코딩해 긍정 뒤에 잇는 규칙(가중치 × −강도, 부정의 `</s>`는 뺌)은 페이지의 `web/js/prompt.js` `negpipTokens`에 있습니다. WebNN 빌드는 샤딩이 끝난 그래프에 `--graph-only`로, LoRA 슬롯보다 먼저 겁니다
 5. `shard_onnx_data.py --shard-mb 400` — 가중치를 400MB 샤드로
-6. `add_lora_slots.py --rank 48` — LoRA 슬롯 그래프(샤드는 공유)
+6. `add_lora_slots.py --rank 48` — LoRA 슬롯 그래프(샤드는 공유). 48은 서버 파일의 자리표시일 뿐입니다 — 페이지가 세션을 만들기 직전에 층마다 슬롯을 붙인 LoRA의 실제 랭크(최대 128)로 고치고, LoRA가 없는 층은 가지를 뺍니다(`web/js/onnx-lora.js`). 구조를 알아보지 못하는 그래프만 48을 그대로 씁니다
 
 결과: `out/dit/{prefix}_dit_dyn32_q8a4fns.onnx`(일반) / `_q8a4fnLs.onnx`(LoRA 슬롯), Turbo는 `dit_turbo32`.
 

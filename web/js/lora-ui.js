@@ -62,7 +62,7 @@ function createLoraRow(item) {
   w.onchange = () => {
     if (!item.src) return;
     // 단일 LoRA면 강도가 그래프 lora_scale로 가므로 재컴파일 불필요 — 다음 생성에 즉시 반영.
-    // 멀티면 SVD 병합에 강도가 들어가므로 재반영 필요.
+    // 멀티면 슬롯 가중치에 강도가 들어가므로 재반영 필요.
     if (lora.items.filter((i) => i.src).length >= 2) markLoraDirty();
   };
   const del = document.createElement("button");

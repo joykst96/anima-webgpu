@@ -679,12 +679,8 @@ export default {
   "loraWorker.outsideModules": "modules outside slots: {extra}",
   "loraWorker.teKeysIgnored": "TE keys ignored: {skipTe}",
   "loraWorker.unsupportedKeys": "unsupported keys: {skipUnknown}",
-  "loraWorker.rankTruncated": "rank truncated: {trunc}",
+  "loraWorker.rankTruncated": "combined rank over {rank}: {trunc} layers reduced (about {pct}% of the LoRA effect lost)",
   "loraWorker.dimMismatch": "size mismatch: {mismatch}",
-  "loraWorker.emptySlotsAll": "empty slots: {missingAll}",
-  "loraWorker.outsideModulesAll": "modules outside slots: {extraTot}",
-  "loraWorker.teKeysIgnoredAll": "TE keys ignored: {teTot}",
-  "loraWorker.unsupportedKeysAll": "unsupported keys: {unkTot}",
 
   // unpackWorker
   "unpackWorker.notPacked": "not a packed file",

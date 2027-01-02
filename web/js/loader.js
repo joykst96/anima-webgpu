@@ -5,7 +5,7 @@
 import { $t } from "./i18n.js";
 import { HAS_WEBNN } from "./caps.js";
 import { MODELS, PATHS } from "./config.js";
-import { buildLoraExternal, loraMergeNote, readShards, snaprefExternal, withLllite, withPixelTap, withSpectrumTap } from "./graph-parts.js";
+import { buildLoraExternal, loraMergeNote, readShards, snaprefExternal, withLllite, withLoraSlots, withPixelTap, withSpectrumTap } from "./graph-parts.js";
 import { emit, log, nextPaint, screen } from "./host.js";
 import { encodeBeforeLoad } from "./inpaint.js";
 import { llliteGpuIdle, llliteRequest } from "./lllite-state.js";
@@ -85,7 +85,11 @@ async function loadDit(key, io, name, sr, onProgress) {
   const ext = await readWeights(io, base, true, hits, (f) => onProgress(0.05 + f * 0.85));
   // LoRA 슬롯 목록은 슬롯 그래프에만 있다(그 밖에는 묻지 않아 404를 피한다). 사용자 모델은 이름 규칙을 따르지 않을 수 있어 늘 찾아본다
   const lman = base.includes("_q8a4fnLs") || key === "custom" ? await io.json(base + ".lora_manifest.json") : null;
-  if (lman) ext.push(await buildLoraExternal(lman, (f) => onProgress(0.9, loraMergeNote(f))));
+  if (lman) {
+    const loraExt = await buildLoraExternal(graph, lman, (f) => onProgress(0.9, loraMergeNote(f)));
+    graph = withLoraSlots(graph, lman, loraExt);
+    ext.push(loraExt);
+  }
   if (sr) ext.push(...(await snaprefExternal(io, base, hits, (f) => onProgress(0.9 + f * 0.05, $t("loader.readingSnaprefAdapter")))));
   const lllite = isRef ? { graph, ext: [], mods: [] } : await withLllite(name, graph, (f) => onProgress(0.9 + f * 0.05, $t("loader.readingLlliteShort")));
   ext.push(...lllite.ext);

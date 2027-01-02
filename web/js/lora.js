@@ -6,7 +6,7 @@ import { $t, workerUrl } from "./i18n.js";
 const lora = { items: [], lastReport: "", dirty: false }; // items: [{ id, fileName, weight, src }] — src = { seq }: 파일 바이트(files)의 번호, 아직 안 골랐으면 null
 const LORA_DIRTY_MSG = $t("lora.dirty");
 // 슬롯 그래프의 lora_scale 입력에 줄 값. LoRA가 하나면 그 강도(슬라이더가 재컴파일 없이 바로 반영된다),
-// 여러 개면 강도가 병합 단계(SVD)에 이미 들어가 있으므로 1.
+// 여러 개면 강도가 슬롯 가중치에 이미 들어가 있으므로 1(lora-worker.js).
 function loraGraphScale() {
   const active = lora.items.filter((i) => i.src);
   return active.length === 1 ? Math.max(0, active[0].weight) : 1;
@@ -31,7 +31,8 @@ function getLoraWorker() {
   });
   return _loraWorker;
 }
-function buildLoraBinAsync(manifest, active, onProg) {
+// sized: 슬롯을 실제 랭크에 맞춘 배치(layout)로 만든다 — 그래프도 그 배치로 고쳐야 한다(onnx-lora.js)
+function buildLoraBinAsync(manifest, active, sized, onProg) {
   return new Promise((resolve, reject) => {
     const wk = getLoraWorker();
     const handle = (ev) => {
@@ -39,7 +40,7 @@ function buildLoraBinAsync(manifest, active, onProg) {
       if (m.type === "progress") onProg && onProg(m.value);
       else if (m.type === "done") {
         wk.removeEventListener("message", handle);
-        resolve({ bytes: m.bytes, report: m.report });
+        resolve({ bytes: m.bytes, layout: m.layout, report: m.report });
       } else if (m.type === "error") {
         wk.removeEventListener("message", handle);
         reject(new Error(m.message));
@@ -51,7 +52,7 @@ function buildLoraBinAsync(manifest, active, onProg) {
       weight: i.weight,
       buffer: files.get(i.src.seq),
     }));
-    wk.postMessage({ manifest, loras });
+    wk.postMessage({ manifest, loras, sized });
   });
 }
 

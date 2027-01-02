@@ -81,7 +81,7 @@ For Base and for Turbo (merging `TURBO_LORA` from the top of the script) it runs
 3. `fuse_attention.py` — decomposed SDPA → `MultiHeadAttention` (FlashAttention); writes `.fuse_meta.json`
 4. `add_negpip.py` — adds the NegPip input `context_v`. NegPip follows the Anima NegPip node of [comfyui-kludge](https://github.com/joykst96/comfyui-kludge) (MIT): a prompt with negative weights gets two contexts, and the cross-attention key reads `adapter output × |w|` while the value reads `adapter output × w`. The graph takes them as two inputs — `context` (read by k_proj) and `context_v` (read by v_proj and its LoRA slot branch). Without negative weights the page feeds the same tensor to both, which gives the original graph's values. The rule for joining the negative prompt — encode it separately, append it after the positive with weights × −strength, drop the negative's `</s>` — lives in the page, `negpipTokens` in `web/js/prompt.js`. The WebNN build runs it with `--graph-only` on the sharded graph, before the LoRA slots
 5. `shard_onnx_data.py --shard-mb 400` — splits the weights into 400 MB shards
-6. `add_lora_slots.py --rank 48` — LoRA slot graph (shares the shards)
+6. `add_lora_slots.py --rank 48` — LoRA slot graph (shares the shards). 48 is only a placeholder in the served file: just before creating the session, the page resizes each slot to the real rank of the attached LoRAs (128 at most) and removes the branch from layers no LoRA touches (`web/js/onnx-lora.js`). Only a graph whose structure it does not recognise keeps 48
 
 Output: `out/dit/{prefix}_dit_dyn32_q8a4fns.onnx` (plain) / `_q8a4fnLs.onnx` (LoRA slots), and `dit_turbo32` for Turbo.
 

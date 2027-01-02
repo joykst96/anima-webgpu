@@ -6,6 +6,7 @@ import { log } from "./host.js";
 import { buildLoraBinAsync, lora } from "./lora.js";
 import { llliteWanted } from "./lllite-state.js";
 import { addLllite, binName } from "./onnx-lllite.js";
+import { canSizeLora, sizeLoraSlots } from "./onnx-lora.js";
 import { addPixelTap, addSpectrumTap } from "./onnx-tap.js";
 import { f16ToF32 } from "./ort.js";
 import { settings } from "./settings.js";
@@ -35,21 +36,30 @@ async function readShards(io, base, shards, hits, onProgress, parallel = SHARD_P
   return ext;
 }
 
-// LoRA 슬롯 그래프의 외부 데이터(lora.bin): 장착된 LoRA를 manifest 레이아웃으로 변환한다(Worker). 없으면 0으로 채움(다운로드 0).
-// 표준(WebGPU)·WebNN 슬롯 그래프가 같은 레이아웃을 쓴다.
+// LoRA 슬롯 그래프의 외부 데이터(lora.bin): 장착된 LoRA를 슬롯에 넣을 모양으로 변환한다(Worker). 표준(WebGPU)·WebNN 슬롯 그래프가 같은 구조다.
+// 슬롯은 붙인 LoRA의 실제 랭크에 맞춘다 — 돌려주는 layout으로 그래프도 고쳐야 한다(withLoraSlots). 안 쓰는 슬롯은 그래프에서 빠지므로
+// LoRA가 없으면 가중치도 없다. 그래프의 구조를 알아보지 못하면(layout 없음) 원래 크기(랭크 48)로 채운다.
 // onFrac: 병합 진행을 어디에 보일지. 안 주면 상단 바(모델 로드 중의 종전 표시).
-async function buildLoraExternal(lman, onFrac) {
-  const active = lora.items.filter((i) => i.src);
+async function buildLoraExternal(graph, lman, onFrac) {
+  const active = lora.items.filter((i) => i.src),
+    sized = canSizeLora(graph, lman);
   if (!active.length) {
-    const total = lman.entries.reduce((m, e) => Math.max(m, e.B.offset + lman.rank * e.N * 4), 0);
+    const total = sized ? 0 : lman.entries.reduce((m, e) => Math.max(m, e.B.offset + lman.rank * e.N * 4), 0);
     const zeros = async () => new Uint8Array(total); // 제로 = LoRA 없음 (다운로드 0)
-    return { path: lman.bin, data: await zeros(), get: zeros };
+    return { path: lman.bin, data: await zeros(), get: zeros, layout: sized ? {} : null };
   }
   log($t("loader.loraMergeWorker", { n: active.length }), "dim");
-  const { bytes, report } = await buildLoraBinAsync(lman, active, onFrac);
+  const { bytes, layout, report } = await buildLoraBinAsync(lman, active, sized, onFrac);
   lora.lastReport = $t("loader.loraReportApplied", { n: active.length, applied: report.applied, total: report.total, x: report.notes ? ` (${report.notes})` : "" });
   log(lora.lastReport, report.applied ? "ok" : "err");
-  return { path: lman.bin, data: bytes };
+  return { path: lman.bin, data: bytes, layout };
+}
+// 그래프의 슬롯을 loraExt(buildLoraExternal의 결과)의 배치로 고친다
+function withLoraSlots(graph, lman, loraExt) {
+  if (!loraExt?.layout) return graph;
+  const out = sizeLoraSlots(graph, lman, loraExt.layout);
+  if (!out) throw new Error("LoRA slot layout"); // 같은 모델의 다른 그래프(참조 이미지용)만 구조가 다를 때 — 슬롯과 가중치가 어긋난 채로 올리지 않는다
+  return out;
 }
 const loraMergeNote = (f) => $t("loader.loraMergingProgress", { v: (f * 100) | 0 });
 
@@ -123,4 +133,4 @@ async function withLllite(name, graph, onProgress = () => {}) {
   }
 }
 
-export { buildLoraExternal, loraMergeNote, readShards, readSnaprefBins, snaprefExternal, withLllite, withPixelTap, withSpectrumTap };
+export { buildLoraExternal, loraMergeNote, readShards, readSnaprefBins, snaprefExternal, withLllite, withLoraSlots, withPixelTap, withSpectrumTap };

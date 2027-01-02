@@ -175,8 +175,9 @@ async function sampleSpeed(denoise, x0, sigmas, rand, onStep, opts) {
   const n = sig.length - 1;
 
   for (let i = 0; i < n; i++) {
-    // 해상도 핸드오프: σ가 임계 이하로 떨어지면 확장
-    while (stageIdx < transSig.length && sig[i] <= transSig[stageIdx]) {
+    // 해상도 핸드오프: σ가 임계 이하로 떨어지면 확장. 마지막 호출은 늘 전체 해상도로 한다 —
+    // 스텝이 적으면(1 · 2스텝) σ가 임계까지 내려오지 않아 작은 그림으로 끝난다
+    while (stageIdx < transSig.length && (sig[i] <= transSig[stageIdx] || i === n - 1)) {
       const scaleLo = stages[stageIdx],
         scaleHi = stages[stageIdx + 1];
       const old = sig[i];

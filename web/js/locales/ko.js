@@ -679,12 +679,8 @@ export default {
   "loraWorker.outsideModules": "슬롯 밖 모듈 {extra}",
   "loraWorker.teKeysIgnored": "TE 키 {skipTe} 무시",
   "loraWorker.unsupportedKeys": "미지원 키 {skipUnknown}",
-  "loraWorker.rankTruncated": "랭크 절단 {trunc}",
+  "loraWorker.rankTruncated": "랭크 합이 {rank}을 넘는 {trunc}곳을 줄임(LoRA 효과의 약 {pct}%가 빠짐)",
   "loraWorker.dimMismatch": "차원 불일치 {mismatch}",
-  "loraWorker.emptySlotsAll": "빈 슬롯 {missingAll}",
-  "loraWorker.outsideModulesAll": "슬롯 밖 모듈 {extraTot}",
-  "loraWorker.teKeysIgnoredAll": "TE 키 {teTot} 무시",
-  "loraWorker.unsupportedKeysAll": "미지원 키 {unkTot}",
 
   // unpackWorker
   "unpackWorker.notPacked": "압축본 형식이 아님",

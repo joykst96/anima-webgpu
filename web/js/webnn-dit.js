@@ -2,7 +2,7 @@
 import { $t } from "./i18n.js";
 import { PATHS } from "./config.js";
 import { log, nextPaint, screen } from "./host.js";
-import { buildLoraExternal, loraMergeNote, readShards, readSnaprefBins, withLllite, withPixelTap } from "./graph-parts.js";
+import { buildLoraExternal, loraMergeNote, readShards, readSnaprefBins, withLllite, withLoraSlots, withPixelTap } from "./graph-parts.js";
 import { llliteRequest, tokensOf } from "./lllite-state.js";
 import { serverIO } from "./model-files.js";
 import { LLLITE_DIM, addLllite } from "./onnx-lllite.js";
@@ -212,10 +212,11 @@ async function loadWebnnDit(name, url, onProgress, io) {
     const graph = await io.bytes(useSp ? spUrl : gUrl, (f) => onProgress(f * 0.05), hits);
     const ext = await readShards(io, gUrl, mani.shards, hits, (f) => onProgress(0.05 + f * 0.85));
     logTally(name, hits);
-    const loraExt = lman ? await buildLoraExternal(lman, (f) => onProgress(0.9, loraMergeNote(f))) : null;
+    const loraExt = lman ? await buildLoraExternal(graph, lman, (f) => onProgress(0.9, loraMergeNote(f))) : null;
     if (loraExt) ext.push(loraExt);
+    const slotted = withLoraSlots(graph, lman, loraExt); // 기억해 두는 것(wnnDyn.graph)은 받은 그대로다 — 다시 만들 때 그때의 배치로 고친다
     // 구도 제어는 형상이 고정되는 동적 그래프에만 끼운다(정적 그래프는 이전 빌드). 특징 출력을 붙인 그래프에도 같은 가중치를 쓴다
-    const lllite = isDyn ? await withLllite(name, graph, (f) => onProgress(0.9, $t("loader.readingLllite", { v: (f * 100) | 0 }))) : { ext: [], mods: [] };
+    const lllite = isDyn ? await withLllite(name, slotted, (f) => onProgress(0.9, $t("loader.readingLllite", { v: (f * 100) | 0 }))) : { ext: [], mods: [] };
     ext.push(...lllite.ext);
     const ortW = await loadOrtWebnn();
     const lat = isDyn ? webnnLoadLat() : null; // 읽는 동안 화면에서 바꾼 크기까지 반영되게 만들기 직전에 읽는다
@@ -226,8 +227,8 @@ async function loadWebnnDit(name, url, onProgress, io) {
     // (안 읽는 출력은 비용이 없다. 컨텍스트를 못 만들면 특징을 CPU로 읽는 경로만 쓴다.)
     const ctx = useSp ? await createContext() : null;
     // 픽셀 헤드(옵션)의 특징 출력은 동적 그래프에만 붙인다(정적 그래프는 latent 크기를 세션을 만든 뒤에야 안다 — 이전 빌드, VAE로 디코드).
-    const tapped = isDyn ? withPixelTap(name, graph, [lat.h / 2, lat.w / 2]) : graph;
-    const s = await createDitTapped(ortW, tapped, graph, ext, { ctx, lat, mods: lllite.mods, gpuFeat: !!ctx }, (error) => $t("loader.webnnPixelTapRejected", { name, error }));
+    const tapped = isDyn ? withPixelTap(name, slotted, [lat.h / 2, lat.w / 2]) : slotted;
+    const s = await createDitTapped(ortW, tapped, slotted, ext, { ctx, lat, mods: lllite.mods, gpuFeat: !!ctx }, (error) => $t("loader.webnnPixelTapRejected", { name, error }));
     const shape = s.inputMetadata?.find((m) => m.name === "latent")?.shape;
     s.staticLat = lat ?? { h: Number(shape?.[3] ?? 128), w: Number(shape?.[4] ?? 128) }; // 세션이 받는 latent 크기
     // 다시 만들 때 필요한 것만 기억한다. 가중치(ext)는 들고 있지 않고 해상도를 바꿀 때 OPFS 캐시에서 다시 읽는다 — 생성 중 RAM을 정적 그래프와 같게
@@ -256,8 +257,9 @@ async function readWebnnWeights(d, hits, onProgress) {
   if (d.lman) ext.push(await webnnLoraExternal(d, (f) => onProgress(0.4, loraMergeNote(f))));
   return ext;
 }
-// 동적 WebNN 세션을 다시 만들 때 넣을 LoRA 슬롯 가중치(lora.bin). 병합(SVD)은 LoRA가 여럿이면 수십 초가 걸린다 — 참조 이미지를 켠 동안에는
-// 장마다 세션을 다시 만들 수 있으므로(레퍼런스 패스용 → 타깃용) 병합한 바이트를 붙잡아 둔다(RAM을 lora.bin만큼, 약 400MB).
+const loraIn = (ext, d) => ext.find((e) => e.path === d.lman?.bin); // 그 가운데 LoRA
+// 동적 WebNN 세션을 다시 만들 때 넣을 LoRA 슬롯 가중치(lora.bin). 만드는 데 보통 1초 안팎이지만, 랭크 합이 128을 넘어 줄여야 하면 몇 분까지 걸린다 — 참조 이미지를 켠 동안에는
+// 장마다 세션을 다시 만들 수 있으므로(레퍼런스 패스용 → 타깃용) 병합한 바이트를 붙잡아 둔다(RAM을 lora.bin만큼, 많으면 약 1.1GB).
 // LoRA를 바꾸면 모델을 다시 로드하므로 d와 함께 버려진다. 참조를 쓰지 않으면 종전대로 그때그때 만든다.
 async function webnnLoraExternal(d, onFrac) {
   if (d.loraExt) {
@@ -265,7 +267,7 @@ async function webnnLoraExternal(d, onFrac) {
     if (!snaprefWanted()) d.loraExt = null; // 참조를 껐다 — 이번에 쓰고 놓는다
     return e;
   }
-  const e = await buildLoraExternal(d.lman, onFrac);
+  const e = await buildLoraExternal(d.graph, d.lman, onFrac);
   if (!e.get && snaprefWanted()) d.loraExt = e; // get이 있으면 0으로 채운 것(LoRA 없음) — 붙잡을 것이 없다
   return e;
 }
@@ -314,8 +316,9 @@ async function resizeWebnnDit(key, h, w, { refTokens = 0, mask = false, tag = ""
   const hits = cacheTally();
   let ext = await readWebnnWeights(d, hits, onProgress);
   // 구도 제어: 지금 켜진 칸에 맞춘다(그래프와 가중치는 createDit에서 끼운다)
+  const slotted = (g) => withLoraSlots(g, d.lman, loraIn(ext, d));
   const requestedLllite = llliteRequest(); // 만드는 동안 화면에서 켠 칸을 끼웠다고 적지 않게 여기서 읽는다
-  const lllite = await withLllite($t("loader.genSession"), d.graph);
+  const lllite = await withLllite($t("loader.genSession"), slotted(d.graph));
   ext.push(...lllite.ext);
   const tRead = performance.now() - tr;
   await checkPrep(); // 세션 만들기(약 10초)는 도중에 멈출 수 없다
@@ -323,8 +326,9 @@ async function resizeWebnnDit(key, h, w, { refTokens = 0, mask = false, tag = ""
   // 참조 K/V를 GPU 텐서(MLTensor)로 넘기려면 세션이 페이지가 만든 MLContext 위에 있어야 한다. 못 만들면 CPU 텐서로 넘긴다(snapref.js).
   if (sr && !d.ctx) d.ctx = await createContext();
   // graph는 받은 그대로(특징 출력 없음)다. 붙인 그래프가 거부되면 원래 그래프로 — 그 크기에서는 VAE로 디코드한다.
-  const create = async (graph, extra, refN, sp) => {
+  const create = async (raw, extra, refN, sp) => {
     await onProgress(0.4, $t("loader.compiling"));
+    const graph = slotted(raw);
     const tapped = (hadPixel && addPixelTap(graph, { featHW: [h / 2, w / 2] })) || graph;
     return createDitTapped(ortW, tapped, graph, extra ? [...ext, ...extra] : ext, { ctx: d.ctx, lat, mods: lllite.mods, refN, gpuFeat: !!(d.ctx && sp) }, (error) => $t("loader.resizePixelTapRejected", { error }));
   };
@@ -406,7 +410,7 @@ async function createWebnnRefSession(key, lat, sfx = "", onProgress = () => {}) 
   await checkPrep();
   const ortW = await loadOrtWebnn();
   await onProgress(0.5, $t("loader.compiling"));
-  return withTimeout(createDit(ortW, sr.graph, ext, { lat }), DIT_TIMEOUT_MS, $t("loader.sessionTimeoutRejected"));
+  return withTimeout(createDit(ortW, withLoraSlots(sr.graph, d.lman, loraIn(ext, d)), ext, { lat }), DIT_TIMEOUT_MS, $t("loader.sessionTimeoutRejected"));
 }
 
 export { createWebnnRefSession, loadWebnnDit, loadWebnnVae, releaseWebnnGen, resizeWebnnDit, webnnSnaprefAvailable };

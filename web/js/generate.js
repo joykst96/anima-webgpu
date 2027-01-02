@@ -337,7 +337,7 @@ async function run(job, cleanup) {
   };
   const xPos = await encode(job.prompt, negpipJoin(job, negpipOK, useCfg)),
     xNeg = useCfg ? await encode(job.negative) : null;
-  // LoRA 강도 — 단일 LoRA: 그래프 lora_scale로 전달(재컴파일 없이 슬라이더 즉시 반영) / 멀티 LoRA: 강도는 SVD 병합 단계에 흡수됐으므로 1.0 고정
+  // LoRA 강도 — 단일 LoRA: 그래프 lora_scale로 전달(재컴파일 없이 슬라이더 즉시 반영) / 멀티 LoRA: 강도는 슬롯 가중치에 이미 들어갔으므로 1.0 고정
   const lf = loraFeed(sess.dit, loraGraphScale());
   cleanup.push(lf.dispose);
   // 참조 이미지(SnapRef): 타깃용 그래프의 늘어난 입력. 참조 K/V가 없으면 여기서 레퍼런스 패스를 한 번 돈다(snapref.js).
